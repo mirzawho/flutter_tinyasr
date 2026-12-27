@@ -1,0 +1,91 @@
+# Platform and distribution specification
+
+**Status:** cross-platform architecture and release contract. Build methods, minimum versions, architectures, checksums and support claims are not yet verified.
+
+**Specification version:** 1.0 (design contract).
+
+## Requirements and issues
+
+| Requirement | Issues | Scenarios |
+| --- | --- | --- |
+| PLAT-001, NATIVE-001, BUILD-001 | #1, #15–#17, #22–#25, #30, #31, #6 | PLAT-01 through PLAT-10. |
+| WEB-001, WEB-002, WEB-003 | #11, #18, #21, #30, #31 | PLAT-06 through PLAT-12. |
+| QA-001, DOC-001, RELEASE-001 | #31, #33, #6 | PLAT-09 through PLAT-14 and PLAT-16. |
+| EXAMPLE-001 | #29 | PLAT-15. |
+
+## Platform evidence matrix
+
+Each row describes required scope, not achieved support. Evidence is recorded by platform, architecture, toolchain and exact artifact/commit.
+
+| Platform | Target | Build | Runtime/inference | Emulator/simulator | Browser | Physical device | Minimum versions / architectures |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Android | First release | Not verified | Not verified | Not verified | N/A | Not verified | Open; #22 must measure and document. |
+| iOS | First release | Not verified | Not verified | Not verified | N/A | Not verified | Open; #23 must measure and document. |
+| macOS | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #23 must measure and document. |
+| Windows | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #24 must measure and document. |
+| Linux | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #25 must measure and document. |
+| Web | First release | Not verified | Not verified | N/A | Not verified | N/A | Open; #11/#21 must measure and document. |
+
+Build means artifact/link success. Runtime/inference means target code initializes and executes a smoke/inference path. Emulator/simulator, browser and physical-device runs are recorded separately; none is inferred from another. Rust target availability alone proves none of these.
+
+## Private backend architecture
+
+- One shared public Dart package and typed contract. Internal import boundaries isolate platform code; no `dart:ffi`/`dart:io` in Web code and no JS interop objects in the public API.
+- Native Android, iOS, macOS, Windows and Linux use pinned TinyASR C ABI bindings. A private worker owns FFI memory and session lifecycle. Native libraries are prebuilt by reproducible GitHub Actions and packaged for standard Flutter builds. Consumer machines do not need Cargo.
+- Web uses modern static JS interop and an explicitly packaged Worker that owns TinyASR Wasm memory. Worker/Wasm assets resolve under application subpaths and clean hosting paths. Optional SIMD/acceleration fallback is reported truthfully.
+- Normal Flutter Web and actual Dart Wasm execution are separate compatibility rows. TinyASR's Wasm module is not evidence that Dart Wasm works.
+- Exact native packaging/build-hook choice and Web storage/asset-hosting implementation belong to issues #17/#18/#21–#25 and require build/consumer evidence. This document does not claim experiments that have not occurred.
+
+## Reproducible artifact and source provenance
+
+Pin the TinyASR/TinyLID upstream commit, headers, ABI, toolchains, dependencies, artifact URLs and model revisions. Record license, notices, generated-source inputs and patches. Every distributed artifact has a verified cryptographic checksum and provenance manifest. CI uses least-privilege tokens and reproducible inputs; no secret is written into artifacts/logs.
+
+Native and Wasm runtime artifacts are built in GitHub Actions. A clean consumer validates package resolution, asset/library inclusion, linking, relocation, subpath hosting, offline boundaries and runtime capability detection. The repository example alone is not sufficient. Prebuilt artifacts must not require consumer-side Rust/Cargo.
+
+Preserve upstream GPL and model-card obligations. Proposed SDK license is GPL-3.0-or-later pending maintainer confirmation. Do not publish, release or redistribute restricted native/model artifacts until licensing, notices and corresponding source are reviewed and the release gate is met.
+
+## Web assets, storage and offline boundary
+
+Package worker/Wasm assets explicitly and resolve them relative to the application base path. Test clean deployment under a subpath and documented caching headers. Explicitly selected application assets may be fetched; catalog/model URLs are never contacted unless a download method is called. Inference, monitoring and logs do not make network requests.
+
+Browser model bytes use verified persistent storage with quota handling, atomic completion markers, corruption recovery and caller-source ownership. Keep browser storage semantics separate from native filesystem semantics. Browser RSS is not exposed as if it were directly measurable.
+
+## Planned source and dependency boundaries
+
+Create code only when an issue owns it. The intended layout keeps public exports and shared types separate from backend imports:
+
+```text
+lib/flutter_tinyasr.dart
+lib/src/{model,transcribe,language,monitor,audio,errors,runtime,logs}/
+lib/src/storage/{native,web}/
+lib/src/monitor/{native,web}/
+lib/src/runtime/{native,web}/
+native/                 pinned ABI bindings/build inputs and notices
+web/                    explicitly packaged worker/Wasm assets
+test/                   shared Dart contract and unit tests
+integration_test/       platform runtime and consumer-facing tests
+example/                six-target Flutter reference app
+scripts/                reproducible build, checksum and validation tools
+.github/workflows/      native/Wasm artifacts, checks and consumer qualification
+```
+
+Shared Dart code owns value types, validation and portable normalization. Native FFI, JS interop, worker protocols, platform storage and process/device measurement adapters stay in private platform-specific modules. Tests distinguish pure Dart contracts, native builds, target runtime tests, browser tests and physical-device observations. Add only dependencies needed by a delivered issue; recorder packages belong to the example, not the SDK.
+
+## Acceptance scenarios
+
+- **PLAT-01:** all six platforms remain first-release scope and appear in CI, docs and the example plan.
+- **PLAT-02:** each artifact records upstream commit, ABI, toolchain, inputs, notices and checksum.
+- **PLAT-03:** consumer build succeeds without installing Rust/Cargo and links the packaged artifact for its target.
+- **PLAT-04:** Android includes actual device evidence and a measured 16 KiB page-size compatibility result before claiming it.
+- **PLAT-05:** iOS device, simulator and macOS results are separate and use tested deployment targets.
+- **PLAT-06:** Windows/Linux artifacts are relocatable in clean consumers and record architecture/OS evidence.
+- **PLAT-07:** Web worker/Wasm loads from a subpath with no native-only imports and capability fallback is truthful.
+- **PLAT-08:** normal Flutter Web and Dart Wasm are separately tested.
+- **PLAT-09:** model download is explicit; offline inference and diagnostics issue no remote audio/telemetry request.
+- **PLAT-10:** clean-consumer checks validate installed artifacts, not just the repository example.
+- **PLAT-11:** browser quota/corrupt installation failure never appears installed and recovers without deleting caller-owned sources.
+- **PLAT-12:** exact platform, runtime, browser and physical-device evidence is recorded without extrapolation.
+- **PLAT-13:** notices, licenses, checksums and corresponding source are present before candidate distribution.
+- **PLAT-14:** public publication is blocked until the authorized release checklist is satisfied.
+- **PLAT-15:** the reference app uses only the public SDK, owns recorder permissions/capture, and documents a journey for each first-release platform.
+- **PLAT-16:** consumer-facing recipes and deployment instructions match executable examples and state their actual platform availability.
