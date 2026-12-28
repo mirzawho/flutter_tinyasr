@@ -65,8 +65,8 @@ Future<void> _runSmoke() async {
       'runtime.info() reported a non-Web platform.',
     );
     _expect(
-      !info.runtimeAvailable,
-      'runtime.info() claimed un-packaged assets are available.',
+      info.runtimeAvailable,
+      'runtime.info() did not report the packaged Web runtime assets.',
     );
     _expect(
       info.workerApiAvailable == true,
