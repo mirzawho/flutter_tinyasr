@@ -42,7 +42,7 @@ The snippet compiles against the bootstrap API, but the model and recognition op
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-The namespace signatures and typed values are implemented. The private native worker, API-version probe, local macOS arm64 host candidate, and a private Web Worker/Wasm candidate exercised in Chrome are verified; public model/transcription services and packaged Web assets remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
+The namespace signatures and typed values are implemented. The private native worker and API-version probe, a local macOS arm64 host candidate, and a pinned Web Worker/Wasm candidate have local execution evidence. Issue #21's candidate packages explicit assets and passes clean-consumer hosting checks; this private smoke does not make the public Web model or transcription APIs available. See [Web hosting and package assets](web.md), [testing evidence](testing.md) and the platform matrix below.
 
 ## Platform and architecture evidence
 
@@ -53,7 +53,7 @@ The namespace signatures and typed values are implemented. The private native wo
 | macOS | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified |
-| Web | First release | Flutter JS/Wasm smoke builds and pinned TinyASR Wasm candidate | Candidate worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS, Dart JS and Dart Wasm | N/A |
+| Web | First release | Clean-consumer JavaScript and Dart Wasm release builds at `/` and `/nested/`; pinned TinyASR Wasm | Packaged private worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS arm64, Dart JS and Dart Wasm | N/A |
 
 Build means artifact/link success. Runtime/inference is executed target code, not inferred from a build. Emulator/simulator, browser and physical-device runs are reported separately.
 

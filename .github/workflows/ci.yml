@@ -72,6 +72,14 @@ jobs:
           python3 scripts/check_upstream_lock.py
           python3 scripts/test_upstream_lock.py
 
+      - name: Validate packaged Web asset identity
+        id: web_assets
+        run: python3 scripts/check_web_assets.py
+
+      - name: Build independent Web consumer at root and subpath
+        id: web_consumer
+        run: python3 scripts/test_clean_web_consumer.py --build-only
+
       - name: Resolve example dependencies
         id: example_dependencies
         working-directory: example
@@ -105,6 +113,8 @@ jobs:
           PACKAGE_ANALYSIS: ${{ steps.package_analysis.outcome }}
           PACKAGE_TESTS: ${{ steps.package_tests.outcome }}
           UPSTREAM_LOCK: ${{ steps.upstream_lock.outcome }}
+          WEB_ASSETS: ${{ steps.web_assets.outcome }}
+          WEB_CONSUMER: ${{ steps.web_consumer.outcome }}
           EXAMPLE_DEPENDENCIES: ${{ steps.example_dependencies.outcome }}
           EXAMPLE_ANALYSIS: ${{ steps.example_analysis.outcome }}
           WEB_BUILD: ${{ steps.web_build.outcome }}
@@ -117,8 +127,9 @@ jobs:
             printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
             printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
-            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nPackage tests: %s\nUpstream lock: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nPackage tests: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
               "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$PACKAGE_TESTS" "$UPSTREAM_LOCK" \
+              "$WEB_ASSETS" "$WEB_CONSUMER" \
               "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
           } > ci-evidence/summary.txt
           cat ci-evidence/summary.txt

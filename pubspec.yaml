@@ -26,3 +26,9 @@ dev_dependencies:
   ffigen: ^20.1.1
   flutter_test:
     sdk: flutter
+
+flutter:
+  assets:
+    - web/runtime/assets.json
+    - web/runtime/tinyasr.wasm
+    - web/workers/tinyasr_worker.js

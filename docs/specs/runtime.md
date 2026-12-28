@@ -1,6 +1,6 @@
 # Runtime and lifecycle specification
 
-**Status:** approved behavioral contract; the private native worker and Web Worker/Wasm candidate have local macOS arm64 browser evidence. Public model/transcription services, packaged Web assets and other platform proofs remain planned.
+**Status:** approved behavioral contract; the private native worker and Web Worker/Wasm candidate have local macOS arm64 browser evidence. Public model/transcription services and other platform proofs remain planned. Issue #21 records the package asset and clean-consumer evidence separately.
 
 **Specification version:** 1.0 (design contract).
 
@@ -66,7 +66,7 @@ Storage verification does not imply runtime load. Runtime load does not imply re
 ## Backend boundary
 
 - Native Android, Apple and desktop builds use generated bindings against the pinned C API. A private worker isolate owns each FFI session and all pointer allocation/free. Native output borrowed from an ABI buffer is copied to Dart-owned memory before the next ABI call or free. The same one-active-recognition-per-instance admission rule applies to this worker.
-- Web uses modern static JS interop. A same-origin classic Web Worker owns TinyASR Wasm memory and performs long-running work off the UI thread. The current candidate is single-threaded SIMD128, validates C API version 10, and requires neither `SharedArrayBuffer` nor COOP/COEP. There is no verified scalar fallback or optional accelerated artifact. The worker follows the same one-active-recognition-per-instance rule; each PCM message is capped at 32,000 float samples (two seconds / 128 KiB). It copies borrowed C API JSON before the next engine call and creates fresh memory views after allocations that may grow Wasm memory. Worker startup, crashes and protocol mismatches settle pending operations with typed errors. Worker termination occurs after an active operation settles or cancellation is acknowledged.
+- Web uses modern static JS interop. A same-origin classic Web Worker owns TinyASR Wasm memory and performs long-running work off the UI thread. The current candidate is single-threaded SIMD128, validates C API version 10, and requires neither `SharedArrayBuffer` nor COOP/COEP. Its package manifest pins worker and Wasm identities; the worker checks the Wasm MIME type and SHA-256 before compiling. There is no verified scalar fallback or optional accelerated artifact. The worker follows the same one-active-recognition-per-instance rule; each PCM message is capped at 32,000 float samples (two seconds / 128 KiB). It copies borrowed C API JSON before the next engine call and creates fresh memory views after allocations that may grow Wasm memory. Worker startup, crashes and protocol mismatches settle pending operations with typed errors. Worker termination occurs after an active operation settles or cancellation is acknowledged. See [Web package and hosting notes](../web.md).
 - Shared API and audio logic cannot import `dart:ffi`, `dart:io` or browser-only JS interop. Conditional entry points are explicit and tree-shakeable.
 - ABI version and capability checks run before a handle is exposed. Unsupported feature/runtime combinations produce typed errors or false capability fields, not fallback to a different recognizer.
 
