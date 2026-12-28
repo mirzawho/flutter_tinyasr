@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/dkaraush/tinyasr",
+  "commit": "39021c5372df3d311c9968583c60331e03ab097b",
+  "runtime": {
+    "crateName": "tinyasr",
+    "crateVersion": "0.1.0",
+    "edition": "2024",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "LICENSE",
+    "cApiVersion": 10,
+    "cApiVersionSymbol": "tinyasr_version",
+    "crateTypes": ["rlib", "staticlib"],
+    "defaultFeatures": ["std"],
+    "availableFeatures": ["std", "c-api"],
+    "cargoLockPresent": false,
+    "declaredDependencies": []
+  },
+  "checksumAlgorithm": "sha256",
+  "sourceFiles": [
+    {
+      "path": "Cargo.toml",
+      "gitBlobSha1": "ea48d12147dfec00c33508c196955d3d27c7fc62",
+      "sha256": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44"
+    },
+    {
+      "path": "LICENSE",
+      "gitBlobSha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "path": "README.md",
+      "gitBlobSha1": "e33bdd5ebf74f7753dd5724f8b8dd1a613c3d9cc",
+      "sha256": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14"
+    },
+    {
+      "path": "include/tinyasr.h",
+      "gitBlobSha1": "2e97db74fb34a57ca76f9f52c70d263620d5b6be",
+      "sha256": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5"
+    },
+    {
+      "path": "include/tinylid.h",
+      "gitBlobSha1": "67c2980ec9ce21c59df2096e2b38519986e9a090",
+      "sha256": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b"
+    },
+    {
+      "path": "src/lib.rs",
+      "gitBlobSha1": "1928d3049158f03fb7bf11316b6bd689fd520e86",
+      "sha256": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08"
+    },
+    {
+      "path": "src/ffi.rs",
+      "gitBlobSha1": "4d4f8ccce059ad3fd35fedaa4b094930252cb615",
+      "sha256": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed"
+    },
+    {
+      "path": "src/compat.rs",
+      "gitBlobSha1": "6edbe2439ea19afc8a26198aed9edf8c0469f93d",
+      "sha256": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0"
+    },
+    {
+      "path": "src/onnx.rs",
+      "gitBlobSha1": "6835a91c979cbbdaa8c4d21573bd27d5ddd08d4f",
+      "sha256": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245"
+    },
+    {
+      "path": "src/model.rs",
+      "gitBlobSha1": "d9b258861e0ffac110e8292eb1102e96e2417216",
+      "sha256": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96"
+    },
+    {
+      "path": "src/zapformer.rs",
+      "gitBlobSha1": "7a54c7270b1f40f0f43ee1199f187bddc9e7bab5",
+      "sha256": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984"
+    },
+    {
+      "path": "src/lid/mod.rs",
+      "gitBlobSha1": "9b950bfff36681bcf38ba99db072c9ab967539eb",
+      "sha256": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934"
+    },
+    {
+      "path": "src/tinypar.rs",
+      "gitBlobSha1": "d4dd3a7f6eaea9dea96283702713bf1239bc37ac",
+      "sha256": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694"
+    },
+    {
+      "path": "src/vad.rs",
+      "gitBlobSha1": "2acc62ea2a3d7727bbe1dcefd0de54e8db82f739",
+      "sha256": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819"
+    },
+    {
+      "path": "web/build.sh",
+      "gitBlobSha1": "4295112f9c7629876e0e35ab551507099ea25796",
+      "sha256": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405"
+    }
+  ],
+  "models": {
+    "recognizer": {
+      "upstreamFormat": ".tzf",
+      "compatibleFormats": ["TZF7", "TZF6", "TZF5", "TZF4", "TZF3", "TZF2", "TZF1"],
+      "licenseEvidence": "The pinned upstream README states that its model files are GPL-3.0-or-later; verify each distributed model's own identity and notices."
+    },
+    "vad": {
+      "upstreamFormat": "silero_vad.onnx",
+      "compatibleVersions": [5, 6],
+      "licenseEvidence": "The pinned upstream README attributes Silero VAD to its MIT license; verify the exact model artifact revision and notice before distribution."
+    },
+    "tinyLid": {
+      "upstreamApiHeader": "include/tinylid.h",
+      "upstreamModelExample": "tinylid.bin",
+      "licenseEvidence": "TinyLID is included in the pinned crate and its API header. The upstream README gives a package/model license statement, but this repository has not independently pinned or licensed a model binary."
+    },
+    "tinyPar": {
+      "upstreamFormat": ".tpar",
+      "compatibleFormat": "TPAR4",
+      "licenseEvidence": "TinyPar is an optional module in the pinned crate. The upstream README gives a package/model license statement, but this repository has not independently pinned or licensed a model binary."
+    }
+  },
+  "artifactManifestSchema": "native/upstream/artifact-manifest.schema.json",
+  "localPatches": []
+}

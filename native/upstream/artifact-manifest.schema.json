@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mirzawho/flutter_tinyasr/blob/main/native/upstream/artifact-manifest.schema.json",
+  "title": "Flutter TinyASR runtime artifact manifest",
+  "description": "Identity and source metadata required to consume a native or WebAssembly runtime artifact. This schema does not attest that an artifact was built or tested.",
+  "$defs": {
+    "repositoryUri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])https?://[^/\\s?#@]+/[^\\s?#\\x00-\\x1F\\x7F]+$"
+    },
+    "repoRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])(?!/)(?!.*:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.?(/|$))(?!.*//)(?!.*/$).+$"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "artifactId",
+    "artifactKind",
+    "upstream",
+    "wrapper",
+    "buildRecipe",
+    "apiVersion",
+    "target",
+    "toolchain",
+    "build",
+    "artifact",
+    "correspondingSource",
+    "noticeReferences"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "artifactId": {"type": "string", "minLength": 1},
+    "artifactKind": {"enum": ["native-library", "wasm-module"]},
+    "upstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit", "apiVersion"],
+      "properties": {
+        "repository": {"const": "https://github.com/dkaraush/tinyasr"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "apiVersion": {"type": "integer", "minimum": 1}
+      }
+    },
+    "wrapper": {
+      "description": "SDK source identity used by the artifact, including native process/device metrics adapters when linked into that target.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "commit", "sourceSha256"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/repositoryUri"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "sourceSha256": {
+          "description": "SHA-256 of the canonical sorted path and per-file SHA-256 records for the matching wrapper source; see native/upstream/README.md.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "buildRecipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/repoRelativePath"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "apiVersion": {"type": "integer", "minimum": 1},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "triple"],
+      "properties": {
+        "platform": {"type": "string", "enum": ["android", "ios", "macos", "windows", "linux", "web"]},
+        "triple": {"type": "string", "minLength": 1}
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "sdk": {"type": "string"}
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "features", "flags"],
+      "properties": {
+        "profile": {"type": "string", "minLength": 1},
+        "features": {
+          "type": "array",
+          "contains": {"const": "c-api"},
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["std", "c-api"]}
+        },
+        "flags": {"type": "array", "items": {"type": "string"}},
+        "configuration": {"type": "string"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "sizeBytes"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sizeBytes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "correspondingSource": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "commit", "files"],
+        "properties": {
+          "repository": {"$ref": "#/$defs/repositoryUri"},
+          "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "sha256"],
+              "properties": {
+                "path": {"$ref": "#/$defs/repoRelativePath"},
+                "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "noticeReferences": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"artifactKind": {"const": "native-library"}},
+        "required": ["artifactKind"]
+      },
+      "then": {
+        "properties": {
+          "target": {
+            "properties": {
+              "platform": {"enum": ["android", "ios", "macos", "windows", "linux"]}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"artifactKind": {"const": "wasm-module"}},
+        "required": ["artifactKind"]
+      },
+      "then": {
+        "properties": {
+          "target": {"properties": {"platform": {"const": "web"}}}
+        }
+      }
+    }
+  ]
+}
