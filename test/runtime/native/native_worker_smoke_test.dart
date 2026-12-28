@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cross_file/cross_file.dart';
+import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
+import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/native/backend_native.dart';
+import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_worker.dart';
 import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
 
@@ -207,6 +211,79 @@ void main() {
       await worker.dispose();
     }
   }, skip: skipReason);
+
+  test(
+    'native model store manages real selected sources through safe reuse',
+    () async {
+      final directory = Directory(smokeDirectory!);
+      final managedRoot = await Directory.systemTemp.createTemp(
+        'tinyasr-native-store-smoke-',
+      );
+      CrossFileIO.registerWith();
+      final storage = await NativeModelStorage.open(
+        root: Directory('${managedRoot.path}/managed'),
+      );
+      final worker = await NativeWorkerClient.start();
+      final store = NativeModelStore(
+        ownerToken: Object(),
+        runtime: NativeWorkerModelRuntime(() async => worker),
+        storageFactory: () async => storage,
+      );
+      final recognizer =
+          '${directory.path}${Platform.pathSeparator}recognizer.tzf';
+      final vad = '${directory.path}${Platform.pathSeparator}silero_vad.onnx';
+      try {
+        final model = await store.load(
+          XFile.fileSystem(path: recognizer),
+          vad: XFile.fileSystem(path: vad),
+          id: 'selected-smoke-model',
+        );
+        expect(model.isLoaded, isTrue);
+        expect(model.isInstalled, isFalse);
+        expect(model.languages, contains('en'));
+        expect(await store.isInstalled(model.id), isFalse);
+        expect(await store.installed(), isEmpty);
+
+        await store.warmup(model);
+        expect((await store.get(model.id)).isLoaded, isTrue);
+        final lease = await store.acquireForOperation(model);
+        await expectLater(
+          store.unload(model),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.modelInUse,
+            ),
+          ),
+        );
+        await lease.release();
+        await store.unload(model);
+        expect((await store.get(model.id)).isLoaded, isFalse);
+        await store.warmup(model);
+        expect((await store.get(model.id)).isLoaded, isTrue);
+        await store.unload(model);
+        await store.remove(model.id);
+        await expectLater(
+          store.get(model.id),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.modelNotInstalled,
+            ),
+          ),
+        );
+        expect(await File(recognizer).exists(), isTrue);
+        expect(await File(vad).exists(), isTrue);
+      } finally {
+        await store.dispose();
+        await worker.dispose();
+        await managedRoot.delete(recursive: true);
+      }
+    },
+    skip: skipReason,
+  );
 }
 
 Future<Float32List> _readPcm16Mono16Khz(String path) async {

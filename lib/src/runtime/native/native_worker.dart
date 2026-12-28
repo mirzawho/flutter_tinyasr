@@ -136,6 +136,21 @@ final class NativeWorkerClient {
     }
   }
 
+  Future<List<String>> modelLanguages(NativeModelHandle model) async {
+    _checkModel(model);
+    final value = await _request(
+      'modelLanguages',
+      arguments: {'modelId': model._id},
+    );
+    if (value is! List<Object?> || value.any((item) => item is! String)) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native worker returned invalid model language metadata.',
+      );
+    }
+    return List.unmodifiable(value.cast<String>());
+  }
+
   Future<List<String>> transcribePcm(
     NativeModelHandle model,
     String language,

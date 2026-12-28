@@ -54,11 +54,13 @@ final class FlutterASR {
     );
     transcribe = TranscriptionNamespace._(
       _backend.transcriber,
+      _backend.modelStore,
       _guardStream,
       _ensureModelOwned,
     );
     language = LanguageNamespace._(
       _backend.languages,
+      _backend.modelStore,
       _ensureActive,
       _ensureModelOwned,
     );
@@ -304,13 +306,83 @@ final class AsrModelNamespace {
 final class TranscriptionNamespace {
   TranscriptionNamespace._(
     this._backend,
+    this._modelStore,
     this._guardStream,
     this._ensureModelOwned,
   );
 
   final TranscriptionBackend _backend;
+  final ModelStore _modelStore;
   final _StreamGuard _guardStream;
   final _ModelGuard _ensureModelOwned;
+
+  Future<Transcript> _withModelUse(
+    AsrModel model,
+    Future<Transcript> Function() operation,
+  ) async {
+    final lease = await _modelStore.acquireForOperation(model);
+    try {
+      return await operation();
+    } finally {
+      await lease.release();
+    }
+  }
+
+  Stream<T> _withModelUseStream<T>(
+    AsrModel model,
+    Stream<T> Function() sourceFactory,
+  ) => Stream<T>.multi((controller) {
+    var cancelled = false;
+    StreamSubscription<T>? subscription;
+    ModelUseLease? lease;
+
+    Future<void> releaseLease() async {
+      final current = lease;
+      lease = null;
+      await current?.release();
+    }
+
+    controller.onCancel = () async {
+      cancelled = true;
+      await subscription?.cancel();
+      await releaseLease();
+    };
+
+    unawaited(() async {
+      try {
+        lease = await _modelStore.acquireForOperation(model);
+        if (cancelled) {
+          await releaseLease();
+          return;
+        }
+        subscription = sourceFactory().listen(
+          controller.add,
+          onError: (Object error, StackTrace stackTrace) {
+            if (!cancelled) controller.addError(error, stackTrace);
+          },
+          onDone: () async {
+            try {
+              await releaseLease();
+              if (!cancelled) await controller.close();
+            } on Object catch (error, stackTrace) {
+              if (!cancelled) {
+                controller.addError(error, stackTrace);
+                await controller.close();
+              }
+            }
+          },
+          cancelOnError: false,
+        );
+        if (cancelled) await subscription?.cancel();
+      } on Object catch (error, stackTrace) {
+        await releaseLease();
+        if (!cancelled) {
+          controller.addError(error, stackTrace);
+          await controller.close();
+        }
+      }
+    }());
+  }, isBroadcast: false);
 
   Future<Transcript> fromFile(
     XFile file, {
@@ -319,11 +391,14 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _backend.transcribe(
-      FileAudioSource(file),
-      model: model,
-      language: language,
-      options: options,
+    return _withModelUse(
+      model,
+      () => _backend.transcribe(
+        FileAudioSource(file),
+        model: model,
+        language: language,
+        options: options,
+      ),
     );
   }
 
@@ -334,11 +409,14 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _backend.transcribe(
-      PathAudioSource(path),
-      model: model,
-      language: language,
-      options: options,
+    return _withModelUse(
+      model,
+      () => _backend.transcribe(
+        PathAudioSource(path),
+        model: model,
+        language: language,
+        options: options,
+      ),
     );
   }
 
@@ -350,11 +428,14 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _backend.transcribe(
-      EncodedAudioSource(encodedAudio, format),
-      model: model,
-      language: language,
-      options: options,
+    return _withModelUse(
+      model,
+      () => _backend.transcribe(
+        EncodedAudioSource(encodedAudio, format),
+        model: model,
+        language: language,
+        options: options,
+      ),
     );
   }
 
@@ -368,16 +449,19 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _backend.transcribe(
-      PcmAudioSource(
-        bytes: pcm,
-        sampleRate: sampleRate,
-        channels: channels,
-        encoding: encoding,
+    return _withModelUse(
+      model,
+      () => _backend.transcribe(
+        PcmAudioSource(
+          bytes: pcm,
+          sampleRate: sampleRate,
+          channels: channels,
+          encoding: encoding,
+        ),
+        model: model,
+        language: language,
+        options: options,
       ),
-      model: model,
-      language: language,
-      options: options,
     );
   }
 
@@ -391,15 +475,18 @@ final class TranscriptionNamespace {
   }) {
     _ensureModelOwned(model);
     return _guardStream(
-      () => _backend.stream(
-        PcmStreamAudioSource(
-          chunks: pcm,
-          sampleRate: sampleRate,
-          channels: channels,
-          encoding: encoding,
+      () => _withModelUseStream(
+        model,
+        () => _backend.stream(
+          PcmStreamAudioSource(
+            chunks: pcm,
+            sampleRate: sampleRate,
+            channels: channels,
+            encoding: encoding,
+          ),
+          model: model,
+          language: language,
         ),
-        model: model,
-        language: language,
       ),
     );
   }
@@ -408,21 +495,28 @@ final class TranscriptionNamespace {
 final class LanguageNamespace {
   LanguageNamespace._(
     this._backend,
+    this._modelStore,
     this._ensureActive,
     this._ensureModelOwned,
   );
 
   final LanguageBackend _backend;
+  final ModelStore _modelStore;
   final void Function() _ensureActive;
   final _ModelGuard _ensureModelOwned;
 
-  Future<List<AsrLanguageInfo>> all({AsrModel? model}) {
+  Future<List<AsrLanguageInfo>> all({AsrModel? model}) async {
     if (model == null) {
       _ensureActive();
-    } else {
-      _ensureModelOwned(model);
+      return _backend.all();
     }
-    return _backend.all(model: model);
+    _ensureModelOwned(model);
+    final lease = await _modelStore.acquireForOperation(model);
+    try {
+      return await _backend.all(model: model);
+    } finally {
+      await lease.release();
+    }
   }
 
   Future<LanguageDetection> detect(
@@ -430,14 +524,19 @@ final class LanguageNamespace {
     required AsrModel model,
     List<String>? candidates,
     CancellationToken? cancellation,
-  }) {
+  }) async {
     _ensureModelOwned(model);
-    return _backend.detect(
-      file,
-      model: model,
-      candidates: candidates,
-      cancellation: cancellation,
-    );
+    final lease = await _modelStore.acquireForOperation(model);
+    try {
+      return await _backend.detect(
+        file,
+        model: model,
+        candidates: candidates,
+        cancellation: cancellation,
+      );
+    } finally {
+      await lease.release();
+    }
   }
 }
 

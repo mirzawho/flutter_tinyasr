@@ -57,6 +57,7 @@ final class _NativeWorker {
       final value = switch (method) {
         'version' => tinyasr.tinyasr_version(),
         'loadModel' => await _loadModel(id, arguments),
+        'modelLanguages' => _modelLanguages(arguments),
         'transcribePcm' => await _transcribePcm(id, arguments),
         'unloadModel' => _unloadModel(arguments),
         'shutdown' => _shutdown(),
@@ -220,6 +221,50 @@ final class _NativeWorker {
     } finally {
       tinyasr.tinyasr_file_free(file);
     }
+  }
+
+  List<String> _modelLanguages(Map arguments) {
+    _ensureCompatible();
+    final modelId = arguments['modelId'];
+    if (modelId is! int) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native worker does not own this model handle.',
+      );
+    }
+    final model = _models[modelId];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native model handle is no longer active.',
+      );
+    }
+    final count = tinyasr.tinyasr_lang_count(model);
+    if (count < 0 || count > 256) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'TinyASR returned an invalid language count.',
+      );
+    }
+    final languages = <String>[];
+    for (var index = 0; index < count; index++) {
+      final pointer = tinyasr.tinyasr_lang(model, index);
+      if (pointer == ffi.nullptr) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyASR returned incomplete model language metadata.',
+        );
+      }
+      final language = pointer.cast<Utf8>().toDartString();
+      if (language.trim().isEmpty || languages.contains(language)) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyASR returned invalid model language metadata.',
+        );
+      }
+      languages.add(language);
+    }
+    return List.unmodifiable(languages);
   }
 
   void _drain(ffi.Pointer<tinyasr.tinyasr_file> file, List<String> results) {

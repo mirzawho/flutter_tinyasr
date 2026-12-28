@@ -24,7 +24,18 @@ abstract interface class RuntimeBackend {
   Future<void> dispose();
 }
 
-abstract interface class ModelStore {
+final class ModelUseLease {
+  ModelUseLease(this._onRelease);
+
+  final Future<void> Function() _onRelease;
+  Future<void>? _releaseFuture;
+
+  Future<void> release() => _releaseFuture ??= _onRelease();
+
+  static ModelUseLease noop() => ModelUseLease(() async {});
+}
+
+abstract class ModelStore {
   Future<List<AsrModel>> all();
   Future<AsrModel> get(String id);
   Future<AsrModel> download(
@@ -61,6 +72,8 @@ abstract interface class ModelStore {
   Future<void> warmup(AsrModel model, {CancellationToken? cancellation});
   Future<void> unload(AsrModel model);
   Future<void> remove(String id);
+  Future<ModelUseLease> acquireForOperation(AsrModel model);
+  Future<void> dispose();
 }
 
 abstract interface class TranscriptionBackend {
@@ -151,7 +164,7 @@ Stream<T> _unavailableStream<T>() => Stream<T>.error(
   ),
 );
 
-final class _UnavailableModelStore implements ModelStore {
+final class _UnavailableModelStore extends ModelStore {
   @override
   Future<List<AsrModel>> all() async => _runtimeUnavailable();
 
@@ -212,6 +225,13 @@ final class _UnavailableModelStore implements ModelStore {
 
   @override
   Future<void> remove(String id) async => _runtimeUnavailable();
+
+  @override
+  Future<ModelUseLease> acquireForOperation(AsrModel model) async =>
+      ModelUseLease.noop();
+
+  @override
+  Future<void> dispose() async {}
 }
 
 final class _UnavailableTranscriptionBackend implements TranscriptionBackend {
