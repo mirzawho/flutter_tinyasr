@@ -14,6 +14,7 @@ import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
 import 'package:flutter_tinyasr/src/model/storage/browser_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
+import 'package:flutter_tinyasr/src/runtime/web/web_runtime_assets.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
     show PcmEncoding;
 import 'package:web/web.dart' as web;
@@ -86,9 +87,10 @@ Future<void> _runSmoke() async {
     );
     await asr.dispose();
 
-    final base = Uri.base;
-    final workerUrl = base.resolve('tinyasr-smoke/tinyasr_worker.js');
-    final wasmUrl = base.resolve('tinyasr-smoke/tinyasr.wasm');
+    final base = Uri.parse(web.document.baseURI);
+    final packagedAssets = await WebRuntimeAssets.load();
+    final workerUrl = packagedAssets.workerUrl;
+    final wasmUrl = packagedAssets.wasmUrl;
     await _expectCode(
       () => WebWorkerClient.start(
         workerUrl: base.resolve('tinyasr-smoke/missing_worker.js'),
@@ -128,10 +130,7 @@ Future<void> _runSmoke() async {
     final pcmFirst = pcm.first;
     final pcmLast = pcm.last;
 
-    final client = await WebWorkerClient.start(
-      workerUrl: workerUrl,
-      wasmUrl: wasmUrl,
-    );
+    final client = await WebWorkerClient.startPackaged();
     final initialMemory = client.initialWasmMemoryBytesForSmoke;
     _expect(
       initialMemory != null && initialMemory > 0,
@@ -164,10 +163,7 @@ Future<void> _runSmoke() async {
       'Loading the explicitly supplied model triggered a network request.',
     );
 
-    final foreignClient = await WebWorkerClient.start(
-      workerUrl: workerUrl,
-      wasmUrl: wasmUrl,
-    );
+    final foreignClient = await WebWorkerClient.startPackaged();
     await _expectCode(
       () => foreignClient.unloadModel(model),
       AsrExceptionCode.modelNotOwned,
@@ -240,6 +236,42 @@ Future<void> _runSmoke() async {
       () => WebWorkerClient.start(
         workerUrl: base.resolve('tinyasr-smoke/missing_worker.js'),
         wasmUrl: wasmUrl,
+      ),
+      AsrExceptionCode.runtimeUnavailable,
+    );
+    await _expectCode(
+      () => WebWorkerClient.start(
+        workerUrl: workerUrl,
+        wasmUrl: base.resolve('tinyasr-smoke/wrong-mime.wasm'),
+        expectedWorkerBuildId: packagedAssets.workerBuildId,
+        expectedWasmSha256: packagedAssets.wasmSha256,
+      ),
+      AsrExceptionCode.runtimeUnavailable,
+    );
+    await _expectCode(
+      () => WebWorkerClient.start(
+        workerUrl: workerUrl,
+        wasmUrl: base.resolve('tinyasr-smoke/missing.wasm'),
+        expectedWorkerBuildId: packagedAssets.workerBuildId,
+        expectedWasmSha256: packagedAssets.wasmSha256,
+      ),
+      AsrExceptionCode.runtimeUnavailable,
+    );
+    await _expectCode(
+      () => WebWorkerClient.start(
+        workerUrl: workerUrl,
+        wasmUrl: wasmUrl,
+        expectedWorkerBuildId: packagedAssets.workerBuildId,
+        expectedWasmSha256: List.filled(64, '0').join(),
+      ),
+      AsrExceptionCode.runtimeUnavailable,
+    );
+    await _expectCode(
+      () => WebWorkerClient.start(
+        workerUrl: workerUrl,
+        wasmUrl: wasmUrl,
+        expectedWorkerBuildId: 'stale-worker-build',
+        expectedWasmSha256: packagedAssets.wasmSha256,
       ),
       AsrExceptionCode.runtimeUnavailable,
     );

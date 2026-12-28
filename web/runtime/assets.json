@@ -1,0 +1,135 @@
+{
+  "apiVersion": 10,
+  "build": {
+    "profile": "release",
+    "recipe": "scripts/build_web_candidate.sh",
+    "recipeSha256": "68d234dfa07ffe3c85d5619227d1c31126fb607ffc9e81b92c83d2a560d2a8d2",
+    "rustflags": "-C target-feature=+simd128 with source-path remapping",
+    "target": "wasm32-unknown-unknown",
+    "toolchain": "rustc/cargo 1.98.1"
+  },
+  "notices": [
+    "web/runtime/NOTICE.md",
+    "web/runtime/TINYASR-LICENSE.txt",
+    "native/upstream/tinyasr.lock.json",
+    "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
+  ],
+  "protocolVersion": 1,
+  "schemaVersion": 1,
+  "upstream": {
+    "apiVersion": 10,
+    "commit": "39021c5372df3d311c9968583c60331e03ab097b",
+    "patchInventory": [
+      {
+        "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+        "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+      }
+    ],
+    "repository": "https://github.com/dkaraush/tinyasr",
+    "sourceChecksums": [
+      {
+        "gitBlobSha1": "ea48d12147dfec00c33508c196955d3d27c7fc62",
+        "path": "Cargo.toml",
+        "sha256": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44"
+      },
+      {
+        "gitBlobSha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "path": "LICENSE",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+      },
+      {
+        "gitBlobSha1": "e33bdd5ebf74f7753dd5724f8b8dd1a613c3d9cc",
+        "path": "README.md",
+        "sha256": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14"
+      },
+      {
+        "gitBlobSha1": "2e97db74fb34a57ca76f9f52c70d263620d5b6be",
+        "path": "include/tinyasr.h",
+        "sha256": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5"
+      },
+      {
+        "gitBlobSha1": "67c2980ec9ce21c59df2096e2b38519986e9a090",
+        "path": "include/tinylid.h",
+        "sha256": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b"
+      },
+      {
+        "gitBlobSha1": "6edbe2439ea19afc8a26198aed9edf8c0469f93d",
+        "path": "src/compat.rs",
+        "sha256": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0"
+      },
+      {
+        "gitBlobSha1": "4d4f8ccce059ad3fd35fedaa4b094930252cb615",
+        "path": "src/ffi.rs",
+        "sha256": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed"
+      },
+      {
+        "gitBlobSha1": "1928d3049158f03fb7bf11316b6bd689fd520e86",
+        "path": "src/lib.rs",
+        "sha256": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08"
+      },
+      {
+        "gitBlobSha1": "9b950bfff36681bcf38ba99db072c9ab967539eb",
+        "path": "src/lid/mod.rs",
+        "sha256": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934"
+      },
+      {
+        "gitBlobSha1": "d9b258861e0ffac110e8292eb1102e96e2417216",
+        "path": "src/model.rs",
+        "sha256": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96"
+      },
+      {
+        "gitBlobSha1": "6835a91c979cbbdaa8c4d21573bd27d5ddd08d4f",
+        "path": "src/onnx.rs",
+        "sha256": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245"
+      },
+      {
+        "gitBlobSha1": "d4dd3a7f6eaea9dea96283702713bf1239bc37ac",
+        "path": "src/tinypar.rs",
+        "sha256": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694"
+      },
+      {
+        "gitBlobSha1": "2acc62ea2a3d7727bbe1dcefd0de54e8db82f739",
+        "path": "src/vad.rs",
+        "sha256": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819"
+      },
+      {
+        "gitBlobSha1": "7a54c7270b1f40f0f43ee1199f187bddc9e7bab5",
+        "path": "src/zapformer.rs",
+        "sha256": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984"
+      },
+      {
+        "gitBlobSha1": "4295112f9c7629876e0e35ab551507099ea25796",
+        "path": "web/build.sh",
+        "sha256": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405"
+      },
+      {
+        "gitBlobSha1": "eecfad70cb208d40980a3060bd8e767b2057d75c",
+        "path": "web/wasm/Cargo.toml",
+        "sha256": "fdf7fa2a90f49a1d49791e1ec56966e18989baf49dc3db0ac566ac490202a307"
+      },
+      {
+        "gitBlobSha1": "d944a0a74832bf17d6765054b4a86b3bcc941804",
+        "path": "web/wasm/src/lib.rs",
+        "sha256": "75400bd18c29025f8ce7563ca317047891921f7289cf3ff3f4ed3d0fe0c34b82"
+      }
+    ],
+    "sourceLock": "native/upstream/tinyasr.lock.json"
+  },
+  "wasm": {
+    "contentType": "application/wasm",
+    "packageAsset": "packages/flutter_tinyasr/web/runtime/tinyasr.wasm",
+    "sha256": "3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df",
+    "sizeBytes": 878214,
+    "urlPath": "assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
+  },
+  "worker": {
+    "apiVersion": 10,
+    "buildId": "tinyasr-worker-d2b04b63050e205b",
+    "packageAsset": "packages/flutter_tinyasr/web/workers/tinyasr_worker.js",
+    "protocolVersion": 1,
+    "sha256": "2bd4a7ee676b145c7af896ff35a21ae174c5695b4eb4d65a858f86bb3d94203a",
+    "sizeBytes": 15897,
+    "urlPath": "assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
+  },
+  "workerBuildId": "tinyasr-worker-d2b04b63050e205b"
+}

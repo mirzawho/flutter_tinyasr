@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Build and optionally run a clean Flutter Web consumer of this package."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.server
+import io
+import os
+import pathlib
+import shutil
+import socketserver
+import subprocess
+import tarfile
+import tempfile
+import threading
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SMOKE = ROOT / "integration_test/web/runtime_smoke.dart"
+FAULT_WORKER = ROOT / "integration_test/web/fault_worker.js"
+EXPECTED_FIXTURES = {
+    "recognizer.tzf": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    "silero_vad.onnx": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+    "fleurs_en_test_3529855487992513201.wav": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+}
+
+
+def run(command: list[str], cwd: pathlib.Path | None = None) -> None:
+    print("$ " + " ".join(command), flush=True)
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def export_candidate_package(target: pathlib.Path) -> None:
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", "HEAD"],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as bundle:
+        root = target.resolve()
+        members = bundle.getmembers()
+        for member in members:
+            path = pathlib.PurePosixPath(member.name)
+            destination = (root / pathlib.Path(*path.parts)).resolve()
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or member.issym()
+                or member.islnk()
+                or (destination != root and root not in destination.parents)
+            ):
+                raise RuntimeError(f"unsafe file in candidate package archive: {member.name}")
+        bundle.extractall(root, members=members)
+    run(["python3", "scripts/check_web_assets.py"], cwd=target)
+
+
+def prepare_consumer(consumer: pathlib.Path, package: pathlib.Path) -> None:
+    run(
+        [
+            "flutter",
+            "create",
+            "--template=app",
+            "--platforms=web",
+            "--no-pub",
+            str(consumer),
+        ]
+    )
+    pubspec = consumer / "pubspec.yaml"
+    text = pubspec.read_text(encoding="utf-8")
+    marker = "dependencies:\n  flutter:\n    sdk: flutter\n"
+    replacement = (
+        marker
+        + "  cross_file: ^0.4.1\n"
+        + "  flutter_tinyasr:\n"
+        + f"    path: {package}\n"
+    )
+    if marker not in text:
+        raise RuntimeError("could not add the SDK path dependency to the clean consumer")
+    pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
+    (consumer / "lib/main.dart").write_bytes(SMOKE.read_bytes())
+    smoke_assets = consumer / "web/tinyasr-smoke"
+    smoke_assets.mkdir(parents=True)
+    (smoke_assets / "fault_worker.js").write_bytes(FAULT_WORKER.read_bytes())
+
+
+def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> None:
+    for name, expected in EXPECTED_FIXTURES.items():
+        source = fixture_dir / name
+        if not source.is_file():
+            raise RuntimeError(f"missing locally provisioned smoke input: {source}")
+        if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+            raise RuntimeError(f"smoke input checksum mismatch: {source}")
+        shutil.copyfile(source, consumer / "web/tinyasr-smoke" / name)
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise RuntimeError("ffmpeg is required for the browser inference smoke")
+    wav = consumer / "web/tinyasr-smoke/fleurs_en_test_3529855487992513201.wav"
+    pcm = consumer / "web/tinyasr-smoke/fleurs_en_f32le.pcm"
+    run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(wav),
+            "-f",
+            "f32le",
+            "-acodec",
+            "pcm_f32le",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            str(pcm),
+        ]
+    )
+def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, backend: str, wasm: bool) -> None:
+    command = [
+        "flutter",
+        "build",
+        "web",
+        "--release",
+        "--base-href",
+        base,
+        "--no-web-resources-cdn",
+    ]
+    if wasm:
+        command.append("--wasm")
+    command.extend(
+        [
+            "--target=lib/main.dart",
+            f"--dart-define=WEB_SMOKE_BACKEND={backend}",
+            "--pwa-strategy=none",
+        ]
+    )
+    run(command, cwd=consumer)
+    output = consumer / "build/web"
+    package_assets = output / "assets/packages/flutter_tinyasr/web"
+    for relative in (
+        "runtime/assets.json",
+        "runtime/tinyasr.wasm",
+        "workers/tinyasr_worker.js",
+    ):
+        if not (package_assets / relative).is_file():
+            raise RuntimeError(f"clean consumer build omitted package asset: {relative}")
+    if not (output / "canvaskit").is_dir():
+        raise RuntimeError("clean consumer build omitted its local Flutter renderer assets")
+    target = served if base == "/" else served / base.strip("/")
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(output, target, dirs_exist_ok=True)
+
+
+class WebHandler(http.server.SimpleHTTPRequestHandler):
+    requests: list[str] = []
+    asset_base = "/"
+
+    def guess_type(self, path: str) -> str:
+        if self.path.split("?", 1)[0].endswith("wrong-mime.wasm"):
+            return "text/html"
+        if path.endswith(".wasm"):
+            return "application/wasm"
+        return super().guess_type(path)
+
+    def translate_path(self, path: str) -> str:
+        if path.split("?", 1)[0].endswith("wrong-mime.wasm"):
+            path = (
+                self.asset_base
+                + "assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
+            )
+        return super().translate_path(path)
+
+    def end_headers(self) -> None:
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+            "worker-src 'self'; connect-src 'self' blob:; object-src 'none'; base-uri 'self'",
+        )
+        super().end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        self.requests.append(self.path.split("?", 1)[0])
+
+
+def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) -> None:
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("google-chrome")
+    if chrome is None:
+        mac_chrome = pathlib.Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if mac_chrome.is_file():
+            chrome = str(mac_chrome)
+    if chrome is None:
+        raise RuntimeError("Google Chrome not found; set CHROME_BIN to its executable")
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("Node.js is required for the browser DevTools observer")
+
+    handler = lambda *args, **kwargs: WebHandler(*args, directory=str(served), **kwargs)
+    WebHandler.asset_base = base
+    with socketserver.ThreadingTCPServer(("127.0.0.1", port), handler) as server:
+        server.daemon_threads = True
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        profile = pathlib.Path(tempfile.mkdtemp(prefix="tinyasr-chrome-"))
+        chrome_log = profile / "chrome.log"
+        process: subprocess.Popen[bytes] | None = None
+        try:
+            page = f"http://127.0.0.1:{port}{base}"
+            chrome_version = subprocess.check_output([chrome, "--version"], text=True).strip()
+            print(f"Browser: {chrome_version}")
+            print(
+                f"Dart backend={backend}; base={base}; CSP=self plus blob object URLs",
+                flush=True,
+            )
+            with chrome_log.open("wb") as log:
+                process = subprocess.Popen(
+                    [
+                        chrome,
+                        "--headless",
+                        "--no-sandbox",
+                        "--disable-gpu",
+                        "--disable-dev-shm-usage",
+                        "--disable-popup-blocking",
+                        "--remote-debugging-port=0",
+                        "--remote-allow-origins=*",
+                        f"--user-data-dir={profile}",
+                        page,
+                    ],
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
+                try:
+                    run([node, str(ROOT / "scripts/wait_for_web_smoke.mjs"), str(profile), backend])
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if chrome_log.is_file():
+                        print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
+                    raise
+        finally:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+            shutil.rmtree(profile)
+            server.shutdown()
+            server_thread.join(timeout=5)
+
+    expected_worker = f"{base}assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
+    expected_wasm = f"{base}assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
+    if expected_worker not in WebHandler.requests or expected_wasm not in WebHandler.requests:
+        raise RuntimeError("browser did not load both packaged runtime assets under the application base")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-only", action="store_true", help="build all consumer/backend/base combinations without browser fixtures")
+    parser.add_argument("--fixture-dir", default=os.environ.get("TINYASR_WEB_SMOKE_FIXTURE_DIR", "/private/tmp/flutter_tinyasr_native_smoke"))
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="flutter_tinyasr_web_consumer_") as temporary:
+        temp = pathlib.Path(temporary)
+        package = temp / "package"
+        consumer = temp / "consumer"
+        served = temp / "served"
+        package.mkdir()
+        export_candidate_package(package)
+        prepare_consumer(consumer, package)
+        if not args.build_only:
+            provision_fixtures(consumer, pathlib.Path(args.fixture_dir))
+        run(["flutter", "pub", "get"], cwd=consumer)
+
+        combinations = [
+            ("JavaScript", False, "/"),
+            ("Dart-Wasm", True, "/"),
+            ("JavaScript", False, "/nested/"),
+            ("Dart-Wasm", True, "/nested/"),
+        ]
+        for index, (backend, wasm, base) in enumerate(combinations):
+            build_and_check(consumer, served, base, backend, wasm)
+            if not args.build_only:
+                WebHandler.requests = []
+                run_browser_smoke(served, backend, base, args.port + index)
+    print("Clean Web consumer package asset validation passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
