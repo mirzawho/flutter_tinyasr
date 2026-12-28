@@ -1,0 +1,378 @@
+// TinyASR Web Worker protocol version 1.
+//
+// This worker is deliberately a classic same-origin worker: the SDK does not
+// register a service worker, use SharedArrayBuffer, or require COOP/COEP. All
+// upstream pointers and handles remain in this worker.
+'use strict';
+
+const PROTOCOL_VERSION = 1;
+const TINYASR_API_VERSION = 10;
+const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128 KiB.
+const ERROR_BUFFER_BYTES = 2_048;
+
+let instanceId = null;
+let exports = null;
+let models = new Map();
+let nextModelId = 0;
+let activeOperation = null;
+let disposed = false;
+let commandInFlight = false;
+
+function send(id, ok, value, error) {
+  self.postMessage({
+    protocolVersion: PROTOCOL_VERSION,
+    instanceId,
+    id,
+    ok,
+    ...(ok ? { value } : { error }),
+  });
+}
+
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function checkMessage(message) {
+  if (!message || typeof message !== 'object') {
+    throw fail('protocolMismatch', 'Worker request was not an object.');
+  }
+  if (message.protocolVersion !== PROTOCOL_VERSION) {
+    throw fail('protocolMismatch', 'Worker protocol version did not match.');
+  }
+  if (typeof message.id !== 'number' || !Number.isSafeInteger(message.id)) {
+    throw fail('protocolMismatch', 'Worker request ID was invalid.');
+  }
+  if (message.method === 'initialize' && instanceId === null) {
+    if (typeof message.instanceId !== 'string' || message.instanceId.length < 8) {
+      throw fail('protocolMismatch', 'Worker instance identity was invalid.');
+    }
+    instanceId = message.instanceId;
+  }
+  if (message.instanceId !== instanceId) {
+    throw fail('protocolMismatch', 'Worker instance identity did not match.');
+  }
+  if (disposed && message.method !== 'dispose') {
+    throw fail('engineDisposed', 'The TinyASR worker is disposed.');
+  }
+}
+
+function readCString(pointer, limit = 1_048_576) {
+  if (!pointer) return '';
+  const memory = new Uint8Array(exports.memory.buffer);
+  let end = pointer;
+  const max = Math.min(memory.length, pointer + limit);
+  while (end < max && memory[end] !== 0) end++;
+  return new TextDecoder().decode(memory.subarray(pointer, end));
+}
+
+function withBytes(bytes, callback) {
+  if (!(bytes instanceof Uint8Array)) {
+    throw fail('invalidModelSource', 'Model input must be a byte array.');
+  }
+  const pointer = exports.tinyasr_alloc(bytes.byteLength);
+  if (!pointer) throw fail('insufficientStorage', 'TinyASR could not allocate model input memory.');
+  try {
+    new Uint8Array(exports.memory.buffer, pointer, bytes.byteLength).set(bytes);
+    return callback(pointer);
+  } finally {
+    exports.tinyasr_dealloc(pointer, bytes.byteLength);
+  }
+}
+
+function withCString(value, callback) {
+  const encoded = new TextEncoder().encode(`${value}\0`);
+  return withBytes(encoded, callback);
+}
+
+function ensureInitialized() {
+  if (!exports) throw fail('runtimeUnavailable', 'TinyASR Wasm is not initialized.');
+}
+
+function ensureIdleForModelChange() {
+  if (activeOperation) {
+    throw fail('resourceBusy', 'A recognition operation is active.');
+  }
+}
+
+async function initialize(message) {
+  if (exports) throw fail('resourceBusy', 'TinyASR Wasm is already initialized.');
+  if (typeof message.wasmUrl !== 'string') {
+    throw fail('runtimeUnavailable', 'TinyASR Wasm URL was missing.');
+  }
+  const response = await fetch(message.wasmUrl, { credentials: 'same-origin' });
+  if (!response.ok) throw fail('runtimeUnavailable', `TinyASR Wasm request failed (${response.status}).`);
+  const bytes = await response.arrayBuffer();
+  let module;
+  try {
+    module = await WebAssembly.compile(bytes);
+    const imports = WebAssembly.Module.imports(module);
+    const importObject = { env: { now: () => performance.now() / 1000 } };
+    for (const item of imports) {
+      if (item.module !== 'env' || item.name !== 'now' || item.kind !== 'function') {
+        throw fail('runtimeUnavailable', 'TinyASR Wasm imports did not match the pinned build.');
+      }
+    }
+    const instance = await WebAssembly.instantiate(module, importObject);
+    exports = instance.exports;
+  } catch (error) {
+    exports = null;
+    if (error && error.code) throw error;
+    throw fail('runtimeUnavailable', 'TinyASR Wasm could not be instantiated.');
+  }
+  const required = [
+    'memory', 'tinyasr_alloc', 'tinyasr_dealloc', 'tinyasr_version',
+    'tinyasr_load', 'tinyasr_free', 'tinyasr_file_new', 'tinyasr_file_push',
+    'tinyasr_file_finish', 'tinyasr_file_next', 'tinyasr_file_free',
+  ];
+  if (required.some((name) => !(name in exports))) {
+    exports = null;
+    throw fail('runtimeUnavailable', 'TinyASR Wasm exports did not match the pinned C API.');
+  }
+  const apiVersion = exports.tinyasr_version();
+  if (apiVersion !== TINYASR_API_VERSION) {
+    exports = null;
+    throw fail('modelIncompatible', `TinyASR C API ${apiVersion} is not supported.`);
+  }
+  return {
+    apiVersion,
+    effectiveThreads: 1,
+    artifact: 'tinyasr.wasm',
+    memoryBytes: exports.memory.buffer.byteLength,
+  };
+}
+
+function loadModel(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  if (models.size !== 0) throw fail('resourceBusy', 'This worker already owns a loaded model.');
+  const recognizer = message.recognizer;
+  const vad = message.vad;
+  if (!(recognizer instanceof Uint8Array) || recognizer.byteLength === 0 ||
+      !(vad instanceof Uint8Array) || vad.byteLength === 0) {
+    throw fail('invalidModelSource', 'Recognizer and VAD bytes are required.');
+  }
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
+  new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+  let modelPointer = 0;
+  try {
+    modelPointer = withBytes(recognizer, (recognizerPointer) =>
+      withBytes(vad, (vadPointer) => exports.tinyasr_load(
+        recognizerPointer,
+        recognizer.byteLength,
+        vadPointer,
+        vad.byteLength,
+        errorPointer,
+        ERROR_BUFFER_BYTES,
+      )),
+    );
+    if (!modelPointer) {
+      const reason = readCString(errorPointer) || 'TinyASR rejected the supplied model files.';
+      throw fail('modelIncompatible', reason);
+    }
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+  }
+  const id = ++nextModelId;
+  models.set(id, modelPointer);
+  return { modelId: id, memoryBytes: exports.memory.buffer.byteLength };
+}
+
+function getModel(modelId) {
+  if (!Number.isSafeInteger(modelId) || !models.has(modelId)) {
+    throw fail('sessionClosed', 'The model handle is stale or no longer loaded.');
+  }
+  return models.get(modelId);
+}
+
+function beginRecognition(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  const modelPointer = getModel(message.modelId);
+  if (typeof message.language !== 'string' || message.language.length === 0) {
+    throw fail('unsupportedLanguage', 'An explicit recognition language is required.');
+  }
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
+  new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+  let filePointer = 0;
+  try {
+    filePointer = withCString(message.language, (languagePointer) =>
+      exports.tinyasr_file_new(modelPointer, languagePointer, 1, errorPointer, ERROR_BUFFER_BYTES),
+    );
+    if (!filePointer) {
+      const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
+      throw fail('unsupportedLanguage', reason);
+    }
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+  }
+  const operationId = `${instanceId}:${message.id}`;
+  activeOperation = { id: operationId, modelId: message.modelId, pointer: filePointer, processing: false, cancelled: false };
+  return { operationId };
+}
+
+function drainSegments(operation) {
+  const segments = [];
+  while (true) {
+    // tinyasr_file_next returns borrowed JSON; copy it before the next C call.
+    const pointer = exports.tinyasr_file_next(operation.pointer);
+    if (!pointer) break;
+    const json = readCString(pointer);
+    let batch;
+    try {
+      batch = JSON.parse(json);
+    } catch (_) {
+      throw fail('nativeError', 'TinyASR returned malformed segment JSON.');
+    }
+    if (!Array.isArray(batch)) throw fail('nativeError', 'TinyASR returned an invalid segment batch.');
+    for (const segment of batch) {
+      if (!segment || typeof segment.text !== 'string' ||
+          typeof segment.start !== 'number' || typeof segment.end !== 'number') {
+        throw fail('nativeError', 'TinyASR returned an invalid segment.');
+      }
+      segments.push({ text: segment.text, start: segment.start, end: segment.end });
+    }
+  }
+  return segments;
+}
+
+function freeOperation(operation) {
+  if (operation && operation.pointer && exports) {
+    exports.tinyasr_file_free(operation.pointer);
+    operation.pointer = 0;
+  }
+  if (activeOperation === operation) activeOperation = null;
+}
+
+async function pushPcm(message) {
+  ensureInitialized();
+  const operation = activeOperation;
+  if (!operation || operation.id !== message.operationId) {
+    throw fail('sessionClosed', 'The recognition operation is stale or belongs to another worker.');
+  }
+  if (operation.processing) throw fail('resourceBusy', 'The recognition worker is busy.');
+  const samples = message.samples;
+  if (!(samples instanceof Float32Array) || samples.length === 0 || samples.length > MAX_PCM_SAMPLES_PER_MESSAGE) {
+    throw fail('bufferOverflow', 'PCM input must contain between 1 and 32,000 float samples.');
+  }
+  operation.processing = true;
+  try {
+    const pointer = exports.tinyasr_alloc(samples.byteLength);
+    if (!pointer) throw fail('insufficientStorage', 'TinyASR could not allocate PCM input memory.');
+    try {
+      new Float32Array(exports.memory.buffer, pointer, samples.length).set(samples);
+      exports.tinyasr_file_push(operation.pointer, pointer, samples.length);
+    } finally {
+      exports.tinyasr_dealloc(pointer, samples.byteLength);
+    }
+    const segments = drainSegments(operation);
+    operation.processing = false;
+    // Give queued cancel messages a safe point between upstream C calls.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (operation.cancelled || activeOperation !== operation) {
+      throw fail('cancelled', 'Recognition was cancelled.');
+    }
+    return { segments };
+  } catch (error) {
+    operation.processing = false;
+    if (operation.cancelled || error.code === 'cancelled') freeOperation(operation);
+    throw error;
+  }
+}
+
+async function finishRecognition(message) {
+  ensureInitialized();
+  const operation = activeOperation;
+  if (!operation || operation.id !== message.operationId) {
+    throw fail('sessionClosed', 'The recognition operation is stale or belongs to another worker.');
+  }
+  if (operation.processing) throw fail('resourceBusy', 'The recognition worker is busy.');
+  operation.processing = true;
+  try {
+    exports.tinyasr_file_finish(operation.pointer);
+    const segments = drainSegments(operation);
+    operation.processing = false;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (operation.cancelled || activeOperation !== operation) {
+      throw fail('cancelled', 'Recognition was cancelled.');
+    }
+    freeOperation(operation);
+    return { segments };
+  } catch (error) {
+    operation.processing = false;
+    freeOperation(operation);
+    throw error;
+  }
+}
+
+function unloadModel(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  const modelPointer = getModel(message.modelId);
+  exports.tinyasr_free(modelPointer);
+  models.delete(message.modelId);
+  return null;
+}
+
+function cancelOperation(message) {
+  const operation = activeOperation;
+  if (!operation || operation.id !== message.operationId) return { cancelled: false };
+  operation.cancelled = true;
+  if (!operation.processing) freeOperation(operation);
+  return { cancelled: true };
+}
+
+function dispose() {
+  if (activeOperation) {
+    activeOperation.cancelled = true;
+    freeOperation(activeOperation);
+  }
+  if (exports) {
+    for (const pointer of models.values()) exports.tinyasr_free(pointer);
+    models.clear();
+  }
+  disposed = true;
+  return null;
+}
+
+async function dispatch(message) {
+  checkMessage(message);
+  switch (message.method) {
+    case 'initialize': return initialize(message);
+    case 'loadModel': return loadModel(message);
+    case 'beginRecognition': return beginRecognition(message);
+    case 'pushPcm': return pushPcm(message);
+    case 'finishRecognition': return finishRecognition(message);
+    case 'cancel': return cancelOperation(message);
+    case 'unloadModel': return unloadModel(message);
+    case 'dispose': return dispose();
+    default: throw fail('protocolMismatch', 'Worker method was not recognized.');
+  }
+}
+
+self.onmessage = async (event) => {
+  const message = event.data;
+  const id = message && typeof message.id === 'number' ? message.id : -1;
+  const isCancellation = message && message.method === 'cancel';
+  if (commandInFlight && !isCancellation) {
+    send(id, false, null, {
+      code: 'resourceBusy',
+      message: 'The TinyASR worker already has a request in flight.',
+    });
+    return;
+  }
+  if (!isCancellation) commandInFlight = true;
+  try {
+    const value = await dispatch(message);
+    send(id, true, value, null);
+  } catch (error) {
+    const code = error && typeof error.code === 'string' ? error.code : 'nativeError';
+    const reason = error && typeof error.message === 'string' ? error.message : 'TinyASR worker request failed.';
+    send(id, false, null, { code, message: reason });
+  } finally {
+    if (!isCancellation) commandInFlight = false;
+  }
+};

@@ -10,7 +10,7 @@ Direct Actions are pinned to immutable commits in `.github/workflows/ci.yml`: `a
 
 | Check group | Runner and target | Commands | Evidence and limits |
 | --- | --- | --- | --- |
-| Dart format, analysis and tests | Ubuntu 24.04 x64; Flutter 3.47.9 / Dart 3.13.7 | `dart format --set-exit-if-changed lib test example/lib example/test`; `flutter analyze`; `flutter test` | Formatting, static diagnostics and shared fake-backend/unit contracts. No inference is claimed. |
+| Dart format, analysis and tests | Ubuntu 24.04 x64; Flutter 3.47.9 / Dart 3.13.7 | `dart format --set-exit-if-changed lib test integration_test example/lib example/test`; `flutter analyze`; `flutter test` | Formatting, static diagnostics and shared fake-backend/unit contracts. No inference is claimed. |
 | Upstream identity | Same runner and toolchain | `python3 -m json.tool native/upstream/tinyasr.lock.json`; `python3 -m json.tool native/upstream/artifact-manifest.schema.json`; `python3 scripts/check_upstream_lock.py`; `python3 scripts/test_upstream_lock.py` | Validates committed lock/schema structure and synthetic mismatch cases. The macOS candidate recipe also validates a fresh pinned checkout, its patch hash/application, and upstream tests. |
 | Flutter Web compile | Same runner; normal Web target | From `example/`: `flutter pub get`, `flutter analyze`, `flutter build web` | Compile evidence only. It does not exercise a browser worker or ASR inference. |
 | Dart Wasm compile | Same runner; Flutter Web with `--wasm` | From `example/`: `flutter build web --wasm` | Compile evidence only. TinyASR's own Wasm artifact and browser runtime are separate. |
@@ -26,7 +26,7 @@ Run these commands from the repository root before opening or updating a pull re
 
 ```sh
 flutter pub get
-dart format --set-exit-if-changed lib test example/lib example/test
+dart format --set-exit-if-changed lib test integration_test example/lib example/test
 flutter analyze
 flutter test
 python3 -m json.tool native/upstream/tinyasr.lock.json
@@ -65,3 +65,15 @@ python3 scripts/test_clean_macos_consumer.py
 ```
 
 The candidate is gitignored and its SHA-256 sidecar is checked by the build hook. Run `flutter clean` after replacing the local candidate so Flutter reruns the hook. Apple `leaks --atExit` also wrapped the opt-in worker smoke test and exited successfully without a leak report. These results cover a local macOS arm64 host only. Android, iOS, other desktop architectures, physical devices, release signing and distribution remain unverified. Never use a test artifact, skipped job or cache hit as proof of platform support.
+
+## Web Worker and Wasm candidate smoke
+
+The local Web smoke validates the pinned `web/wasm` wrapper and patch inventory, builds a single-thread SIMD128 TinyASR candidate, then runs the private `WebWorkerClient` against actual model/VAD bytes and a licensed FLEURS speech fixture in both Flutter Dart-to-JavaScript and Dart Wasm builds. Its temporary assets stay under ignored `example/build/web/tinyasr-smoke/`; fixture files are verified against the hashes in `scripts/provision_native_smoke_fixture.py` and are never committed. The runner serves plain HTTP without COOP/COEP and disables Flutter PWA generation so this check can prove the SDK does not register a service worker.
+
+```sh
+scripts/test_web_runtime_smoke.sh "$UPSTREAM_DIR"
+```
+
+The runner uses Chrome from `CHROME_BIN` or `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; it requires Rust/Cargo 1.98.1, Node.js with built-in WebSocket support, and `ffmpeg`. `TINYASR_WEB_SMOKE_FIXTURE_DIR` and `TINYASR_WEB_SMOKE_PORT` can select an existing verified fixture directory or a free local HTTP port. It performs JS syntax checks, pinned source/API/checksum/patch validation, upstream Cargo unit and doc tests, a Cargo Wasm build, both Flutter Web builds and real browser inference. On 2026-12-28, Chrome 159.0.8154.113 on macOS arm64 passed both Dart backends: API 10, one effective thread, 14 transcript segments with non-empty speech output, and linear memory grew from 1,179,648 to 86,048,768 bytes during model load. The harness also exercised model unload/reload, idempotent disposal, stale/foreign handles, cancellation, single-operation admission, caller-buffer preservation, SIMD rejection, worker startup failure, crash and malformed reply; it observed UI timer progress, no cross-origin isolation, no service-worker registration and no resource request during model load or recognition. TinyASR Wasm SHA-256 was `3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df`.
+
+This is private candidate evidence only. Web assets are not yet packaged for clean consumer/subpath deployment (Issue #21); Safari, Firefox, other operating systems/architectures, release artifacts and physical devices were not tested. No scalar fallback or optional acceleration is claimed. The speech fixture is from Google FLEURS and its pinned fixture manifest, CC-BY 4.0; the temporary models are pinned upstream test inputs and remain outside the repository.

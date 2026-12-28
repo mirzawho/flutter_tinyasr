@@ -1,25 +1,37 @@
-import 'package:web/web.dart' as web;
-
 import '../../audio/audio_source.dart';
 import '../../errors/asr_exception.dart';
 import '../../model/asr_model.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../transcribe/transcript.dart';
+import 'web_worker_client.dart';
 
-RuntimeBackend createRuntimeBackend(Object ownerToken) =>
-    UnavailableRuntimeBackend(
-      RuntimeInfo(
-        platform: AsrPlatform.web,
-        backend: RuntimeBackendKind.web,
-        runtimeAvailable: false,
-        workerApiAvailable: null,
-        secureContext: web.window.isSecureContext,
-        reason: 'Web TinyASR and worker assets are not packaged yet.',
-      ),
-      ownerToken: ownerToken,
-      transcriber: _WebBootstrapTranscriptionBackend(),
-    );
+RuntimeBackend createRuntimeBackend(Object ownerToken) {
+  final capabilities = WebWorkerClient.detectCapabilities();
+  return UnavailableRuntimeBackend(
+    RuntimeInfo(
+      platform: AsrPlatform.web,
+      backend: RuntimeBackendKind.web,
+      runtimeAvailable: false,
+      workerApiAvailable: capabilities.workerAvailable,
+      secureContext: capabilities.secureContext,
+      webAssemblySimd128Available: capabilities.simd128Available,
+      reason: _unavailableReason(capabilities),
+    ),
+    ownerToken: ownerToken,
+    transcriber: _WebBootstrapTranscriptionBackend(),
+  );
+}
+
+String _unavailableReason(WebRuntimeCapabilities capabilities) {
+  if (!capabilities.workerAvailable) {
+    return 'Dedicated Web Workers are unavailable in this browser.';
+  }
+  if (!capabilities.simd128Available) {
+    return 'The pinned TinyASR Wasm artifact requires SIMD128.';
+  }
+  return 'TinyASR Web Worker and Wasm assets are not packaged yet.';
+}
 
 final class _WebBootstrapTranscriptionBackend implements TranscriptionBackend {
   @override

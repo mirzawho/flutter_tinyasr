@@ -12,6 +12,8 @@ final class RuntimeInfo {
     required this.runtimeAvailable,
     this.workerApiAvailable,
     this.secureContext,
+    this.webAssemblySimd128Available,
+    this.effectiveThreads,
     this.apiVersion,
     this.runtimeVersion,
     this.reason,
@@ -22,6 +24,8 @@ final class RuntimeInfo {
   final bool runtimeAvailable;
   final bool? workerApiAvailable;
   final bool? secureContext;
+  final bool? webAssemblySimd128Available;
+  final int? effectiveThreads;
   final int? apiVersion;
   final String? runtimeVersion;
   final String? reason;
