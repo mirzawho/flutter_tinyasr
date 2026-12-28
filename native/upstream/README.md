@@ -60,7 +60,7 @@ The upstream header lists supported model formats, but file extensions alone are
 
 ## Local patch policy
 
-`localPatches` is empty: no fork patches are applied. Do not edit the recovered checkout in place. If a necessary patch is approved, store a reviewable patch under `native/upstream/patches/`, record its repository-relative path and SHA-256 in `tinyasr.lock.json`, and verify it applies cleanly to the pinned source. Keep patch intent and any upstream PR reference in its own decision/issue. The validator rejects missing or changed listed patches.
+The lock records one local patch under `native/upstream/patches/`: it moves the MMLA output-column offset after the panel start so the pinned upstream debug test does not underflow an unsigned offset. The transformation preserves the documented `(row - r0) * stride + column - c0` address. Its path and SHA-256 are part of `tinyasr.lock.json`; `scripts/apply_upstream_patches.py` validates the clean pinned checkout and patch hash, checks `git apply --check`, then applies the patch. The macOS candidate recipe runs the upstream tests after applying it. Do not edit the recovered checkout in place or change a patch without updating its hash and review evidence.
 
 ## Artifact identity and build boundary
 

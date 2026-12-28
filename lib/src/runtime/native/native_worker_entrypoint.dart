@@ -1,0 +1,287 @@
+import 'dart:async';
+import 'dart:ffi' as ffi;
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
+
+import '../../errors/asr_exception.dart';
+import 'tinyasr_bindings_generated.dart' as tinyasr;
+
+@pragma('vm:entry-point')
+void nativeWorkerMain(List<SendPort> bootstrap) {
+  final commandPort = ReceivePort();
+  final worker = _NativeWorker(bootstrap[1]);
+  bootstrap[0].send(commandPort.sendPort);
+  commandPort.listen((message) {
+    if (message is! Map<Object?, Object?>) return;
+    if (message['control'] == 'cancel') {
+      final id = message['id'];
+      if (id is int) worker.cancel(id);
+      return;
+    }
+    unawaited(worker.handle(message));
+  });
+}
+
+final class _NativeWorker {
+  _NativeWorker(this._responses);
+
+  final SendPort _responses;
+  final Map<int, ffi.Pointer<tinyasr.tinyasr_models>> _models = {};
+  final Set<int> _cancelled = {};
+  int _nextModelId = 0;
+  int? _activeRequestId;
+
+  void cancel(int id) {
+    if (_activeRequestId == id) _cancelled.add(id);
+  }
+
+  Future<void> handle(Map<Object?, Object?> message) async {
+    final id = message['id'];
+    final method = message['method'];
+    final arguments = message['arguments'];
+    if (id is! int || method is! String || arguments is! Map) return;
+    if (_activeRequestId != null) {
+      _failure(
+        id,
+        const AsrException(
+          AsrExceptionCode.resourceBusy,
+          'The native worker already has an active request.',
+        ),
+      );
+      return;
+    }
+
+    _activeRequestId = id;
+    try {
+      final value = switch (method) {
+        'version' => tinyasr.tinyasr_version(),
+        'loadModel' => await _loadModel(id, arguments),
+        'transcribePcm' => await _transcribePcm(id, arguments),
+        'unloadModel' => _unloadModel(arguments),
+        'shutdown' => _shutdown(),
+        _ => throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker received an unsupported request.',
+        ),
+      };
+      _success(id, value);
+      if (method == 'shutdown') Isolate.exit();
+    } on AsrException catch (error) {
+      _failure(id, error);
+    } on ArgumentError {
+      _failure(
+        id,
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The native TinyASR library or a required symbol is unavailable.',
+        ),
+      );
+    } on UnsupportedError {
+      _failure(
+        id,
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The native TinyASR library is unavailable on this target.',
+        ),
+      );
+    } on Object {
+      _failure(
+        id,
+        const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native library rejected the operation.',
+        ),
+      );
+    } finally {
+      _cancelled.remove(id);
+      _activeRequestId = null;
+    }
+  }
+
+  Future<int> _loadModel(int requestId, Map arguments) async {
+    _ensureCompatible();
+    final recognizerPath = arguments['recognizerPath'];
+    final vadPath = arguments['vadPath'];
+    if (recognizerPath is! String || vadPath is! String) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'Both recognizer and VAD paths are required.',
+      );
+    }
+
+    final recognizer = recognizerPath.toNativeUtf8(allocator: calloc);
+    final vad = vadPath.toNativeUtf8(allocator: calloc);
+    final errorBuffer = calloc<ffi.Char>(512);
+    ffi.Pointer<tinyasr.tinyasr_models> model = ffi.nullptr;
+    try {
+      model = tinyasr.tinyasr_load_file(
+        recognizer.cast<ffi.Char>(),
+        vad.cast<ffi.Char>(),
+        errorBuffer,
+        512,
+      );
+    } finally {
+      calloc.free(recognizer);
+      calloc.free(vad);
+      calloc.free(errorBuffer);
+    }
+    if (model == ffi.nullptr) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'TinyASR could not load the selected model and VAD.',
+      );
+    }
+
+    try {
+      // Let a cancellation message run before publishing the new handle.
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      final modelId = ++_nextModelId;
+      _models[modelId] = model;
+      return modelId;
+    } on Object {
+      tinyasr.tinyasr_free(model);
+      rethrow;
+    }
+  }
+
+  Future<List<String>> _transcribePcm(int requestId, Map arguments) async {
+    _ensureCompatible();
+    final modelId = arguments['modelId'];
+    final language = arguments['language'];
+    final transferred = arguments['pcm'];
+    if (modelId is! int ||
+        language is! String ||
+        transferred is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received invalid PCM input.',
+      );
+    }
+    final model = _models[modelId];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native worker does not own this model handle.',
+      );
+    }
+    final pcm = transferred.materialize().asFloat32List();
+    if (pcm.isEmpty ||
+        pcm.any((sample) => !sample.isFinite || sample.abs() > 1)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'PCM must contain finite mono samples in the range from -1 to 1.',
+      );
+    }
+
+    final languagePointer = language.toNativeUtf8(allocator: calloc);
+    final errorBuffer = calloc<ffi.Char>(512);
+    ffi.Pointer<tinyasr.tinyasr_file> file = ffi.nullptr;
+    try {
+      file = tinyasr.tinyasr_file_new(
+        model,
+        languagePointer.cast<ffi.Char>(),
+        1,
+        errorBuffer,
+        512,
+      );
+    } finally {
+      calloc.free(languagePointer);
+      calloc.free(errorBuffer);
+    }
+    if (file == ffi.nullptr) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'The selected model does not support this language.',
+      );
+    }
+
+    try {
+      final results = <String>[];
+      const chunkSamples = 4000;
+      for (var start = 0; start < pcm.length; start += chunkSamples) {
+        _checkCancelled(requestId);
+        final count = (pcm.length - start).clamp(0, chunkSamples);
+        final nativePcm = calloc<ffi.Float>(count);
+        try {
+          nativePcm.asTypedList(count).setRange(0, count, pcm, start);
+          tinyasr.tinyasr_file_push(file, nativePcm, count);
+        } finally {
+          calloc.free(nativePcm);
+        }
+        _drain(file, results);
+        await Future<void>.delayed(Duration.zero);
+      }
+      _checkCancelled(requestId);
+      tinyasr.tinyasr_file_finish(file);
+      _drain(file, results);
+      return results;
+    } finally {
+      tinyasr.tinyasr_file_free(file);
+    }
+  }
+
+  void _drain(ffi.Pointer<tinyasr.tinyasr_file> file, List<String> results) {
+    while (true) {
+      final result = tinyasr.tinyasr_file_next(file);
+      if (result == ffi.nullptr) return;
+      // The C API invalidates this borrowed string on the next call.
+      results.add(result.cast<Utf8>().toDartString());
+    }
+  }
+
+  Object? _unloadModel(Map arguments) {
+    _ensureCompatible();
+    final modelId = arguments['modelId'];
+    if (modelId is! int || !_models.containsKey(modelId)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native model handle is no longer active.',
+      );
+    }
+    final model = _models.remove(modelId)!;
+    tinyasr.tinyasr_free(model);
+    return null;
+  }
+
+  Object? _shutdown() {
+    for (final model in _models.values) {
+      tinyasr.tinyasr_free(model);
+    }
+    _models.clear();
+    return null;
+  }
+
+  void _ensureCompatible() {
+    final version = tinyasr.tinyasr_version();
+    if (version != 10) {
+      throw const AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The TinyASR library API version is incompatible with this SDK.',
+      );
+    }
+  }
+
+  void _checkCancelled(int requestId) {
+    if (_cancelled.contains(requestId)) {
+      throw const AsrException(
+        AsrExceptionCode.cancelled,
+        'The native operation was cancelled.',
+      );
+    }
+  }
+
+  void _success(int id, Object? value) {
+    _responses.send({'id': id, 'ok': true, 'value': value});
+  }
+
+  void _failure(int id, AsrException error) {
+    _responses.send({
+      'id': id,
+      'ok': false,
+      'code': error.code.name,
+      'message': error.message,
+    });
+  }
+}

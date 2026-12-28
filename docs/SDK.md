@@ -42,7 +42,7 @@ The snippet compiles against the bootstrap API, but the model and recognition op
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-The namespace signatures and typed values are implemented. Runtime semantics, model behavior and platform availability remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
+The namespace signatures and typed values are implemented. The private native worker, API-version probe, and a local macOS arm64 host candidate are verified; public model/transcription services and other platform availability remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
 
 ## Platform and architecture evidence
 

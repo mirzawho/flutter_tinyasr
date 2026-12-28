@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Provision pinned native smoke models and attributed public speech to temp."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import pathlib
+import subprocess
+import sys
+import urllib.request
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+UPSTREAM_COMMIT = "39021c5372df3d311c9968583c60331e03ab097b"
+ASSETS = {
+    "recognizer.tzf": (
+        "models/en-fa.tzf.gz",
+        "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+        "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    ),
+    "silero_vad.onnx": (
+        "models/silero_vad.onnx.gz",
+        "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+        "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+    ),
+}
+FIXTURE_NAME = "fleurs_en_test_3529855487992513201.wav"
+FIXTURE_SHA256 = "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+FIXTURE_URL = (
+    "https://huggingface.co/datasets/podscripter-project/test-fixtures/resolve/"
+    "6e1c1eced6e68bb35b1f1d89c56478229201a2f7/en/" + FIXTURE_NAME
+)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_verified(path: pathlib.Path, data: bytes, expected: str) -> None:
+    if sha256(data) != expected:
+        raise ValueError(f"Pinned SHA-256 mismatch for {path.name}.")
+    if path.exists():
+        if sha256(path.read_bytes()) != expected:
+            raise FileExistsError(f"Refusing to replace different file: {path}")
+        return
+    path.write_bytes(data)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", required=True, type=pathlib.Path)
+    parser.add_argument(
+        "--output-dir",
+        type=pathlib.Path,
+        default=pathlib.Path("/tmp/flutter_tinyasr_native_smoke"),
+    )
+    args = parser.parse_args()
+    source = args.source_dir.resolve()
+    output = args.output_dir.resolve()
+    if output == ROOT or ROOT in output.parents:
+        parser.error("Smoke models and speech must stay outside the repository.")
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/check_upstream_lock.py"),
+            "--source-dir",
+            str(source),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    output.mkdir(parents=True, exist_ok=True)
+    for destination_name, (git_path, compressed_hash, raw_hash) in ASSETS.items():
+        compressed = subprocess.check_output(
+            ["git", "-C", str(source), "show", f"{UPSTREAM_COMMIT}:{git_path}"]
+        )
+        if sha256(compressed) != compressed_hash:
+            raise ValueError(f"Pinned upstream model hash mismatch: {git_path}")
+        write_verified(output / destination_name, gzip.decompress(compressed), raw_hash)
+
+    fixture_path = output / FIXTURE_NAME
+    if fixture_path.exists():
+        if sha256(fixture_path.read_bytes()) != FIXTURE_SHA256:
+            raise FileExistsError(f"Refusing to replace different file: {fixture_path}")
+    else:
+        request = urllib.request.Request(
+            FIXTURE_URL, headers={"User-Agent": "flutter-tinyasr-native-smoke/1"}
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            write_verified(fixture_path, response.read(), FIXTURE_SHA256)
+
+    print(f"Provisioned pinned TinyASR API 10 models and {FIXTURE_NAME} in {output}")
+    print("The speech fixture is from Google FLEURS and is licensed CC-BY 4.0.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

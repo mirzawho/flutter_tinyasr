@@ -1,0 +1,17 @@
+name: TinyAsrNativeBindings
+description: |
+  Private bindings generated from the headers at the pinned TinyASR revision.
+  Run `python3 scripts/generate_native_bindings.py --source-dir <checkout>`.
+output: lib/src/runtime/native/tinyasr_bindings_generated.dart
+headers:
+  entry-points:
+    - native/upstream/include/tinyasr.h
+    - native/upstream/include/tinylid.h
+  include-directives:
+    - native/upstream/include/tinyasr.h
+    - native/upstream/include/tinylid.h
+ffi-native:
+  asset-id: package:flutter_tinyasr/tinyasr
+comments:
+  style: any
+  length: brief

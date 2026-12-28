@@ -13,7 +13,7 @@ Native bindings, WebAssembly adapters, model validation and artifact distributio
 
 Use the immutable upstream commit `39021c5372df3d311c9968583c60331e03ab097b` and the file SHA-256 inventory in [`native/upstream/tinyasr.lock.json`](../../native/upstream/tinyasr.lock.json). Validate that a source checkout's Git origin and `HEAD` match, its important source files match the locked checksums, and its manifest/header/runtime agree on the C API version. The pinned API is version 10 and the exported version symbol is `tinyasr_version()`.
 
-Keep upstream source out of this package for this task. There are no local patches, and no model or runtime binaries are checked in. The recovered commit plus the empty patch inventory fully describes source changes at this point. Future patches must be explicit, hashed files with reviewable intent.
+Keep the recovered upstream source out of this package. Issue #17 added one explicit, hashed local patch under `native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch` after the pinned ARM64 debug suite exposed unsigned output-offset underflow. `scripts/apply_upstream_patches.py` verifies the clean source pin and patch hash before applying it. No model or runtime binary is checked in; the macOS candidate is local and gitignored. The recovered commit plus this ordered patch inventory describes the native source inputs.
 
 The pinned Cargo manifest declares `rlib` and `staticlib`, defaults to `std`, gates C exports on `c-api`, and has no direct Rust dependencies. No Cargo lockfile is tracked at the revision. The upstream Web build script is a demo recipe, not evidence that a Flutter Web or Dart Wasm artifact is packaged or supported.
 
@@ -22,7 +22,7 @@ The pinned Cargo manifest declares `rlib` and `staticlib`, defaults to `std`, ga
 - The pinned C header documents version 10 and accepts recognizer formats TZF1 through TZF7 plus Silero VAD v5/v6. Runtime loading remains authoritative; do not infer that a format-compatible model will load on every target.
 - TinyLID is in the same pinned crate with a separate C API header. TinyPar is an optional same-crate TPAR4 formatter. Neither gets a standalone worker/runtime identity merely because it has model bytes.
 - The pinned upstream manifest and license file declare GPL-3.0-or-later. The upstream README makes a package/model license claim and attributes Silero VAD to MIT; it also cites YODAS v3 under CC BY 3.0 with per-source attribution. Record those as upstream evidence, not independent clearance of each downloadable model. Each distributed artifact still needs its own revision, content hash, notice and corresponding-source review.
-- No OS, architecture, toolchain, Flutter build, browser, inference or device compatibility is claimed by this decision. The first artifact build tasks must establish those facts.
+- The first host evidence is recorded in [ADR 0003](0003-private-native-worker-package-ffi.md). It covers one local macOS arm64 candidate only; it does not claim release support, other architectures, simulators or physical devices.
 
 ## Artifact identity
 

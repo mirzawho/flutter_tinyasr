@@ -1,6 +1,6 @@
 # Public API specification
 
-**Status:** approved design contract; shared API signatures are implemented as a bootstrap. Runtime operations remain planned and platform support is unverified. No snippet in this document implies working inference or platform support.
+**Status:** approved design contract; shared API signatures and native runtime information are implemented. Public model/transcription services remain planned, and native inference evidence is limited to the local macOS arm64 proof in ADR 0003. No snippet in this document implies broader platform support.
 
 **Specification version:** 1.0 (design contract).
 
@@ -79,7 +79,7 @@ final class TranscriptionOptions {
 
 ## Operation contracts
 
-`XFile` means `package:cross_file` and permits a selected file or memory-backed file without importing `dart:io` into shared API code. `fromPath` is native-only. Availability remains planned until verified in the platform matrix.
+`XFile` means `package:cross_file` and permits a selected file or memory-backed file without importing `dart:io` into shared API code. `fromPath` is native-only. Model and transcription APIs remain planned; only the private native worker/API probe has a local macOS arm64 host proof recorded in [ADR 0003](../decisions/0003-private-native-worker-package-ffi.md).
 
 | Operation | Inputs → return | Errors, side effects, ownership and cancellation | Availability |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ final class TranscriptionOptions {
 | `language.detect(XFile file, {required AsrModel model, List<String>? candidates, CancellationToken? cancellation})` | encoded file, explicit TinyLID model and optional candidates → `Future<LanguageDetection>` | Explicit bounded detection; no ASR model substitution and no remote call. `unsupportedLanguage`, `languageUndetermined`, input errors, `engineDisposed`. | All targets planned after #8. |
 | `monitor.snapshot({AsrModel? model})` | optional model filter → `Future<AsrSnapshot>` | One on-demand local sample; no persistent sampler. Unknown metrics are null. `engineDisposed`, `unsupportedPlatform` only when requested data has no contract. | All targets planned. |
 | `monitor.stream({Duration interval = const Duration(seconds: 1), AsrModel? model})` | positive interval and optional filter → `Stream<AsrSnapshot>` | Sampling begins on listen and stops on cancel or dispose. Bounded and local; no transcript/source path. Invalid interval fails before sampling. | All targets planned. |
-| `runtime.info()` | none → `Future<RuntimeInfo>` | Reports detected backend and actual capabilities without loading a model or starting inference. No model download. `engineDisposed`, `nativeError`. | All targets planned. |
+| `runtime.info()` | none → `Future<RuntimeInfo>` | Reports detected backend and actual capabilities without loading a model or starting inference. No model download. `engineDisposed`, `nativeError`. | Private native worker/API probe verified on a local macOS arm64 host; other platform packaging remains planned. |
 | `logs.stream()` | no transcript option → `Stream<AsrLogEvent>` | Opt-in bounded local diagnostics; starts on listen and stops on cancel/dispose. Never contains audio, transcript text, credentials or source paths. | All targets planned. |
 | `dispose()` | none → `Future<void>` | Idempotently reject new work, cancel/settle active work, stop streams and free handles only after native calls finish. No installed model deletion. | All targets planned. |
 

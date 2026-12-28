@@ -11,10 +11,11 @@ Direct Actions are pinned to immutable commits in `.github/workflows/ci.yml`: `a
 | Check group | Runner and target | Commands | Evidence and limits |
 | --- | --- | --- | --- |
 | Dart format, analysis and tests | Ubuntu 24.04 x64; Flutter 3.47.9 / Dart 3.13.7 | `dart format --set-exit-if-changed lib test example/lib example/test`; `flutter analyze`; `flutter test` | Formatting, static diagnostics and shared fake-backend/unit contracts. No inference is claimed. |
-| Upstream identity | Same runner and toolchain | `python3 -m json.tool native/upstream/tinyasr.lock.json`; `python3 -m json.tool native/upstream/artifact-manifest.schema.json`; `python3 scripts/check_upstream_lock.py`; `python3 scripts/test_upstream_lock.py` | Validates committed lock/schema structure and synthetic mismatch cases. A fresh upstream checkout remains an explicit source-review task until reproducible artifact CI is added. |
+| Upstream identity | Same runner and toolchain | `python3 -m json.tool native/upstream/tinyasr.lock.json`; `python3 -m json.tool native/upstream/artifact-manifest.schema.json`; `python3 scripts/check_upstream_lock.py`; `python3 scripts/test_upstream_lock.py` | Validates committed lock/schema structure and synthetic mismatch cases. The macOS candidate recipe also validates a fresh pinned checkout, its patch hash/application, and upstream tests. |
 | Flutter Web compile | Same runner; normal Web target | From `example/`: `flutter pub get`, `flutter analyze`, `flutter build web` | Compile evidence only. It does not exercise a browser worker or ASR inference. |
 | Dart Wasm compile | Same runner; Flutter Web with `--wasm` | From `example/`: `flutter build web --wasm` | Compile evidence only. TinyASR's own Wasm artifact and browser runtime are separate. |
-| Native package/build/link | Android, iOS, macOS, Windows and Linux | Added with the corresponding packaging issues after a reviewed native artifact recipe exists. | Until then, mark each platform build/link/runtime row not run; do not add placeholder green jobs. |
+| Native package/build/link | Local macOS arm64 host; Flutter 3.47.9 / Dart 3.13.7; Rust 1.98.1; Xcode 27.3 | `bash scripts/build_macos_candidate.sh <fresh-pinned-tinyasr-checkout>` | Built and bundled a local candidate through Flutter's native assets hook. Android, iOS, Windows, Linux and other macOS architectures remain unverified. |
+| Native runtime and clean consumer | Local macOS arm64 host | `python3 scripts/provision_native_smoke_fixture.py --source-dir <fresh-pinned-tinyasr-checkout>`; `TINYASR_SMOKE_DIR=/tmp/flutter_tinyasr_native_smoke flutter test test/runtime/native/native_worker_smoke_test.dart`; `python3 scripts/test_clean_macos_consumer.py` | The opt-in smoke performed real English recognition, ownership/cancellation/disposal checks and repeated load/unload. The clean consumer ran with Cargo absent from `PATH`; this is candidate evidence only and does not qualify a release artifact or device. |
 | Runtime inference and physical devices | Per target OS, CPU architecture, model/runtime revision and device | Defined by each platform/runtime issue with a licensed or synthetic test fixture. | Record build, emulator/simulator, browser, runtime inference and physical-device results separately. A device result applies only to its recorded matrix entry. |
 
 Every run writes a compact status report for dependency resolution, formatting, analysis, tests, manifest validation and both Web builds. The report contains workflow/run identity, commit, runner/toolchain and step outcomes; it excludes logs, environment values, user content and build products. GitHub Actions retains this report artifact for seven days. A skipped step is recorded as skipped, never passed.
@@ -52,4 +53,15 @@ For every platform build or runtime result, record:
 - whether the result is format, analyze, unit, build/link, browser, emulator/simulator, inference or physical-device evidence;
 - exact outcome, skipped/not-applicable state and any unsupported coverage.
 
-Run expensive native artifact builds only when their packaging inputs change or a release candidate needs qualification. Browser/runtime integration belongs to the Web/runtime tasks. Consumer and release qualification belongs to the clean-consumer and release tasks. Never use a test artifact, skipped job or cache hit as proof of platform support.
+Run the macOS host proof with a fresh checkout recovered using the commands in [`native/upstream/README.md`](../native/upstream/README.md). The build recipe runs the pinned upstream unit and doc tests before linking the candidate. The model/VAD and speech fixture are provisioned only into `/tmp`; the recognizer and VAD source hashes, decompressed hashes and pinned English speech source are in the provisioning script. The FLEURS WAV is attributed to [Google FLEURS](https://huggingface.co/datasets/google/fleurs) and its pinned fixture manifest; it is not checked into the repository.
+
+Run the native checks after building the candidate:
+
+```sh
+python3 scripts/provision_native_smoke_fixture.py --source-dir "$UPSTREAM_DIR"
+TINYASR_SMOKE_DIR=/tmp/flutter_tinyasr_native_smoke \
+  flutter test test/runtime/native/native_worker_smoke_test.dart
+python3 scripts/test_clean_macos_consumer.py
+```
+
+The candidate is gitignored and its SHA-256 sidecar is checked by the build hook. Run `flutter clean` after replacing the local candidate so Flutter reruns the hook. Apple `leaks --atExit` also wrapped the opt-in worker smoke test and exited successfully without a leak report. These results cover a local macOS arm64 host only. Android, iOS, other desktop architectures, physical devices, release signing and distribution remain unverified. Never use a test artifact, skipped job or cache hit as proof of platform support.

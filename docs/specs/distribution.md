@@ -1,6 +1,6 @@
 # Platform and distribution specification
 
-**Status:** cross-platform architecture and release contract. Build methods, minimum versions, architectures, checksums and support claims are not yet verified.
+**Status:** cross-platform architecture and release contract. A local macOS arm64 candidate recipe, checksum check, package hook and clean-consumer proof are verified; build methods, minimum versions, architectures and support claims for other targets are not yet verified.
 
 **Specification version:** 1.0 (design contract).
 
@@ -21,7 +21,7 @@ Each row describes required scope, not achieved support. Evidence is recorded by
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Android | First release | Not verified | Not verified | Not verified | N/A | Not verified | Open; #22 must measure and document. |
 | iOS | First release | Not verified | Not verified | Not verified | N/A | Not verified | Open; #23 must measure and document. |
-| macOS | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #23 must measure and document. |
+| macOS | First release | Local arm64 candidate built and bundled | Local arm64 host inference verified; no release artifact | N/A | N/A | Not verified | Open; #23 must measure and document deployment targets and supported architectures. |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #24 must measure and document. |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #25 must measure and document. |
 | Web | First release | Not verified | Not verified | N/A | Not verified | N/A | Open; #11/#21 must measure and document. |
@@ -34,7 +34,7 @@ Build means artifact/link success. Runtime/inference means target code initializ
 - Native Android, iOS, macOS, Windows and Linux use pinned TinyASR C ABI bindings. A private worker owns FFI memory and session lifecycle. Native libraries are prebuilt by reproducible GitHub Actions and packaged for standard Flutter builds. Consumer machines do not need Cargo.
 - Web uses modern static JS interop and an explicitly packaged Worker that owns TinyASR Wasm memory. Worker/Wasm assets resolve under application subpaths and clean hosting paths. Optional SIMD/acceleration fallback is reported truthfully.
 - Normal Flutter Web and actual Dart Wasm execution are separate compatibility rows. TinyASR's Wasm module is not evidence that Dart Wasm works.
-- Exact native packaging/build-hook choice and Web storage/asset-hosting implementation belong to issues #17/#18/#21–#25 and require build/consumer evidence. This document does not claim experiments that have not occurred.
+- Issue #17 records the first macOS arm64 package_ffi/build-hook and clean-consumer experiment in ADR 0003. Android, iOS, Windows, Linux and Web packaging/runtime evidence remains open to #18/#21–#25 and their platform issues.
 
 ## Reproducible artifact and source provenance
 

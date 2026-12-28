@@ -1,6 +1,6 @@
 # Runtime and lifecycle specification
 
-**Status:** approved behavioral contract; backend details remain private and implementation is planned.
+**Status:** approved behavioral contract; the private native worker and macOS arm64 host proof are implemented, while public model/transcription services and other platform proofs remain planned.
 
 **Specification version:** 1.0 (design contract).
 
