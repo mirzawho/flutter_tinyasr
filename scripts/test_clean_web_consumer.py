@@ -9,12 +9,14 @@ import http.server
 import io
 import os
 import pathlib
+import signal
 import shutil
 import socketserver
 import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -30,6 +32,19 @@ EXPECTED_FIXTURES = {
 def run(command: list[str], cwd: pathlib.Path | None = None) -> None:
     print("$ " + " ".join(command), flush=True)
     subprocess.run(command, cwd=cwd, check=True)
+
+
+def remove_temporary_tree(path: pathlib.Path) -> None:
+    for attempt in range(20):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(0.1)
 
 
 def export_candidate_package(target: pathlib.Path) -> None:
@@ -94,6 +109,19 @@ def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> Non
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise RuntimeError(f"smoke input checksum mismatch: {source}")
         shutil.copyfile(source, consumer / "web/tinyasr-smoke" / name)
+
+    pubspec = consumer / "pubspec.yaml"
+    text = pubspec.read_text(encoding="utf-8")
+    marker = "  uses-material-design: true\n"
+    replacement = (
+        marker
+        + "  assets:\n"
+        + "    - web/tinyasr-smoke/recognizer.tzf\n"
+        + "    - web/tinyasr-smoke/silero_vad.onnx\n"
+    )
+    if marker not in text:
+        raise RuntimeError("could not package explicit local model fixtures in the clean consumer")
+    pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
 
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
@@ -231,6 +259,7 @@ def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) 
                     ],
                     stdout=log,
                     stderr=subprocess.STDOUT,
+                    start_new_session=True,
                 )
                 try:
                     run([node, str(ROOT / "scripts/wait_for_web_smoke.mjs"), str(profile), backend])
@@ -239,14 +268,24 @@ def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) 
                         print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
                     raise
         finally:
-            if process is not None and process.poll() is None:
-                process.terminate()
+            if process is not None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
                 try:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    process.kill()
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                     process.wait(timeout=10)
-            shutil.rmtree(profile)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            remove_temporary_tree(profile)
             server.shutdown()
             server_thread.join(timeout=5)
 

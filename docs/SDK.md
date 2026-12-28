@@ -1,6 +1,6 @@
 # SDK contract
 
-**Status:** API bootstrap. The package defines the shared typed surface and reports runtime availability, but model, recognition and diagnostics operations are not implemented. No platform runtime support is claimed. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
+**Status:** runtime candidate. The explicit BYOM model lifecycle is implemented on native and Web backends, but catalog downloads, public recognition and diagnostics remain unimplemented. Runtime evidence is recorded separately from all-platform claims. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
 
 ## Product contract
 
@@ -29,7 +29,7 @@ final transcript = await asr.transcribe.fromFile(
 await asr.dispose();
 ```
 
-The snippet compiles against the bootstrap API, but the model and recognition operations currently fail with `runtimeUnavailable`. It is not evidence of inference or platform support.
+The snippet shows the planned catalog-plus-recognition journey. Catalog download and public recognition currently fail with `runtimeUnavailable`; use `model.load` or `model.loadFromAsset` for the delivered lifecycle path.
 
 ## Namespace index
 
@@ -42,24 +42,24 @@ The snippet compiles against the bootstrap API, but the model and recognition op
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-The namespace signatures and typed values are implemented. The private native worker and API-version probe, a local macOS arm64 host candidate, and a pinned Web Worker/Wasm candidate have local execution evidence. Issue #21's candidate packages explicit assets and passes clean-consumer hosting checks; this private smoke does not make the public Web model or transcription APIs available. See [Web hosting and package assets](web.md), [testing evidence](testing.md) and the platform matrix below.
+The namespace signatures and typed values are implemented. The native and Web model stores support explicit BYOM registration, ownership checks, warmup, unload and removal. Local macOS arm64 and Chrome evidence covers both lifecycle paths. Issue #21 packages the pinned Web worker/Wasm assets; Issue #19 wires them into the public Web model namespace. `runtime.info()` does not initialize a worker; native API identity is reported after an explicit model operation. Public transcription, catalog downloads, language identification, monitoring and logs remain unimplemented. See [Web hosting and package assets](web.md), [testing evidence](testing.md) and the platform matrix below.
 
 ## Platform and architecture evidence
 
 | Platform | Scope | Build | Runtime/inference | Emulator/simulator | Browser | Physical device |
 | --- | --- | --- | --- | --- | --- | --- |
-| Android | First release | Not verified | Not verified | Not verified | N/A | Not verified |
-| iOS | First release | Not verified | Not verified | Not verified | N/A | Not verified |
-| macOS | First release | Not verified | Not verified | N/A | N/A | Not verified |
+| Android | First release | Local debug APK built with Flutter 3.47.9 and JDK 17 | Not verified | Not verified | N/A | Not verified |
+| iOS | First release | Local iOS Simulator debug app built with Flutter 3.47.9 and Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified |
+| macOS | First release | Local arm64 candidate built | Local arm64 model lifecycle and native recognition smoke passed | N/A | N/A | Not verified |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified |
-| Web | First release | Clean-consumer JavaScript and Dart Wasm release builds at `/` and `/nested/`; pinned TinyASR Wasm | Packaged private worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS arm64, Dart JS and Dart Wasm | N/A |
+| Web | First release | Clean-consumer JavaScript and Dart Wasm release builds at `/` and `/nested/`; pinned TinyASR Wasm | Public model load/warmup/unload/remove passed; private worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS arm64, Dart JS and Dart Wasm | N/A |
 
 Build means artifact/link success. Runtime/inference is executed target code, not inferred from a build. Emulator/simulator, browser and physical-device runs are reported separately.
 
 These are separate evidence states, not platform deferrals. Minimum OS/toolchain versions, CPU architectures and browser capabilities are established by the relevant platform proofs. Normal Flutter web and Dart Wasm execution are distinct checks from TinyASR's Wasm runtime. See [distribution](specs/distribution.md).
 
-The Web row is candidate evidence for one Chrome/macOS environment. It does not qualify packaged assets, subpath deployment, Safari/Firefox, another OS/CPU architecture, a consumer app or a release artifact; see [the Web smoke handoff](testing.md#web-worker-and-wasm-candidate-smoke).
+The Web row is candidate evidence for one Chrome/macOS environment. It does not qualify Safari/Firefox, another OS/CPU architecture, mobile devices, public transcription, or a release artifact; see [the clean-consumer Web smoke](testing.md#clean-web-package-consumer-issue-21) and [Web model lifecycle validation](testing.md#native-model-lifecycle-validation).
 
 ## Requirements and implementation map
 

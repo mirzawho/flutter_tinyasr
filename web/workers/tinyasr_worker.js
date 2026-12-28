@@ -7,7 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-d2b04b63050e205b';
+const WORKER_BUILD_ID = 'tinyasr-worker-14db8cc6ccdc8bf0';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128 KiB.
 const ERROR_BUFFER_BYTES = 2_048;
 
@@ -168,7 +168,8 @@ async function initialize(message) {
   }
   const required = [
     'memory', 'tinyasr_alloc', 'tinyasr_dealloc', 'tinyasr_version',
-    'tinyasr_load', 'tinyasr_free', 'tinyasr_file_new', 'tinyasr_file_push',
+    'tinyasr_load', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
+    'tinyasr_file_new', 'tinyasr_file_push',
     'tinyasr_file_finish', 'tinyasr_file_next', 'tinyasr_file_free',
   ];
   if (required.some((name) => !(name in exports))) {
@@ -222,9 +223,28 @@ function loadModel(message) {
   } finally {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
+  let languages;
+  try {
+    const count = exports.tinyasr_lang_count(modelPointer);
+    if (!Number.isInteger(count) || count < 0 || count > 256) {
+      throw fail('modelCorrupted', 'TinyASR returned an invalid language count.');
+    }
+    languages = [];
+    for (let index = 0; index < count; index++) {
+      const pointer = exports.tinyasr_lang(modelPointer, index);
+      const language = readCString(pointer, 256);
+      if (!pointer || language.length === 0) {
+        throw fail('modelCorrupted', 'TinyASR returned incomplete model language metadata.');
+      }
+      languages.push(language);
+    }
+  } catch (error) {
+    exports.tinyasr_free(modelPointer);
+    throw error;
+  }
   const id = ++nextModelId;
   models.set(id, modelPointer);
-  return { modelId: id, memoryBytes: exports.memory.buffer.byteLength };
+  return { modelId: id, languages, memoryBytes: exports.memory.buffer.byteLength };
 }
 
 function getModel(modelId) {

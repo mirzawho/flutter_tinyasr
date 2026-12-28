@@ -4,11 +4,12 @@ import '../../model/asr_model.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../transcribe/transcript.dart';
+import 'web_model_store.dart';
 import 'web_worker_client.dart';
 
 RuntimeBackend createRuntimeBackend(Object ownerToken) {
   final capabilities = WebWorkerClient.detectCapabilities();
-  return UnavailableRuntimeBackend(
+  final fallback = UnavailableRuntimeBackend(
     RuntimeInfo(
       platform: AsrPlatform.web,
       backend: RuntimeBackendKind.web,
@@ -21,6 +22,11 @@ RuntimeBackend createRuntimeBackend(Object ownerToken) {
     ownerToken: ownerToken,
     transcriber: _WebBootstrapTranscriptionBackend(),
   );
+  return _WebRuntimeBackend(
+    fallback,
+    WebModelStore(ownerToken: ownerToken),
+    capabilities,
+  );
 }
 
 String _unavailableReason(WebRuntimeCapabilities capabilities) {
@@ -30,7 +36,73 @@ String _unavailableReason(WebRuntimeCapabilities capabilities) {
   if (!capabilities.simd128Available) {
     return 'The pinned TinyASR Wasm artifact requires SIMD128.';
   }
-  return 'TinyASR Web Worker and Wasm assets are not packaged yet.';
+  return 'Packaged runtime assets are checked when the Web model is warmed.';
+}
+
+final class _WebRuntimeBackend implements RuntimeBackend {
+  _WebRuntimeBackend(this._fallback, this._modelStore, this._capabilities);
+
+  final UnavailableRuntimeBackend _fallback;
+  final WebModelStore _modelStore;
+  final WebRuntimeCapabilities _capabilities;
+  Future<RuntimeInfo>? _infoFuture;
+  Future<void>? _disposeFuture;
+
+  @override
+  Object get ownerToken => _fallback.ownerToken;
+
+  @override
+  ModelStore get modelStore => _modelStore;
+
+  @override
+  TranscriptionBackend get transcriber => _fallback.transcriber;
+
+  @override
+  LanguageBackend get languages => _fallback.languages;
+
+  @override
+  MetricsSource get metrics => _fallback.metrics;
+
+  @override
+  LogSource get logs => _fallback.logs;
+
+  @override
+  Future<RuntimeInfo> getInfo() => _infoFuture ??= _readInfo();
+
+  Future<RuntimeInfo> _readInfo() async {
+    if (!_capabilities.workerAvailable || !_capabilities.simd128Available) {
+      return _fallback.getInfo();
+    }
+    return RuntimeInfo(
+      platform: AsrPlatform.web,
+      backend: RuntimeBackendKind.web,
+      runtimeAvailable: true,
+      workerApiAvailable: true,
+      secureContext: _capabilities.secureContext,
+      webAssemblySimd128Available: true,
+      // The actual package identity and Wasm C API are checked only after an
+      // explicit model warmup; runtime.info() does not fetch package assets.
+      reason: 'Web Worker and SIMD128 are available; packaged assets are checked during model warmup.',
+    );
+  }
+
+  @override
+  Future<void> dispose() => _disposeFuture ??= _dispose();
+
+  Future<void> _dispose() async {
+    Object? firstFailure;
+    try {
+      await _modelStore.dispose();
+    } on Object catch (error) {
+      firstFailure = error;
+    }
+    try {
+      await _fallback.dispose();
+    } on Object catch (error) {
+      firstFailure ??= error;
+    }
+    if (firstFailure != null) throw firstFailure;
+  }
 }
 
 final class _WebBootstrapTranscriptionBackend implements TranscriptionBackend {

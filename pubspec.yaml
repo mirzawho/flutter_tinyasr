@@ -16,13 +16,16 @@ dependencies:
   hooks: ^2.0.0
   ffi: ^2.1.4
   crypto: ^3.0.7
+  path_provider: ^2.1.7
 
 # cross_file supplies portable XFile inputs without dart:io in shared code.
 # web is only imported by the conditional Web runtime boundary. code_assets
 # and hooks package the candidate native library; ffi owns worker allocations,
-# and crypto verifies the artifact checksum. ffigen generates private bindings.
+# crypto verifies artifact checksums, path_provider locates native app storage,
+# and ffigen generates private bindings.
 
 dev_dependencies:
+  cross_file_io: ^1.0.0
   ffigen: ^20.1.1
   flutter_test:
     sdk: flutter

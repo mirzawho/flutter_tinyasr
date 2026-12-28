@@ -15,7 +15,7 @@
 
 ## Runtime capabilities
 
-`runtime.info()` returns detected backend, runtime/ABI version when available, platform, worker availability, SIMD/optional acceleration, supported audio inputs, supported model kinds/languages and measured capability flags. It performs no model load, inference, download or hidden worker initialization. On Web, `workerApiAvailable`, `secureContext` and `webAssemblySimd128Available` are capability probes; `runtimeAvailable` stays false until package assets are available, and effective threads/API version stay unknown until a worker validates the actual artifact. Capability values are `supported`, `unsupported` or `unknown` with a safe reason where useful. Do not equate a compiled target with a working backend.
+`runtime.info()` returns detected backend, runtime/ABI version when available, platform, worker availability, SIMD/optional acceleration, supported audio inputs, supported model kinds/languages and measured capability flags. It performs no model load, inference, download or hidden worker initialization. Native runtime availability and API version stay unknown until an explicit model operation initializes and validates the worker. On Web, `workerApiAvailable`, `secureContext` and `webAssemblySimd128Available` are capability probes; package identity, runtime availability and effective threads are checked during explicit warmup. Capability values are `supported`, `unsupported` or `unknown` with a safe reason where useful. Do not equate a compiled target with a working backend.
 
 ## Snapshot data
 

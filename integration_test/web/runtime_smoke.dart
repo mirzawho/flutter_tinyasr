@@ -65,8 +65,8 @@ Future<void> _runSmoke() async {
       'runtime.info() reported a non-Web platform.',
     );
     _expect(
-      !info.runtimeAvailable,
-      'runtime.info() claimed un-packaged assets are available.',
+      info.runtimeAvailable,
+      'runtime.info() did not report the packaged Web runtime assets.',
     );
     _expect(
       info.workerApiAvailable == true,
@@ -129,6 +129,8 @@ Future<void> _runSmoke() async {
     final pcmLength = pcm.length;
     final pcmFirst = pcm.first;
     final pcmLast = pcm.last;
+
+    await _runPublicModelLifecycleSmoke(recognizer, vad);
 
     final client = await WebWorkerClient.startPackaged();
     final initialMemory = client.initialWasmMemoryBytesForSmoke;
@@ -287,6 +289,75 @@ Future<void> _runSmoke() async {
     );
   } on Object catch (error, stack) {
     _status('fail', '$error\n$stack');
+  }
+}
+
+Future<void> _runPublicModelLifecycleSmoke(
+  Uint8List recognizer,
+  Uint8List vad,
+) async {
+  final recognizerFirst = recognizer.first;
+  final recognizerLast = recognizer.last;
+  final vadFirst = vad.first;
+  final owner = FlutterASR();
+  final foreign = FlutterASR();
+  try {
+    final info = await owner.runtime.info();
+    _expect(
+      info.runtimeAvailable &&
+          info.workerApiAvailable == true &&
+          info.webAssemblySimd128Available == true &&
+          info.apiVersion == null,
+      'runtime.info() did not report package capability without initializing the Wasm API: ${info.reason}',
+    );
+    final model = await owner.model.loadFromAsset(
+      'web/tinyasr-smoke/recognizer.tzf',
+      vadAssetKey: 'web/tinyasr-smoke/silero_vad.onnx',
+      id: 'public-web-lifecycle-smoke',
+    );
+    _expect(
+      model.isLoaded && !model.isInstalled,
+      'BYOM model state was wrong after load.',
+    );
+    _expect(
+      model.languages.contains('en'),
+      'The Web runtime did not return pinned model language metadata.',
+    );
+    await _expectCode(
+      () => foreign.model.warmup(model),
+      AsrExceptionCode.modelNotOwned,
+    );
+    await owner.model.unload(model);
+    await owner.model.unload(model);
+    final unloaded = await owner.model.get(model.id);
+    _expect(
+      !unloaded.isLoaded,
+      'The public model remained loaded after unload.',
+    );
+    await owner.model.warmup(unloaded);
+    _expect(
+      (await owner.model.get(model.id)).isLoaded,
+      'The public model did not reload after warmup.',
+    );
+    await _expectCode(
+      () => owner.model.remove(model.id),
+      AsrExceptionCode.modelInUse,
+    );
+    await owner.model.unload(model);
+    await owner.model.remove(model.id);
+    await _expectCode(
+      () => owner.model.get(model.id),
+      AsrExceptionCode.modelNotInstalled,
+    );
+    _expect(
+      recognizer.first == recognizerFirst &&
+          recognizer.last == recognizerLast &&
+          vad.first == vadFirst,
+      'Removing the public Web model changed caller-owned input bytes.',
+    );
+  } finally {
+    await foreign.dispose();
+    await owner.dispose();
   }
 }
 

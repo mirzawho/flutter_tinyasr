@@ -11,27 +11,26 @@ import 'package:flutter_tinyasr/src/runtime/backend_factory.dart'
 import 'package:flutter_tinyasr/src/runtime/runtime_backend.dart';
 
 void main() {
-  test(
-    'bootstrap reports native availability without promising model support',
-    () async {
-      final asr = FlutterASR();
+  test('runtime info does not initialize the native worker', () async {
+    final asr = FlutterASR();
 
-      final info = await asr.runtime.info();
-      expect(info.backend, RuntimeBackendKind.native);
-      if (info.runtimeAvailable) expect(info.apiVersion, 10);
-      await expectLater(
-        asr.model.all(),
-        throwsA(
-          isA<AsrException>().having(
-            (error) => error.code,
-            'code',
-            AsrExceptionCode.runtimeUnavailable,
-          ),
+    final info = await asr.runtime.info();
+    expect(info.backend, RuntimeBackendKind.native);
+    expect(info.runtimeAvailable, isFalse);
+    expect(info.apiVersion, isNull);
+    expect(info.reason, contains('does not start a worker'));
+    await expectLater(
+      asr.model.all(),
+      throwsA(
+        isA<AsrException>().having(
+          (error) => error.code,
+          'code',
+          AsrExceptionCode.runtimeUnavailable,
         ),
-      );
-      await asr.dispose();
-    },
-  );
+      ),
+    );
+    await asr.dispose();
+  });
 
   test(
     'unavailable backend rejects a model-owned transcription honestly',

@@ -10,6 +10,22 @@ The package explicitly includes these Flutter assets:
 | `packages/flutter_tinyasr/web/workers/tinyasr_worker.js` | `assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js` | Same-origin classic worker that owns Wasm memory and C API handles. |
 | `packages/flutter_tinyasr/web/runtime/tinyasr.wasm` | `assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm` | TinyASR API 10, single-thread SIMD128 runtime. |
 
+## Public model lifecycle
+
+The Web backend implements `model.load`, `loadFromAsset`, `get`, `installed`,
+`isInstalled`, `warmup`, `unload` and `remove`. It loads explicitly selected
+model bytes through the package worker, reports language metadata from the
+loaded TinyASR handle, tracks ownership per `FlutterASR` instance and uses the
+browser model store for installation state. Loading an external file or
+Flutter asset does not install or overwrite it. Removing a loaded model fails
+with `modelInUse`; unload is idempotent.
+
+`runtime.info()` reports browser capabilities without fetching the package
+manifest or starting a worker. Explicit `warmup()` performs package identity
+and runtime checks. The catalog and download methods, public transcription,
+and language identification remain unimplemented; private worker inference
+smokes do not establish public transcription support.
+
 `WebRuntimeAssets` reads the package manifest through Flutter's asset bundle,
 resolves browser URLs from `document.baseURI`, and adds each SHA-256 as a
 versioned query parameter. This keeps both resources below an app deployed at
@@ -76,9 +92,8 @@ non-root path under Chrome, with a restrictive same-origin CSP and no
 cross-origin isolation. It also checks missing worker, bad MIME, stale worker
 identity, Wasm checksum mismatch and runtime lifecycle behavior.
 
-The verified browser evidence applies only to the exact Chrome/macOS/toolchain
-combination recorded in `docs/testing.md`. It does not establish Safari,
-Firefox, mobile browser, other operating systems or device compatibility. The
-private worker smoke is not evidence that the public `FlutterASR` model and
-transcription APIs are complete; those lifecycle and integration tasks remain
-separate.
+The public Web model lifecycle and private worker inference evidence applies
+only to the exact Chrome/macOS/toolchain combination recorded in
+`docs/testing.md`. It does not establish Safari, Firefox, mobile browser, other
+operating systems or device compatibility. Public transcription remains
+unimplemented.
