@@ -8,12 +8,12 @@ Keep one public Flutter package and `FlutterASR()` with discoverable `model`, `t
 
 ## Workflow
 
-1. Read issue #12, the selected issue, this file and the relevant specifications. Inspect current `main`, dependencies and existing work before claiming an issue.
-2. Work on one bounded issue in a clean branch or isolated worktree from the latest appropriate `main`. Preserve unrelated files and changes. Do not commit implementation work directly to `main`.
-3. Implement a complete vertical slice with meaningful tests. Pin upstream revisions and reproducible dependencies, preserve notices and corresponding-source duties, and update docs/examples only for delivered behavior.
-4. Run relevant formatting, static analysis, tests, builds, smoke tests and `git diff --check`. Report exact commands and observed results. Separate build, emulator/simulator, browser, runtime and physical-device evidence; never claim an unrun test.
-5. Open a PR referencing the issue and requirement IDs. Review the full diff for correctness, ownership, disposal races, backpressure, privacy, licensing and scope. Resolve findings and inspect actual CI. Do not fabricate independent approval or bypass a repository gate.
-6. Keep issues/PRs open when acceptance evidence, a required human approval or a real technical dependency is missing. Give precise commands and expected observations for required manual checks.
+1. Synchronize GitHub issues, pull requests and the latest `main`; read issue #12, the selected issue, this file and the relevant specifications. Check issue dependencies and existing work before claiming it.
+2. Prepare a short plan with requirement IDs, owned files, acceptance checks and platform evidence. Use the role boundaries and label rules in [docs/contributing.md](docs/contributing.md).
+3. Use one bounded issue per branch and PR. For sequential work, use the primary checkout at `~/Desktop/flutter_tinyasr` and switch branches only when it is clean and no agent is using it. When isolation or parallel work genuinely needs a worktree, reuse or create it under `~/.codex/worktrees/flutter_tinyasr/`; never create another repository clone or task worktree on the Desktop. Inspect and preserve changes before moves or removal. After merge and issue closure, remove only a redundant clean worktree with `git worktree remove` (never force) and prune stale metadata.
+4. Implement the smallest complete vertical slice with meaningful tests. Pin upstream revisions and reproducible dependencies, preserve notices and corresponding-source duties, and update docs/examples only for behavior actually delivered.
+5. Run relevant formatting, analysis, tests, builds and smoke checks plus `git diff --check`. Record exact commands and results. Separate build, runtime, browser, emulator/simulator and physical-device evidence; never claim an unrun check.
+6. Open a reviewable PR with requirement links and accurate acceptance evidence. Review the complete diff, resolve findings, inspect CI and leave a handoff. Merge only when the issue's completion conditions and repository gates are met; keep blocked or unverified work open.
 
 ## Product and engineering constraints
 
@@ -28,4 +28,4 @@ Keep one public Flutter package and `FlutterASR()` with discoverable `model`, `t
 
 ## Handoff
 
-For each issue, record delivered behavior, requirement IDs, files and commit/PR, checks actually run, platform evidence, limitations, exact manual steps and remaining blockers. Keep GitHub status labels aligned with actual lifecycle state. Do not close an issue until its acceptance criteria are met.
+For each issue, record delivered behavior, requirement IDs, files and commit/PR, checks actually run, platform evidence, limitations, exact manual steps and remaining blockers. Use [the handoff template](docs/templates/handoff.md), keep exactly one lifecycle label on each executable issue, and do not close an issue until its acceptance criteria are met.

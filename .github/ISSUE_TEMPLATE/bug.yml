@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a reproducible defect against an approved SDK behavior
+title: "[Bug] Short observable symptom"
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: "Compare the report with the [approved specifications](https://github.com/mirzawho/flutter_tinyasr/tree/main/docs/specs). Do not attach personal audio, transcripts, credentials, model files or other sensitive material. Redact logs and URLs before posting."
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and impact
+      description: Which supported flow is affected, and what is the user-visible impact?
+      placeholder: App/runtime context and impact; omit private data.
+    validations:
+      required: true
+  - type: textarea
+    id: observed_expected
+    attributes:
+      label: Observed and expected behavior
+      description: Include the relevant requirement ID and acceptance scenario.
+      placeholder: "Requirement/scenario: ...\nObserved: ...\nExpected: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Minimal deterministic steps or a small synthetic fixture description.
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and related work
+      description: Link blocking or related issues/PRs and state what evidence is missing. Write None when not applicable.
+      placeholder: "#N: ... / None"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Suspected scope and exclusions
+      description: Identify likely components and adjacent work that should stay out of this fix.
+      placeholder: "In scope: ...\nOut of scope: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and exact evidence
+      description: Give Flutter/Dart, OS, architecture, browser/device where relevant, exact command and complete redacted result. Separate build and runtime evidence.
+      placeholder: "flutter doctor -v summary; exact command and exit/result; platform evidence."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Regression acceptance criteria
+      description: State how the defect is observably fixed without expanding the approved contract.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Remaining blockers
+      description: Name any missing reproducer, hardware, access or decision and the exact action needed. Write None identified otherwise.
+      placeholder: None identified.
+    validations:
+      required: true

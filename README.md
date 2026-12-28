@@ -45,6 +45,7 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 - [Versioned capability specifications](docs/specs/README.md)
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Agent contribution instructions](AGENTS.md)
+- [Contribution, review and handoff workflow](docs/contributing.md)
 - [GitHub backlog and approved scope](https://github.com/mirzawho/flutter_tinyasr/issues/12)
 
 ## Upstream and licensing

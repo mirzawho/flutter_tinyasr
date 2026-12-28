@@ -1,0 +1,78 @@
+name: Design change proposal
+description: Propose an evidence-backed change to an approved specification or architecture decision
+title: "[Design] Short decision to resolve"
+labels:
+  - type:task
+body:
+  - type: markdown
+    attributes:
+      value: "Use this form for a concrete specification conflict or consequential behavior change. Link the affected [specification](https://github.com/mirzawho/flutter_tinyasr/tree/main/docs/specs). It does not create approval requirements for routine implementation choices."
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and current approved decision
+      description: Link the exact requirement/specification/ADR and explain the user or engineering impact.
+      placeholder: "Current decision and evidence showing why it does not fit."
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirement IDs and scenarios affected
+      placeholder: "NATIVE-001; RT-10, PLAT-02"
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and affected issues
+      description: Include open prerequisite issues and downstream work that would change.
+      placeholder: "#N ... / None"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed decision and evidence
+      description: State the exact behavior/architecture change and evidence. Compare viable alternatives and consequences.
+      placeholder: "Proposal: ...\nEvidence: ...\nAlternatives and tradeoffs: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions
+      placeholder: "Affected specs/files/platforms: ...\nOut of scope: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility, migration and ownership impact
+      description: Cover public API, stored identity, native/Web boundaries, lifecycle and licensing where relevant.
+      placeholder: "..."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: "- [ ] The affected specs and issue links agree.\n- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation and evidence plan
+      description: List exact checks and any human decision, platform or release evidence required. Mark planned checks as planned.
+      placeholder: "Commands, test scenarios, target/toolchain and expected observation."
+    validations:
+      required: true
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Remaining blockers and decision owner
+      description: Name the specific maintainer decision or resource needed, if any.
+      placeholder: "Owner/action/date, or None identified."
+    validations:
+      required: true

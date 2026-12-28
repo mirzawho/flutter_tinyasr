@@ -1,0 +1,65 @@
+name: Engineering task
+description: A bounded implementation or documentation task with traceable acceptance criteria
+title: "[Area] Short action-oriented title"
+labels:
+  - type:task
+body:
+  - type: markdown
+    attributes:
+      value: "Link this task to the approved scope in issue #12 and the controlling [specification index](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/specs/README.md). Keep one independently reviewable outcome in scope."
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and goal
+      description: Who needs this and what observable outcome should change?
+      placeholder: Current state, user impact, and intended outcome.
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirement IDs and acceptance scenarios
+      description: Use stable IDs from docs/specs and issue #12.
+      placeholder: "API-001; API-02, API-08"
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Blocking dependencies
+      description: List issue numbers and the specific evidence that makes each prerequisite delivered. Write None when there are no blockers.
+      placeholder: "#15 must merge with the source pin and consistency check passing."
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions
+      description: Name affected components and state what this task does not deliver.
+      placeholder: "In scope: ...\nOut of scope: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Use observable, independently checkable outcomes.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation and evidence
+      description: Give exact planned commands and platform/manual evidence. Mark unrun checks as planned, not passed.
+      placeholder: "Commands, target/toolchain, expected observations, and any tests that cannot run here."
+    validations:
+      required: true
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Remaining blockers
+      description: State the missing resource or decision and the exact action needed, or write None identified.
+      placeholder: None identified.
+    validations:
+      required: true
