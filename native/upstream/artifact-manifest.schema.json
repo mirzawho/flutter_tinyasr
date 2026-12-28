@@ -3,6 +3,18 @@
   "$id": "https://github.com/mirzawho/flutter_tinyasr/blob/main/native/upstream/artifact-manifest.schema.json",
   "title": "Flutter TinyASR runtime artifact manifest",
   "description": "Identity and source metadata required to consume a native or WebAssembly runtime artifact. This schema does not attest that an artifact was built or tested.",
+  "$defs": {
+    "repositoryUri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])https?://[^/\\s?#@]+/[^\\s?#\\x00-\\x1F\\x7F]+$"
+    },
+    "repoRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])(?!/)(?!.*:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.?(/|$))(?!.*//)(?!.*/$).+$"
+    }
+  },
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -40,9 +52,13 @@
       "additionalProperties": false,
       "required": ["repository", "commit", "sourceSha256"],
       "properties": {
-        "repository": {"type": "string", "format": "uri"},
+        "repository": {"$ref": "#/$defs/repositoryUri"},
         "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-        "sourceSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "sourceSha256": {
+          "description": "SHA-256 of the canonical sorted path and per-file SHA-256 records for the matching wrapper source; see native/upstream/README.md.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
       }
     },
     "buildRecipe": {
@@ -50,7 +66,7 @@
       "additionalProperties": false,
       "required": ["path", "sha256"],
       "properties": {
-        "path": {"type": "string", "minLength": 1},
+        "path": {"$ref": "#/$defs/repoRelativePath"},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
@@ -60,7 +76,7 @@
       "additionalProperties": false,
       "required": ["platform", "triple"],
       "properties": {
-        "platform": {"enum": ["android", "ios", "macos", "windows", "linux", "web"]},
+        "platform": {"type": "string", "enum": ["android", "ios", "macos", "windows", "linux", "web"]},
         "triple": {"type": "string", "minLength": 1}
       }
     },
@@ -80,7 +96,12 @@
       "required": ["profile", "features", "flags"],
       "properties": {
         "profile": {"type": "string", "minLength": 1},
-        "features": {"type": "array", "items": {"type": "string"}},
+        "features": {
+          "type": "array",
+          "contains": {"const": "c-api"},
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["std", "c-api"]}
+        },
         "flags": {"type": "array", "items": {"type": "string"}},
         "configuration": {"type": "string"}
       }
@@ -100,11 +121,23 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["repository", "commit", "paths"],
+        "required": ["repository", "commit", "files"],
         "properties": {
-          "repository": {"type": "string", "format": "uri"},
+          "repository": {"$ref": "#/$defs/repositoryUri"},
           "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-          "paths": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "sha256"],
+              "properties": {
+                "path": {"$ref": "#/$defs/repoRelativePath"},
+                "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+              }
+            }
+          }
         }
       }
     },
@@ -113,5 +146,33 @@
       "minItems": 1,
       "items": {"type": "string", "minLength": 1}
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"artifactKind": {"const": "native-library"}},
+        "required": ["artifactKind"]
+      },
+      "then": {
+        "properties": {
+          "target": {
+            "properties": {
+              "platform": {"enum": ["android", "ios", "macos", "windows", "linux"]}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"artifactKind": {"const": "wasm-module"}},
+        "required": ["artifactKind"]
+      },
+      "then": {
+        "properties": {
+          "target": {"properties": {"platform": {"const": "web"}}}
+        }
+      }
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 # Pinned TinyASR source
 
-The machine-readable source identity is [tinyasr.lock.json](tinyasr.lock.json). It pins `dkaraush/tinyasr` at `39021c5372df3d311c9968583c60331e03ab097b` and checks SHA-256 for the C headers, relevant Rust modules, Cargo manifest, license, upstream README and Web build recipe. The lock is not a copy or fork of upstream source; no upstream code or model binaries are vendored here.
+The machine-readable source identity is [tinyasr.lock.json](tinyasr.lock.json). It pins `dkaraush/tinyasr` at `39021c5372df3d311c9968583c60331e03ab097b` and records both Git blob IDs and SHA-256 values for the C headers, relevant Rust modules, Cargo manifest, license, upstream README and Web build recipe. The validator reads those blobs from the pinned Git tree, so an untracked or substituted worktree file cannot satisfy the inventory. The lock is not a copy or fork of upstream source; no upstream code or model binaries are vendored here.
 
 ## Recover and validate source
 
@@ -14,7 +14,7 @@ git -C "$upstream_dir" checkout --detach 39021c5372df3d311c9968583c60331e03ab097
 python3 scripts/check_upstream_lock.py --source-dir "$upstream_dir"
 ```
 
-The check requires Python 3.9 or newer, the Git CLI and a clean tracked working tree. Its Cargo manifest reader handles only the simple locked package, library, feature and direct-dependency keys and uses no third-party packages. It checks `HEAD`, `origin`, all locked SHA-256 values, the Cargo package/crate/features, the declared C API version and symbol, and the absence of a tracked `Cargo.lock` at the pinned revision. It does not build or claim any platform artifact.
+The check requires Python 3.9 or newer, the Git CLI and a clean tracked working tree. Its Cargo manifest reader handles only the simple locked package, library, feature and direct-dependency keys and uses no third-party packages. It checks `HEAD`, `origin`, each source path's pinned tree blob ID and SHA-256, the Cargo package/crate/features, the declared C API version and symbol, and the absence of a tracked `Cargo.lock` at the pinned revision. It rejects unsafe source/patch paths across POSIX and Windows path forms. It does not build or claim any platform artifact.
 
 ## Pinned source references
 
@@ -37,11 +37,11 @@ Run the offline validator regression tests with:
 python3 scripts/test_upstream_lock.py
 ```
 
-They use a temporary synthetic Git repository to test valid lock input, API mismatch, changed-header checksum and artifact identity failure through both the validator and its CLI. These tests validate the checker; they are not a fresh TinyASR checkout or a runtime test. When a real artifact manifest exists, also pass `--artifact-manifest <path>` to the checker; this verifies its upstream/API identity and required provenance fields.
+They use a temporary synthetic Git repository to test valid lock input, API and checksum mismatch, untracked inventory paths, unsafe Windows paths, nested artifact provenance and C API feature requirements. The tests validate the checker; they are not a fresh TinyASR checkout or a runtime test. When a real artifact manifest exists, also pass `--artifact-manifest <path>` to the checker; this verifies its upstream/API identity, build feature names and required provenance fields.
 
 ## Runtime and dependency inventory
 
-At this revision, `Cargo.toml` identifies crate `tinyasr` version `0.1.0`, edition 2024, license `GPL-3.0-or-later`, crate outputs `rlib` and `staticlib`, default feature `std`, and optional `c-api`. Its direct `[dependencies]` table is empty, and there is no tracked `Cargo.lock`. The C ABI is gated by `c-api`. The public C version query is `tinyasr_version()`; Rust `version()` returns API/model-format version 10. The version comment in `include/tinyasr.h` and the implementation in `src/lib.rs` are checked together. Do not infer Flutter platform compatibility from these crate types or the upstream Web demo.
+At this revision, `Cargo.toml` identifies crate `tinyasr` version `0.1.0`, edition 2024, license `GPL-3.0-or-later`, and `license-file = "LICENSE"`; it emits `rlib` and `staticlib`, defaults to `std`, and offers optional `c-api`. Its direct `[dependencies]` table is empty, and there is no tracked `Cargo.lock`. The validator compares the Cargo license-file path to the lock. The C ABI is gated by `c-api`. The public C version query is `tinyasr_version()`; Rust `version()` returns API/model-format version 10. The version comment in `include/tinyasr.h` and the implementation in `src/lib.rs` are checked together. Do not infer Flutter platform compatibility from these crate types or the upstream Web demo.
 
 | Component | Pinned evidence | Compatibility / license evidence | Remaining evidence |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ The upstream header lists supported model formats, but file extensions alone are
 
 ## Artifact identity and build boundary
 
-The [artifact manifest schema](artifact-manifest.schema.json) defines identity for both native and WebAssembly consumers: TinyASR repository/commit/API; Flutter wrapper source commit and digest; build recipe path/digest; target and target triple; toolchain/version; profile/features/flags; artifact size and SHA-256; corresponding source; and notice references. A manifest records evidence; it does not claim that a build or runtime check passed.
+The [artifact manifest schema](artifact-manifest.schema.json) defines identity for both native and WebAssembly consumers: TinyASR repository/commit/API; Flutter wrapper source commit and digest; build recipe path/digest; target and target triple; toolchain/version; profile/features/flags; artifact size and SHA-256; corresponding source; and notice references. Runtime build features must include `c-api` and must exist in the pinned feature inventory. Native libraries target Android, iOS, macOS, Windows or Linux; Wasm modules target Web. Each `correspondingSource` entry pins a repository, full commit and non-empty `files` list with the SHA-256 of each file's exact bytes. There must be entries for both the declared TinyASR revision and wrapper revision. The wrapper digest is computed by sorting those wrapper file records by UTF-8 bytes of the repository-relative path, then concatenating each path's UTF-8 bytes, one NUL byte, the lowercase 64-byte ASCII file SHA-256, and one LF byte. `wrapper.sourceSha256` is the SHA-256 of that complete byte stream. Repository URLs must not contain credentials, query strings or fragments. A manifest records evidence; it does not claim that a build or runtime check passed.
 
 The pinned default Cargo crate types are `rlib` and `staticlib`, not a guaranteed shared-library ABI. `web/build.sh` contains upstream demo Wasm builds, including SIMD and multi-thread variants; it does not prove Flutter Web/Dart Wasm compatibility or asset packaging. Platform tasks must select and validate linkage, toolchains and consumer behavior explicitly. Consuming Flutter applications must not need Rust or Cargo.
 
