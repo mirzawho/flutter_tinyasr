@@ -1,0 +1,129 @@
+name: TinyASR PR checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    name: Flutter 3.47.9 on Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: false
+
+      - name: Cache Dart dependencies
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-dart-3.13.7-pub-${{ hashFiles('pubspec.lock', 'example/pubspec.lock') }}
+
+      - name: Cache Flutter Web build intermediates
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: example/.dart_tool/flutter_build
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-3.47.9-web-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'lib/**', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/lib/**', 'example/web/**', 'native/upstream/tinyasr.lock.json', 'native/upstream/artifact-manifest.schema.json') }}
+
+      - name: Resolve package dependencies
+        id: dependencies
+        run: flutter pub get
+
+      - name: Check Dart formatting
+        id: format
+        run: dart format --set-exit-if-changed lib test example/lib example/test
+
+      - name: Analyze package
+        id: package_analysis
+        run: flutter analyze
+
+      - name: Run package tests
+        id: package_tests
+        run: flutter test
+
+      - name: Validate upstream lock and artifact schema
+        id: upstream_lock
+        run: |
+          python3 -m json.tool native/upstream/tinyasr.lock.json >/dev/null
+          python3 -m json.tool native/upstream/artifact-manifest.schema.json >/dev/null
+          python3 scripts/check_upstream_lock.py
+          python3 scripts/test_upstream_lock.py
+
+      - name: Resolve example dependencies
+        id: example_dependencies
+        working-directory: example
+        run: flutter pub get
+
+      - name: Analyze example
+        id: example_analysis
+        working-directory: example
+        run: flutter analyze
+
+      - name: Build normal Flutter Web example
+        id: web_build
+        working-directory: example
+        run: flutter build web
+
+      - name: Build Flutter Wasm example
+        id: wasm_build
+        working-directory: example
+        run: flutter build web --wasm
+
+      - name: Check patch whitespace
+        id: diff_check
+        run: git diff --check
+
+      - name: Write test evidence summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          DEPENDENCIES: ${{ steps.dependencies.outcome }}
+          FORMAT: ${{ steps.format.outcome }}
+          PACKAGE_ANALYSIS: ${{ steps.package_analysis.outcome }}
+          PACKAGE_TESTS: ${{ steps.package_tests.outcome }}
+          UPSTREAM_LOCK: ${{ steps.upstream_lock.outcome }}
+          EXAMPLE_DEPENDENCIES: ${{ steps.example_dependencies.outcome }}
+          EXAMPLE_ANALYSIS: ${{ steps.example_analysis.outcome }}
+          WEB_BUILD: ${{ steps.web_build.outcome }}
+          WASM_BUILD: ${{ steps.wasm_build.outcome }}
+          DIFF_CHECK: ${{ steps.diff_check.outcome }}
+        run: |
+          mkdir -p ci-evidence
+          {
+            printf 'Workflow: %s\n' "$GITHUB_WORKFLOW"
+            printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+            printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
+            printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nPackage tests: %s\nUpstream lock: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+              "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$PACKAGE_TESTS" "$UPSTREAM_LOCK" \
+              "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
+          } > ci-evidence/summary.txt
+          cat ci-evidence/summary.txt
+
+      - name: Upload safe test evidence summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/summary.txt
+          if-no-files-found: warn
+          retention-days: 7
