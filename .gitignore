@@ -1,0 +1,29 @@
+# Dart and Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+# Local downloaded model/cache data; intentional source fixtures use another path.
+.tinyasr-cache/
+
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# Native build outputs
+android/.gradle/
+android/local.properties
+android/app/.cxx/
+android/app/build/
+ios/Flutter/.last_build_id
+macos/Flutter/GeneratedPluginRegistrant.swift
+macos/Flutter/ephemeral/
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+native/build/
+hook/build/

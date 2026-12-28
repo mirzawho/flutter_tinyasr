@@ -15,7 +15,7 @@
 
 ## Identity and typed handles
 
-`AsrModel` is an immutable handle/descriptor, not a path or pointer. It carries a stable id, `ModelKind` (`recognizer`, `languageIdentification`, `paragraphFormatting`), validated language codes, upstream/runtime compatibility, revision, artifact hashes/sizes where known, ownership/source kind and storage/runtime snapshots. A catalog entry does not prove bytes are installed, valid or loaded. Resolve handles against the owning `FlutterASR` instance.
+`AsrModel` is an immutable handle/descriptor, not a path or pointer. It carries a stable id, `ModelKind` (`recognizer`, `languageIdentification`, `paragraphFormatting`), `ModelSourceKind` (`catalog`, `selectedFile`, `asset`, `customUrl`), validated language codes, upstream/runtime compatibility, revision, artifact hashes/sizes where known, ownership and storage/runtime snapshots. A catalog entry does not prove bytes are installed, valid or loaded. Resolve handles against the owning `FlutterASR` instance. Passing a handle to another instance fails with `modelNotOwned` before backend use.
 
 Do not infer supported languages by splitting a model ID. Obtain validated metadata from the pinned runtime/catalog. Keep upstream language codes and script variants unchanged. Reject collisions between catalog, registered and custom ids unless the caller selects an unambiguous explicit id.
 

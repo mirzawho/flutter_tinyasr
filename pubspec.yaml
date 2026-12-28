@@ -1,0 +1,22 @@
+name: flutter_tinyasr
+description: An on-device TinyASR speech recognition SDK for Flutter.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.13.7 <4.0.0'
+  flutter: '>=3.47.9'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cross_file: ^0.4.1
+  web: ^1.1.2
+
+# cross_file supplies portable XFile inputs without dart:io in shared code.
+# web is only imported by the conditional Web runtime boundary. Native FFI,
+# transfer, hashing, storage and recorder packages are deferred until needed.
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

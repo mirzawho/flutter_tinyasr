@@ -1,0 +1,405 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_tinyasr/flutter_tinyasr.dart';
+import 'package:flutter_tinyasr/src/audio/audio_source.dart';
+import 'package:flutter_tinyasr/src/model/asr_model.dart'
+    show createAsrModel, isAsrModelOwnedBy;
+import 'package:flutter_tinyasr/src/runtime/backend_factory.dart'
+    show createWithRuntimeBackendForTesting;
+import 'package:flutter_tinyasr/src/runtime/runtime_backend.dart';
+
+void main() {
+  test(
+    'bootstrap reports unavailable and never returns fake inference',
+    () async {
+      final asr = FlutterASR();
+
+      expect((await asr.runtime.info()).runtimeAvailable, isFalse);
+      await expectLater(
+        asr.model.all(),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.runtimeUnavailable,
+          ),
+        ),
+      );
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'unavailable backend rejects a model-owned transcription honestly',
+    () async {
+      late UnavailableRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) => backend = UnavailableRuntimeBackend(
+          const RuntimeInfo(
+            platform: AsrPlatform.unknown,
+            backend: RuntimeBackendKind.unavailable,
+            runtimeAvailable: false,
+          ),
+          ownerToken: ownerToken,
+        ),
+        FlutterASR.new,
+      );
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'test-model',
+        name: 'Test model',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+      );
+
+      await expectLater(
+        asr.transcribe.fromPcm(
+          Uint8List(0),
+          model: model,
+          language: 'en',
+          sampleRate: 16000,
+          channels: 1,
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.runtimeUnavailable,
+          ),
+        ),
+      );
+      await asr.dispose();
+    },
+  );
+
+  test('a private fake backend can exercise shared input contracts', () async {
+    final transcriber = _FakeTranscriber();
+    late _FakeRuntimeBackend backend;
+    final asr = createWithRuntimeBackendForTesting(
+      (ownerToken) => backend = _FakeRuntimeBackend(transcriber, ownerToken),
+      FlutterASR.new,
+    );
+    final model = createAsrModel(
+      ownerToken: backend.ownerToken,
+      id: 'test-model',
+      name: 'Test model',
+      kind: ModelKind.recognizer,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['en'],
+    );
+    final bytes = Uint8List.fromList([1, 2, 3]);
+
+    final result = await asr.transcribe.fromBytes(
+      bytes,
+      model: model,
+      language: 'en',
+      format: AudioFormat.wav,
+      options: const TranscriptionOptions(),
+    );
+
+    expect(result.text, 'fake result');
+    expect(transcriber.lastSource, isA<EncodedAudioSource>());
+    final source = transcriber.lastSource! as EncodedAudioSource;
+    expect(identical(source.bytes, bytes), isTrue);
+    expect(source.format, AudioFormat.wav);
+    expect(transcriber.lastModel, same(model));
+    expect(transcriber.lastLanguage, 'en');
+    await asr.dispose();
+  });
+
+  test(
+    'dispose is idempotent and later calls fail with engineDisposed',
+    () async {
+      late _FakeRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+        FlutterASR.new,
+      );
+
+      final firstDispose = asr.dispose();
+      final secondDispose = asr.dispose();
+      expect(identical(firstDispose, secondDispose), isTrue);
+      await firstDispose;
+      expect(backend.disposeCalls, 1);
+      expect(
+        () => asr.runtime.info(),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.engineDisposed,
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'a cold stream listened after disposal fails with engineDisposed',
+    () async {
+      late _FakeRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+        FlutterASR.new,
+      );
+      final stream = asr.logs.stream();
+      expect(backend.fakeLogs.streamCalls, 0);
+
+      await asr.dispose();
+
+      await expectLater(
+        stream,
+        emitsError(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.engineDisposed,
+          ),
+        ),
+      );
+      expect(backend.fakeLogs.streamCalls, 0);
+    },
+  );
+
+  test('stream pause and resume propagate to its backend source', () async {
+    late _FakeRuntimeBackend backend;
+    final asr = createWithRuntimeBackendForTesting(
+      (ownerToken) =>
+          backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+      FlutterASR.new,
+    );
+    final subscription = asr.logs.stream().listen((_) {});
+
+    expect(backend.fakeLogs.streamCalls, 1);
+    subscription.pause();
+    expect(backend.fakeLogs.controller.isPaused, isTrue);
+    subscription.resume();
+    expect(backend.fakeLogs.controller.isPaused, isFalse);
+
+    await subscription.cancel();
+    await asr.dispose();
+    await backend.fakeLogs.close();
+  });
+
+  test('dispose cancels active streams before disposing the backend', () async {
+    late _FakeRuntimeBackend backend;
+    final asr = createWithRuntimeBackendForTesting(
+      (ownerToken) =>
+          backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+      FlutterASR.new,
+    );
+    asr.logs.stream().listen((_) {});
+
+    await asr.dispose();
+
+    expect(backend.fakeLogs.cancelCalls, 1);
+    expect(backend.disposeCalls, 1);
+    await backend.fakeLogs.close();
+  });
+
+  test(
+    'dispose does not wait for a paused stream listener to resume',
+    () async {
+      late _FakeRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+        FlutterASR.new,
+      );
+      final done = Completer<void>();
+      final subscription = asr.logs.stream().listen(
+        (_) {},
+        onDone: () => done.complete(),
+      );
+      subscription.pause();
+
+      await asr.dispose();
+
+      expect(backend.fakeLogs.cancelCalls, 1);
+      expect(done.isCompleted, isFalse);
+      subscription.resume();
+      await done.future;
+      await backend.fakeLogs.close();
+    },
+  );
+
+  test('snapshot collections are immutable', () {
+    final ownerToken = Object();
+    final model = createAsrModel(
+      ownerToken: ownerToken,
+      id: 'test-model',
+      name: 'Test model',
+      kind: ModelKind.recognizer,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['en'],
+    );
+    final snapshot = AsrSnapshot(
+      timestamp: DateTime.utc(2026),
+      sampleInterval: const Duration(seconds: 1),
+      process: const ProcessMetrics(),
+      device: const DeviceMetrics(),
+      models: const [],
+      activeTranscriptions: const [],
+    );
+
+    expect(isAsrModelOwnedBy(model, ownerToken), isTrue);
+    expect(isAsrModelOwnedBy(model, Object()), isFalse);
+    expect(() => model.languages.add('fa'), throwsUnsupportedError);
+    expect(() => snapshot.models.add(_modelSnapshot()), throwsUnsupportedError);
+    expect(
+      () => snapshot.activeTranscriptions.add(_operationSnapshot()),
+      throwsUnsupportedError,
+    );
+  });
+
+  test(
+    'foreign model handles are rejected before reaching a backend',
+    () async {
+      final firstTranscriber = _FakeTranscriber();
+      final secondTranscriber = _FakeTranscriber();
+      late _FakeRuntimeBackend firstBackend;
+      late _FakeRuntimeBackend secondBackend;
+      final firstAsr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            firstBackend = _FakeRuntimeBackend(firstTranscriber, ownerToken),
+        FlutterASR.new,
+      );
+      final secondAsr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            secondBackend = _FakeRuntimeBackend(secondTranscriber, ownerToken),
+        FlutterASR.new,
+      );
+      final foreignModel = createAsrModel(
+        ownerToken: firstBackend.ownerToken,
+        id: 'first-model',
+        name: 'First model',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.selectedFile,
+        languages: const ['en'],
+      );
+
+      expect(
+        () => secondAsr.transcribe.fromBytes(
+          Uint8List(0),
+          model: foreignModel,
+          language: 'en',
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelNotOwned,
+          ),
+        ),
+      );
+      expect(secondTranscriber.lastSource, isNull);
+      expect(
+        identical(firstBackend.ownerToken, secondBackend.ownerToken),
+        isFalse,
+      );
+      await firstAsr.dispose();
+      await secondAsr.dispose();
+    },
+  );
+}
+
+ModelSnapshot _modelSnapshot() => const ModelSnapshot(
+  id: 'test-model',
+  kind: 'recognizer',
+  isLoaded: false,
+  isProcessing: false,
+  activeSessions: 0,
+);
+
+OperationSnapshot _operationSnapshot() => const OperationSnapshot(
+  id: 'operation',
+  modelId: 'test-model',
+  state: 'idle',
+);
+
+class _FakeRuntimeBackend extends UnavailableRuntimeBackend {
+  _FakeRuntimeBackend(this.fakeTranscriber, Object ownerToken)
+    : fakeLogs = _CountingLogSource(),
+      super(
+        const RuntimeInfo(
+          platform: AsrPlatform.unknown,
+          backend: RuntimeBackendKind.unavailable,
+          runtimeAvailable: false,
+        ),
+        ownerToken: ownerToken,
+      );
+
+  final _FakeTranscriber fakeTranscriber;
+  final _CountingLogSource fakeLogs;
+  int disposeCalls = 0;
+
+  @override
+  TranscriptionBackend get transcriber => fakeTranscriber;
+
+  @override
+  LogSource get logs => fakeLogs;
+
+  @override
+  Future<void> dispose() async {
+    disposeCalls++;
+  }
+}
+
+class _CountingLogSource implements LogSource {
+  _CountingLogSource() {
+    controller = StreamController<AsrLogEvent>(
+      onCancel: () {
+        cancelCalls++;
+      },
+    );
+  }
+
+  late final StreamController<AsrLogEvent> controller;
+  int streamCalls = 0;
+  int cancelCalls = 0;
+
+  @override
+  Stream<AsrLogEvent> stream() {
+    streamCalls++;
+    return controller.stream;
+  }
+
+  Future<void> close() => controller.close();
+}
+
+class _FakeTranscriber implements TranscriptionBackend {
+  AudioSource? lastSource;
+  AsrModel? lastModel;
+  String? lastLanguage;
+
+  @override
+  Future<Transcript> transcribe(
+    AudioSource source, {
+    required AsrModel model,
+    required String language,
+    TranscriptionOptions options = const TranscriptionOptions(),
+  }) async {
+    lastSource = source;
+    lastModel = model;
+    lastLanguage = language;
+    return Transcript(
+      text: 'fake result',
+      words: const [],
+      audioDuration: Duration.zero,
+      processingDuration: Duration.zero,
+      hasSpeech: true,
+    );
+  }
+
+  @override
+  Stream<TranscriptUpdate> stream(
+    PcmStreamAudioSource source, {
+    required AsrModel model,
+    required String language,
+  }) => const Stream<TranscriptUpdate>.empty();
+}
