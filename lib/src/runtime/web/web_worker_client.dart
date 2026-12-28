@@ -28,10 +28,12 @@ final class WebRuntimeCapabilities {
 
 /// A handle whose identity is scoped to one [WebWorkerClient].
 final class WebWorkerModelHandle {
-  WebWorkerModelHandle._(this._ownerToken, this._id);
+  WebWorkerModelHandle._(this._ownerToken, this._id, List<String> languages)
+    : languages = List.unmodifiable(languages);
 
   final Object _ownerToken;
   final int _id;
+  final List<String> languages;
   bool _released = false;
 }
 
@@ -231,19 +233,16 @@ final class WebWorkerClient {
         'loadModel',
         arguments: {'recognizer': ownedRecognizer.toJS, 'vad': ownedVad.toJS},
       );
-      _wasmMemoryBytesAfterLoad = _integer(_map(value)['memoryBytes']);
+      final response = _map(value);
+      final modelId = _integer(response['modelId']);
+      final languages = _strings(response['languages']);
+      _wasmMemoryBytesAfterLoad = _integer(response['memoryBytes']);
       if (cancellation?.isCancelled ?? false) {
-        final model = WebWorkerModelHandle._(
-          _ownerToken,
-          _integer(_map(value)['modelId']),
-        );
+        final model = WebWorkerModelHandle._(_ownerToken, modelId, languages);
         await _send('unloadModel', arguments: {'modelId': model._id.toJS});
         _throwCancelled();
       }
-      final model = WebWorkerModelHandle._(
-        _ownerToken,
-        _integer(_map(value)['modelId']),
-      );
+      final model = WebWorkerModelHandle._(_ownerToken, modelId, languages);
       _models.add(model);
       return model;
     } finally {
@@ -626,6 +625,16 @@ final class WebWorkerClient {
     throw const AsrException(
       AsrExceptionCode.runtimeUnavailable,
       'The TinyASR Web Worker returned an invalid handle.',
+    );
+  }
+
+  static List<String> _strings(Object? value) {
+    if (value is List<Object?> && value.every((item) => item is String)) {
+      return List.unmodifiable(value.cast<String>());
+    }
+    throw const AsrException(
+      AsrExceptionCode.nativeError,
+      'The Web worker returned invalid model language metadata.',
     );
   }
 

@@ -95,6 +95,19 @@ def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> Non
             raise RuntimeError(f"smoke input checksum mismatch: {source}")
         shutil.copyfile(source, consumer / "web/tinyasr-smoke" / name)
 
+    pubspec = consumer / "pubspec.yaml"
+    text = pubspec.read_text(encoding="utf-8")
+    marker = "  uses-material-design: true\n"
+    replacement = (
+        marker
+        + "  assets:\n"
+        + "    - web/tinyasr-smoke/recognizer.tzf\n"
+        + "    - web/tinyasr-smoke/silero_vad.onnx\n"
+    )
+    if marker not in text:
+        raise RuntimeError("could not package explicit local model fixtures in the clean consumer")
+    pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
+
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("ffmpeg is required for the browser inference smoke")
