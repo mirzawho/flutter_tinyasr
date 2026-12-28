@@ -54,7 +54,7 @@ jobs:
 
       - name: Check Dart formatting
         id: format
-        run: dart format --set-exit-if-changed lib test integration_test example/lib example/test
+        run: dart format --set-exit-if-changed lib test integration_test example/lib example/test example/integration_test
 
       - name: Analyze package
         id: package_analysis

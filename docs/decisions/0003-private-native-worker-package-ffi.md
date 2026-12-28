@@ -39,3 +39,7 @@ The opt-in worker smoke test passed real English recognition, two load/unload cy
 ## Limits
 
 This evidence is a local candidate proof on one macOS arm64 host. It does not establish a published package, release artifact, signed build, minimum macOS version, iOS or Android device/simulator behavior, Windows/Linux packaging, or support for other macOS architectures. No model or runtime binary is committed or redistributed. The SDK's proposed GPL-3.0-or-later license and upstream/model notice requirements remain release gates.
+
+## Android candidate update (Issue #22)
+
+The package hook now selects checksum-verified Android arm64-v8a and x86_64 candidates built by `scripts/build_android_candidate.sh`. They target Android API 24, use NDK 28.2.13676358 and Rust 1.98.1, and retain the `tinyasr_*` C exports. See the [Issue #22 evidence](../testing.md#android-arm64-and-x86_64-candidate-issue-22) for upstream identity, checksums, ELF/ZIP alignment and the Android 16 ARM64 emulator smoke. That emulator reported 4 KiB pages; physical-device, x86_64 runtime and 16 KiB runtime acceptance remain open. The Android examples are candidate evidence and do not authorize a release.

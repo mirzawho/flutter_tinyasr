@@ -1,6 +1,6 @@
 # Platform and distribution specification
 
-**Status:** cross-platform architecture and release contract. A local macOS arm64 candidate recipe and clean-consumer proof are verified. The Web candidate now has pinned package assets and local Chrome clean-consumer evidence at root and subpath; release permission, other browsers, minimum versions, architectures and support claims for other targets remain unverified.
+**Status:** cross-platform architecture and release contract. Local macOS arm64 and Android arm64-v8a/x86_64 candidate recipes and clean-consumer builds are verified. Android API 10 inference is verified on one ARM64 Android 16 API 36 emulator with 4 KiB pages. Physical Android, x86_64 runtime and 16 KiB runtime evidence remain pending. The Web candidate has pinned package assets and local Chrome clean-consumer evidence at root and subpath; release permission, other browsers and support claims for other targets remain unverified.
 
 **Specification version:** 1.0 (design contract).
 
@@ -19,7 +19,7 @@ Each row describes required scope, not achieved support. Evidence is recorded by
 
 | Platform | Target | Build | Runtime/inference | Emulator/simulator | Browser | Physical device | Minimum versions / architectures |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Android | First release | Local Flutter 3.47.9 debug APK built with JDK 17 | Not verified | Not verified | N/A | Not verified | Open; #22 must measure and document. |
+| Android | First release | Flutter 3.47.9 release-mode APK, AAB and bundletool universal APK built with JDK 17.0.20; debug signing key only | API 10 and real fixture inference passed, including cancel, unload/reload and public model load/remove path on one ARM64 emulator | Android 16 / API 36 Google APIs ARM64 emulator; 4 KiB pages | N/A | Not tested | Candidate min API 24; arm64-v8a and x86_64 artifacts built. x86_64 runtime, 16 KiB runtime and physical-device tests remain open. |
 | iOS | First release | Local Flutter 3.47.9 debug Simulator app built with Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified | Open; #23 must measure and document. |
 | macOS | First release | Local arm64 candidate built and bundled | Local arm64 host inference verified; no release artifact | N/A | N/A | Not verified | Open; #23 must measure and document deployment targets and supported architectures. |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #24 must measure and document. |

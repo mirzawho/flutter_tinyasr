@@ -13,8 +13,12 @@ dependencies:
     path: ..
 
 dev_dependencies:
+  cross_file: ^0.4.1
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
+  cross_file_io: ^1.0.0
   flutter_lints: ^6.0.0
 
 flutter:
