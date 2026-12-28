@@ -50,7 +50,9 @@ final class WebModelStore extends ModelStore {
   @override
   Future<AsrModel> get(String id) => _exclusive(() async {
     final registered = _records[id];
-    if (registered != null) return _snapshot(registered);
+    if (registered != null && !registered.managed) {
+      return _snapshot(registered);
+    }
     final manifest = await (await _storage()).manifest(id);
     if (manifest == null) {
       throw const AsrException(
@@ -413,23 +415,20 @@ final class WebModelStore extends ModelStore {
   Future<void> _releaseRuntime(_WebModelRecord record) async {
     final runtime = record.runtime;
     if (runtime == null) return;
-    record.runtime = null;
     await _unloadRuntime(runtime);
+    record.runtime = null;
   }
 
   Future<void> _unloadRuntime(_WebRuntimeModel runtime) async {
-    Object? firstFailure;
     try {
       await runtime.worker.unloadModel(runtime.handle);
-    } on Object catch (error) {
-      firstFailure = error;
-    }
-    try {
+    } on Object {
+      // Disposing this worker still frees its owned Wasm model if explicit
+      // unload could not complete.
       await runtime.worker.dispose();
-    } on Object catch (error) {
-      firstFailure ??= error;
+      return;
     }
-    if (firstFailure != null) throw firstFailure;
+    await runtime.worker.dispose();
   }
 
   _WebModelRecord _recordFromManifest(BrowserModelManifest manifest) {

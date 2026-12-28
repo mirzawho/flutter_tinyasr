@@ -328,6 +328,7 @@ Future<void> _runPublicModelLifecycleSmoke(
       AsrExceptionCode.modelNotOwned,
     );
     await owner.model.unload(model);
+    await owner.model.unload(model);
     final unloaded = await owner.model.get(model.id);
     _expect(
       !unloaded.isLoaded,
@@ -337,6 +338,10 @@ Future<void> _runPublicModelLifecycleSmoke(
     _expect(
       (await owner.model.get(model.id)).isLoaded,
       'The public model did not reload after warmup.',
+    );
+    await _expectCode(
+      () => owner.model.remove(model.id),
+      AsrExceptionCode.modelInUse,
     );
     await owner.model.unload(model);
     await owner.model.remove(model.id);
