@@ -37,4 +37,6 @@ macos/Flutter/ephemeral/
 windows/flutter/ephemeral/
 linux/flutter/ephemeral/
 native/build/
+native/artifacts/
+native/upstream/include/
 hook/build/

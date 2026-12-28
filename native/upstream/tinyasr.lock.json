@@ -117,5 +117,10 @@
     }
   },
   "artifactManifestSchema": "native/upstream/artifact-manifest.schema.json",
-  "localPatches": []
+  "localPatches": [
+    {
+      "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+      "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+    }
+  ]
 }
