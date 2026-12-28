@@ -76,7 +76,54 @@ scripts/test_web_runtime_smoke.sh "$UPSTREAM_DIR"
 
 The runner uses Chrome from `CHROME_BIN` or `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; it requires Rust/Cargo 1.98.1, Node.js with built-in WebSocket support, and `ffmpeg`. `TINYASR_WEB_SMOKE_FIXTURE_DIR` and `TINYASR_WEB_SMOKE_PORT` can select an existing verified fixture directory or a free local HTTP port. It performs JS syntax checks, pinned source/API/checksum/patch validation, upstream Cargo unit and doc tests, a Cargo Wasm build, both Flutter Web builds and real browser inference. On 2026-12-28, Chrome 159.0.8154.113 on macOS arm64 passed both Dart backends: API 10, one effective thread, 14 transcript segments with non-empty speech output, and linear memory grew from 1,179,648 to 86,048,768 bytes during model load. The harness also exercised model unload/reload, idempotent disposal, stale/foreign handles, cancellation, single-operation admission, caller-buffer preservation, SIMD rejection, worker startup failure, crash and malformed reply; it observed UI timer progress, no cross-origin isolation, no service-worker registration and no resource request during model load or recognition. TinyASR Wasm SHA-256 was `3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df`.
 
-This is private candidate evidence only. Web assets are not yet packaged for clean consumer/subpath deployment (Issue #21); Safari, Firefox, other operating systems/architectures, release artifacts and physical devices were not tested. No scalar fallback or optional acceleration is claimed. The speech fixture is from Google FLEURS and its pinned fixture manifest, CC-BY 4.0; the temporary models are pinned upstream test inputs and remain outside the repository.
+This is private candidate evidence only. This older runner uses the repository example and manually stages the worker and Wasm into its smoke directory; it does not prove package asset delivery or subpath hosting. Issue #21's separate clean-consumer procedure below covers that boundary. Safari, Firefox, other operating systems/architectures, release artifacts and physical devices were not tested. No scalar fallback or optional acceleration is claimed. The speech fixture is from Google FLEURS and its pinned fixture manifest, CC-BY 4.0; the temporary models are pinned upstream test inputs and remain outside the repository.
+
+## Clean Web package consumer (Issue #21)
+
+The package-owned worker, Wasm artifact and identity manifest are explicit
+Flutter assets. Rebuild them from a fresh checkout of the exact TinyASR pin,
+then run the independent consumer build and browser proof from the committed
+candidate package file set:
+
+```sh
+bash scripts/package_web_candidate.sh "$UPSTREAM_DIR"
+python3 scripts/check_web_assets.py
+python3 scripts/test_clean_web_consumer.py --build-only
+python3 scripts/test_clean_web_consumer.py
+```
+
+The clean-consumer script exports `HEAD` with `git archive`, creates a separate
+Flutter app with a path dependency on that exported package, and confirms the
+three package assets are emitted by all four release builds (normal and Dart
+Wasm, each at `/` and `/nested/`). Full mode also serves those builds under a
+same-origin CSP, verifies response MIME and package URL paths, and executes
+the private inference smoke using locally provisioned fixtures. Its policy
+permits same-origin scripts/workers and app-created blob URLs; it builds with
+`--no-web-resources-cdn` so Flutter's matching CanvasKit assets stay under the
+app base. It does not copy the production worker or Wasm out of the source
+checkout into the consumer app. The temporary models and FLEURS audio remain
+outside Git.
+
+The proof is limited to the exact browser and host recorded below. A successful
+build or Chrome run does not establish Safari, Firefox, mobile, another OS or
+physical-device support. The candidate artifact is not a release authorization.
+
+On 2026-12-29, `bash scripts/package_web_candidate.sh /tmp/tinyasr-issue17-source-verify`
+revalidated the detached upstream pin, API 10, 17 source checksums and one
+patch; it passed 32 upstream unit tests and 2 doctests and rebuilt the Wasm
+candidate with SHA-256
+`3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df`.
+`python3 scripts/check_web_assets.py` passed. The full clean-consumer command
+then passed four release runs in Chrome 159.0.8154.113 on macOS 27.3.1 arm64:
+normal Dart JavaScript and Dart Wasm at `/` and `/nested/`. Every run recognized
+the pinned English fixture into 14 segments with API 10 and one thread, with no
+uncaught browser exceptions, no cross-origin isolation and no service worker.
+The host returned `application/wasm`; the smoke also exercised missing worker
+and Wasm responses, invalid MIME, stale worker identity and checksum mismatch.
+The `dart pub publish --dry-run` package inventory includes the worker, Wasm,
+manifest and upstream license/notice, but pub validation correctly rejects
+publication because the package's root SDK `LICENSE` is still awaiting the
+maintainer's license decision. Nothing was published.
 
 ## Browser model-storage acceptance smoke
 

@@ -7,6 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
+const WORKER_BUILD_ID = 'tinyasr-worker-d2b04b63050e205b';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128 KiB.
 const ERROR_BUFFER_BYTES = 2_048;
 
@@ -101,9 +102,53 @@ async function initialize(message) {
   if (typeof message.wasmUrl !== 'string') {
     throw fail('runtimeUnavailable', 'TinyASR Wasm URL was missing.');
   }
-  const response = await fetch(message.wasmUrl, { credentials: 'same-origin' });
+  if (message.expectedWorkerBuildId !== undefined &&
+      message.expectedWorkerBuildId !== WORKER_BUILD_ID) {
+    throw fail('runtimeUnavailable', 'The TinyASR Web Worker identity did not match the package manifest.');
+  }
+  const wasmUrl = new URL(message.wasmUrl, self.location.href);
+  if (wasmUrl.origin !== self.location.origin ||
+      (wasmUrl.protocol !== 'https:' && wasmUrl.protocol !== 'http:')) {
+    throw fail('runtimeUnavailable', 'TinyASR Wasm must be served from the application origin.');
+  }
+  let response;
+  try {
+    response = await fetch(message.wasmUrl, { credentials: 'same-origin' });
+  } catch (error) {
+    throw fail('runtimeUnavailable', 'TinyASR Wasm could not be fetched from the application origin.');
+  }
   if (!response.ok) throw fail('runtimeUnavailable', `TinyASR Wasm request failed (${response.status}).`);
-  const bytes = await response.arrayBuffer();
+  const contentType = (response.headers.get('content-type') || '')
+    .split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/wasm') {
+    throw fail('runtimeUnavailable', `TinyASR Wasm response used unsupported MIME type "${contentType || 'missing'}".`);
+  }
+  let bytes;
+  try {
+    bytes = await response.arrayBuffer();
+  } catch (error) {
+    throw fail('runtimeUnavailable', 'TinyASR Wasm response could not be read.');
+  }
+  let wasmSha256 = null;
+  if (message.expectedWasmSha256 !== undefined) {
+    if (typeof message.expectedWasmSha256 !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(message.expectedWasmSha256)) {
+      throw fail('runtimeUnavailable', 'The expected TinyASR Wasm checksum was invalid.');
+    }
+    if (!self.crypto || !self.crypto.subtle) {
+      throw fail('runtimeUnavailable', 'Web Crypto is required to verify TinyASR Wasm.');
+    }
+    let digest;
+    try {
+      digest = new Uint8Array(await self.crypto.subtle.digest('SHA-256', bytes));
+    } catch (error) {
+      throw fail('runtimeUnavailable', 'TinyASR Wasm checksum could not be verified.');
+    }
+    wasmSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (wasmSha256 !== message.expectedWasmSha256) {
+      throw fail('runtimeUnavailable', 'TinyASR Wasm checksum did not match the package manifest.');
+    }
+  }
   let module;
   try {
     module = await WebAssembly.compile(bytes);
@@ -137,6 +182,8 @@ async function initialize(message) {
   }
   return {
     apiVersion,
+    workerBuildId: WORKER_BUILD_ID,
+    wasmSha256,
     effectiveThreads: 1,
     artifact: 'tinyasr.wasm',
     memoryBytes: exports.memory.buffer.byteLength,

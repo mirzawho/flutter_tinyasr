@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import 'web_runtime_assets.dart';
 
 const int _protocolVersion = 1;
 const int _tinyAsrApiVersion = 10;
@@ -112,6 +113,8 @@ final class WebWorkerClient {
   static Future<WebWorkerClient> start({
     required Uri workerUrl,
     required Uri wasmUrl,
+    String? expectedWorkerBuildId,
+    String? expectedWasmSha256,
     @visibleForTesting WebRuntimeCapabilities? capabilitiesForTesting,
   }) async {
     final capabilities = capabilitiesForTesting ?? detectCapabilities();
@@ -145,8 +148,15 @@ final class WebWorkerClient {
 
     final client = WebWorkerClient._(worker: worker, instanceId: instanceId);
     try {
+      final arguments = <String, JSAny?>{'wasmUrl': wasmUrl.toString().toJS};
+      if (expectedWorkerBuildId case final buildId?) {
+        arguments['expectedWorkerBuildId'] = buildId.toJS;
+      }
+      if (expectedWasmSha256 case final wasmSha256?) {
+        arguments['expectedWasmSha256'] = wasmSha256.toJS;
+      }
       final response = await client
-          ._send('initialize', arguments: {'wasmUrl': wasmUrl.toString().toJS})
+          ._send('initialize', arguments: arguments)
           .timeout(const Duration(seconds: 30));
       final apiVersion = _map(response)['apiVersion'];
       if (apiVersion != _tinyAsrApiVersion) {
@@ -163,6 +173,15 @@ final class WebWorkerClient {
           'The TinyASR Web Worker selected an unsupported runtime artifact.',
         );
       }
+      if ((expectedWorkerBuildId != null &&
+              value['workerBuildId'] != expectedWorkerBuildId) ||
+          (expectedWasmSha256 != null &&
+              value['wasmSha256'] != expectedWasmSha256)) {
+        throw const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web runtime assets did not match the package manifest.',
+        );
+      }
       client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
       return client;
     } catch (error) {
@@ -175,6 +194,19 @@ final class WebWorkerClient {
         cause: error,
       );
     }
+  }
+
+  /// Starts the versioned worker and Wasm assets shipped by this package.
+  static Future<WebWorkerClient> startPackaged({Uri? applicationBase}) async {
+    final assets = await WebRuntimeAssets.load(
+      applicationBase: applicationBase,
+    );
+    return start(
+      workerUrl: assets.workerUrl,
+      wasmUrl: assets.wasmUrl,
+      expectedWorkerBuildId: assets.workerBuildId,
+      expectedWasmSha256: assets.wasmSha256,
+    );
   }
 
   Future<WebWorkerModelHandle> loadModel(

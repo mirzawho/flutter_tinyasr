@@ -1,6 +1,6 @@
 # Platform and distribution specification
 
-**Status:** cross-platform architecture and release contract. A local macOS arm64 candidate recipe, checksum check, package hook and clean-consumer proof are verified; build methods, minimum versions, architectures and support claims for other targets are not yet verified.
+**Status:** cross-platform architecture and release contract. A local macOS arm64 candidate recipe and clean-consumer proof are verified. The Web candidate now has pinned package assets and local Chrome clean-consumer evidence at root and subpath; release permission, other browsers, minimum versions, architectures and support claims for other targets remain unverified.
 
 **Specification version:** 1.0 (design contract).
 
@@ -24,7 +24,7 @@ Each row describes required scope, not achieved support. Evidence is recorded by
 | macOS | First release | Local arm64 candidate built and bundled | Local arm64 host inference verified; no release artifact | N/A | N/A | Not verified | Open; #23 must measure and document deployment targets and supported architectures. |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #24 must measure and document. |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #25 must measure and document. |
-| Web | First release | Not verified | Not verified | N/A | Not verified | N/A | Open; #11/#21 must measure and document. |
+| Web | First release | Clean consumer built normal Flutter Web and Dart Wasm with packaged assets at `/` and `/nested/` | Chrome 159 ran private worker inference with pinned fixture, API 10, one thread and 14 segments | N/A | Chrome 159 on macOS arm64; no COOP/COEP | N/A | Open; Safari, Firefox, other OS/architectures and public runtime integration remain unverified. |
 
 Build means artifact/link success. Runtime/inference means target code initializes and executes a smoke/inference path. Emulator/simulator, browser and physical-device runs are recorded separately; none is inferred from another. Rust target availability alone proves none of these.
 
