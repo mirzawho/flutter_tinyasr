@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:cross_file/cross_file.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
+import 'package:flutter_tinyasr/src/audio/audio_input_reader.dart';
+import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
+    show PcmEncoding;
 import 'package:web/web.dart' as web;
 
 void main() {
@@ -38,6 +44,7 @@ Future<void> _runSmoke() async {
       serviceWorkerRegistrations.toDart.isEmpty,
       'The smoke page registered a service worker.',
     );
+    await _runAudioInputSmoke();
 
     final asr = FlutterASR();
     final resourcesBeforeInfo = web.window.performance
@@ -241,6 +248,155 @@ Future<void> _runSmoke() async {
   } on Object catch (error, stack) {
     _status('fail', '$error\n$stack');
   }
+}
+
+Future<void> _runAudioInputSmoke() async {
+  final wavBytes = _pcm16MonoWav([-32768, 32767]);
+  final blobUrl = web.URL.createObjectURL(
+    web.Blob(<JSUint8Array>[wavBytes.toJS].toJS),
+  );
+  final file = XFile.scopedStorage(uri: blobUrl);
+  try {
+    final input = await AudioInputReader.open(FileAudioSource(file));
+    final samples = (await input.samples.toList())
+        .expand((chunk) => chunk)
+        .toList();
+    await input.close();
+    _expect(
+      input.sourceDuration == const Duration(microseconds: 125),
+      'Web XFile duration was not preserved.',
+    );
+    _expect(
+      samples.length == 2 && samples.first == -1,
+      'Web XFile PCM was not normalized.',
+    );
+    _expect(
+      (samples.last - (32767 / 32768)).abs() < 1e-7,
+      'Web XFile PCM16 range changed.',
+    );
+  } finally {
+    await file.dispose();
+    web.URL.revokeObjectURL(blobUrl);
+  }
+
+  final floatBlobUrl = web.URL.createObjectURL(
+    web.Blob(
+      <JSUint8Array>[
+        _float32MonoWav([-0.5, 0.75]).toJS,
+      ].toJS,
+    ),
+  );
+  final floatFile = XFile.scopedStorage(uri: floatBlobUrl);
+  try {
+    final input = await AudioInputReader.open(FileAudioSource(floatFile));
+    final samples = (await input.samples.toList())
+        .expand((chunk) => chunk)
+        .toList();
+    await input.close();
+    _expect(
+      samples.length == 2 && samples[0] == -0.5 && samples[1] == 0.75,
+      'Web XFile float32 PCM was not normalized.',
+    );
+  } finally {
+    await floatFile.dispose();
+    web.URL.revokeObjectURL(floatBlobUrl);
+  }
+
+  await _expectCode(
+    () => AudioInputReader.open(PathAudioSource('blob:opaque-browser-path')),
+    AsrExceptionCode.unsupportedPlatform,
+  );
+
+  var listenCount = 0;
+  final source = StreamController<Uint8List>(
+    onListen: () {
+      listenCount++;
+    },
+  );
+  final input = await AudioInputReader.open(
+    PcmStreamAudioSource(
+      chunks: source.stream,
+      sampleRate: 16000,
+      channels: 1,
+      encoding: PcmEncoding.s16le,
+    ),
+  );
+  _expect(listenCount == 0, 'Web PCM stream subscribed before listen.');
+  final samplesFuture = input.samples.toList();
+  await Future<void>.delayed(Duration.zero);
+  _expect(listenCount == 1, 'Web PCM stream did not subscribe on listen.');
+  source
+    ..add(Uint8List.fromList([0, 128, 0]))
+    ..add(Uint8List.fromList([0, 255, 127]))
+    ..close();
+  final streamed = (await samplesFuture).expand((chunk) => chunk).toList();
+  await input.close();
+  _expect(
+    streamed.length == 3 &&
+        streamed.first == -1 &&
+        (streamed.last - (32767 / 32768)).abs() < 1e-7,
+    'Fragmented Web PCM did not normalize consistently.',
+  );
+}
+
+Uint8List _pcm16MonoWav(List<int> samples) {
+  final pcm = Uint8List(samples.length * 2);
+  final pcmData = ByteData.sublistView(pcm);
+  for (var index = 0; index < samples.length; index++) {
+    pcmData.setInt16(index * 2, samples[index], Endian.little);
+  }
+  final format = Uint8List(16);
+  ByteData.sublistView(format)
+    ..setUint16(0, 1, Endian.little)
+    ..setUint16(2, 1, Endian.little)
+    ..setUint32(4, 16000, Endian.little)
+    ..setUint32(8, 32000, Endian.little)
+    ..setUint16(12, 2, Endian.little)
+    ..setUint16(14, 16, Endian.little);
+  final body = BytesBuilder(copy: false)
+    ..add(ascii.encode('WAVE'))
+    ..add(_wavChunk('fmt ', format))
+    ..add(_wavChunk('data', pcm));
+  final contents = body.takeBytes();
+  final wave = Uint8List(8 + contents.length)
+    ..setRange(0, 4, ascii.encode('RIFF'))
+    ..setRange(8, 8 + contents.length, contents);
+  ByteData.sublistView(wave).setUint32(4, contents.length, Endian.little);
+  return wave;
+}
+
+Uint8List _float32MonoWav(List<double> samples) {
+  final pcm = Uint8List(samples.length * 4);
+  final pcmData = ByteData.sublistView(pcm);
+  for (var index = 0; index < samples.length; index++) {
+    pcmData.setFloat32(index * 4, samples[index], Endian.little);
+  }
+  final format = Uint8List(16);
+  ByteData.sublistView(format)
+    ..setUint16(0, 3, Endian.little)
+    ..setUint16(2, 1, Endian.little)
+    ..setUint32(4, 16000, Endian.little)
+    ..setUint32(8, 64000, Endian.little)
+    ..setUint16(12, 4, Endian.little)
+    ..setUint16(14, 32, Endian.little);
+  final body = BytesBuilder(copy: false)
+    ..add(ascii.encode('WAVE'))
+    ..add(_wavChunk('fmt ', format))
+    ..add(_wavChunk('data', pcm));
+  final contents = body.takeBytes();
+  final wave = Uint8List(8 + contents.length)
+    ..setRange(0, 4, ascii.encode('RIFF'))
+    ..setRange(8, 8 + contents.length, contents);
+  ByteData.sublistView(wave).setUint32(4, contents.length, Endian.little);
+  return wave;
+}
+
+Uint8List _wavChunk(String id, Uint8List data) {
+  final chunk = Uint8List(8 + data.length + (data.length.isOdd ? 1 : 0));
+  chunk.setRange(0, 4, ascii.encode(id));
+  ByteData.sublistView(chunk).setUint32(4, data.length, Endian.little);
+  chunk.setRange(8, 8 + data.length, data);
+  return chunk;
 }
 
 Future<void> _expectFault(Uri base, String mode) async {

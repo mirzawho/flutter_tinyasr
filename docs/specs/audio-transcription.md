@@ -1,6 +1,6 @@
 # Audio and transcription specification
 
-**Status:** approved core contract; implementations and format/platform support remain planned.
+**Status:** approved core contract; the incremental input reader and WAV/PCM normalization slice is implemented by issue #20. Recognition integration and other capabilities remain tracked by their issues.
 
 **Specification version:** 1.0 (design contract).
 
@@ -18,11 +18,11 @@
 
 `transcribe.fromFile(XFile)` accepts a selected encoded file on all targets when the platform reader supports that container. Native `fromPath(String)` is a native convenience and is unsupported on Web. `fromBytes(Uint8List)` is encoded audio. `fromPcm(Uint8List)` and `stream(Stream<Uint8List>)` are raw PCM. No method guesses PCM as a container or a raw Opus packet as a complete file.
 
-Initial guaranteed encoded input is validated PCM WAV. Initial raw PCM input is signed 16-bit little-endian; optional float32 little-endian is accepted only when its per-platform implementation is verified. Expanded MP3, AAC/M4A, OGG/Opus and FLAC support belongs to issue #7 and requires explicit tested container, codec and size limits per platform. Never infer support from an OS decoder alone.
+Issue #20 guarantees incremental RIFF/WAVE PCM16 and IEEE float32 little-endian input, plus raw PCM16 and float32 input, on native and Web. Supported input rates are 8,000–192,000 Hz and channel counts are 1–8. WAVE extensible, RF64, RIFX, compressed WAV, multiple `data` chunks, MP3, AAC/M4A, OGG/Opus and FLAC are unsupported and fail clearly; broader compressed support belongs to issue #7. WAV parsing validates RIFF/chunk bounds and frame alignment, skips unknown chunks including odd-byte padding, and accepts extension bytes after the base 16-byte `fmt ` fields.
 
 ## Normalization
 
-Validate container headers, chunk lengths, duration arithmetic, channels, sample rate, PCM frame alignment and finite float values before inference. Read long files incrementally. Carry incomplete frames across chunk boundaries, downmix channels and resample to mono float32 at 16 kHz in [-1, 1]. Keep encoded decoding separate from native live PCM processing. No whole-file duplicate buffer is required for long inputs.
+Validate container headers, chunk lengths, duration arithmetic, channels, sample rate, PCM frame alignment and finite float values before inference. Float32 values outside [-1, 1], NaN and infinity are rejected. Read long files incrementally in at most 4 KiB source blocks and yield between blocks; normalized blocks are at most 32,000 samples (two seconds). Carry incomplete frames across chunk boundaries. Downmix by arithmetic mean without clipping, then linearly interpolate to mono float32 at 16 kHz in [-1, 1]. This small dependency-free resampler preserves duration and has no anti-aliasing filter; audio quality beyond correctness signals is not benchmarked. Known file/byte duration is derived from validated frame count and source rate; a live PCM stream has unknown duration. No whole-file duplicate buffer is required for long inputs.
 
 Files and bytes are caller-owned and read-only. The SDK may copy bounded chunks needed by a worker but does not mutate or retain source data after the operation settles. Unsupported/malformed input fails with `unsupportedAudioFormat` or `invalidAudio` before native use.
 
