@@ -15,6 +15,17 @@ coverage/
 .vscode/
 *.iml
 
+# Flutter-generated example plugin registrants; recreated by `flutter pub get`.
+example/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+example/ios/Runner/GeneratedPluginRegistrant.*
+example/macos/Flutter/GeneratedPluginRegistrant.swift
+example/linux/flutter/generated_plugin_registrant.cc
+example/linux/flutter/generated_plugin_registrant.h
+example/linux/flutter/generated_plugins.cmake
+example/windows/flutter/generated_plugin_registrant.cc
+example/windows/flutter/generated_plugin_registrant.h
+example/windows/flutter/generated_plugins.cmake
+
 # Native build outputs
 android/.gradle/
 android/local.properties

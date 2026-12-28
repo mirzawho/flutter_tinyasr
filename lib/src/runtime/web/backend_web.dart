@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:web/web.dart' as web;
 
 import '../../audio/audio_source.dart';
@@ -16,7 +14,7 @@ RuntimeBackend createRuntimeBackend(Object ownerToken) =>
         backend: RuntimeBackendKind.web,
         runtimeAvailable: false,
         workerApiAvailable: null,
-        secureContext: web.window.isSecureContext.toDart,
+        secureContext: web.window.isSecureContext,
         reason: 'Web TinyASR and worker assets are not packaged yet.',
       ),
       ownerToken: ownerToken,
