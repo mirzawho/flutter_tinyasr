@@ -6,7 +6,6 @@ import '../runtime_backend.dart';
 import '../../transcribe/transcript.dart';
 import 'web_model_store.dart';
 import 'web_worker_client.dart';
-import 'web_runtime_assets.dart';
 
 RuntimeBackend createRuntimeBackend(Object ownerToken) {
   final capabilities = WebWorkerClient.detectCapabilities();
@@ -74,31 +73,17 @@ final class _WebRuntimeBackend implements RuntimeBackend {
     if (!_capabilities.workerAvailable || !_capabilities.simd128Available) {
       return _fallback.getInfo();
     }
-    try {
-      await WebRuntimeAssets.load();
-      return RuntimeInfo(
-        platform: AsrPlatform.web,
-        backend: RuntimeBackendKind.web,
-        runtimeAvailable: true,
-        workerApiAvailable: true,
-        secureContext: _capabilities.secureContext,
-        webAssemblySimd128Available: true,
-        // The package manifest pins API 10; the actual Wasm API is checked by
-        // worker startup on the first explicit model warmup.
-        reason: 'Packaged TinyASR Web assets are available; the Wasm API is checked during model warmup.',
-      );
-    } on Object catch (error) {
-      return RuntimeInfo(
-        platform: AsrPlatform.web,
-        backend: RuntimeBackendKind.web,
-        runtimeAvailable: false,
-        workerApiAvailable: true,
-        secureContext: _capabilities.secureContext,
-        webAssemblySimd128Available: true,
-        reason:
-            'The packaged TinyASR Web asset manifest is unavailable or invalid ($error).',
-      );
-    }
+    return RuntimeInfo(
+      platform: AsrPlatform.web,
+      backend: RuntimeBackendKind.web,
+      runtimeAvailable: true,
+      workerApiAvailable: true,
+      secureContext: _capabilities.secureContext,
+      webAssemblySimd128Available: true,
+      // The actual package identity and Wasm C API are checked only after an
+      // explicit model warmup; runtime.info() does not fetch package assets.
+      reason: 'Web Worker and SIMD128 are available; packaged assets are checked during model warmup.',
+    );
   }
 
   @override
