@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
@@ -10,6 +11,8 @@ import 'package:flutter_tinyasr/src/audio/audio_input_reader.dart';
 import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
+import 'package:flutter_tinyasr/src/model/asr_model.dart';
+import 'package:flutter_tinyasr/src/model/storage/browser_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
     show PcmEncoding;
@@ -23,6 +26,10 @@ void main() {
 Future<void> _runSmoke() async {
   _status('running', 'Preparing browser runtime smoke test.');
   try {
+    if (Uri.base.queryParameters['tinyasr-lock-smoke'] == 'follower') {
+      await _runStorageLockFollower();
+      return;
+    }
     final capabilities = WebWorkerClient.detectCapabilities();
     _expect(
       capabilities.workerAvailable,
@@ -45,6 +52,7 @@ Future<void> _runSmoke() async {
       'The smoke page registered a service worker.',
     );
     await _runAudioInputSmoke();
+    if (await _runBrowserStorageSmoke()) return;
 
     final asr = FlutterASR();
     final resourcesBeforeInfo = web.window.performance
@@ -248,6 +256,621 @@ Future<void> _runSmoke() async {
   } on Object catch (error, stack) {
     _status('fail', '$error\n$stack');
   }
+}
+
+Future<bool> _runBrowserStorageSmoke() async {
+  const phaseKey = 'tinyasr-browser-storage-smoke-v1';
+  final backend = const String.fromEnvironment('WEB_SMOKE_BACKEND');
+  final opfsModelId = 'storage-opfs-$backend';
+  final idbModelId = 'storage-idb-$backend';
+  final phase = web.window.sessionStorage.getItem(phaseKey);
+
+  if (phase == 'site-data-cleared') {
+    final resourcesBeforeOpen = web.window.performance
+        .getEntriesByType('resource')
+        .length;
+    final storage = await BrowserModelStorage.open();
+    _expect(
+      (await storage.installed()).isEmpty,
+      'Cleared browser model data reappeared as an installed model.',
+    );
+    _expect(
+      web.window.performance.getEntriesByType('resource').length ==
+          resourcesBeforeOpen,
+      'Opening after browser model site-data removal triggered a network request.',
+    );
+    await storage.close();
+    web.window.sessionStorage.removeItem(phaseKey);
+    return false;
+  }
+
+  if (phase == null) {
+    final storage = await BrowserModelStorage.open();
+    _expect(
+      storage.info.adapter == BrowserStorageAdapter.opfs,
+      'Chrome did not select OPFS as the primary storage adapter.',
+    );
+    final resourcesBefore = web.window.performance
+        .getEntriesByType('resource')
+        .length;
+    await storage.install(
+      _storageFixture(
+        id: opfsModelId,
+        sourceKind: ModelSourceKind.catalog,
+        revision: 'controlled-opfs-v1',
+        recognizer: [1, 2, 3, 4],
+        vad: [8, 9, 10],
+      ),
+    );
+    _expect(
+      await storage.isInstalled(opfsModelId),
+      'OPFS model was not installed.',
+    );
+    _expect(
+      (await storage.readArtifact(opfsModelId, 'recognizer')).join(',') ==
+          '1,2,3,4',
+      'OPFS artifact read did not preserve the controlled bytes.',
+    );
+    _expect(
+      web.window.performance.getEntriesByType('resource').length ==
+          resourcesBefore,
+      'Installing or reading a browser model triggered a network request.',
+    );
+    await storage.close();
+    web.window.sessionStorage.setItem(phaseKey, 'opfs');
+    web.window.location.reload();
+    return true;
+  }
+
+  if (phase == 'opfs') {
+    final storage = await BrowserModelStorage.open();
+    _expect(
+      storage.info.adapter == BrowserStorageAdapter.opfs,
+      'OPFS adapter selection changed after the browser reload.',
+    );
+    _expect(
+      await storage.isInstalled(opfsModelId),
+      'The OPFS model did not survive the browser reload.',
+    );
+    final opfsManifest = await storage.manifest(opfsModelId);
+    _expect(
+      opfsManifest?.revision == 'controlled-opfs-v1' &&
+          opfsManifest?.sourceKind == ModelSourceKind.catalog,
+      'The OPFS revision or model identity changed after reload.',
+    );
+    _expect(
+      (await storage.readArtifact(opfsModelId, 'vad')).join(',') == '8,9,10',
+      'The OPFS VAD artifact was not readable after reload.',
+    );
+    final opfsResourcesBeforeEviction = web.window.performance
+        .getEntriesByType('resource')
+        .length;
+    await storage.evictArtifactForTesting(opfsManifest!.artifacts.first.sha256);
+    _expect(
+      !await storage.isInstalled(opfsModelId),
+      'An externally missing OPFS artifact remained reported as installed.',
+    );
+    _expect(
+      web.window.performance.getEntriesByType('resource').length ==
+          opfsResourcesBeforeEviction,
+      'Detecting an evicted OPFS artifact triggered a network request.',
+    );
+    await _verifySharedDependencyRetention(storage, backend, 'opfs');
+
+    final indexedDb = await BrowserModelStorage.open(
+      preference: BrowserStoragePreference.indexedDbForTesting,
+    );
+    _expect(
+      indexedDb.info.adapter == BrowserStorageAdapter.indexedDb,
+      'IndexedDB fallback selection was not exercised.',
+    );
+    await indexedDb.install(
+      _storageFixture(
+        id: idbModelId,
+        sourceKind: ModelSourceKind.customUrl,
+        revision: 'controlled-indexeddb-v1',
+        recognizer: [5, 6, 7, 8],
+        vad: [8, 9, 10],
+      ),
+    );
+    await storage.close();
+    await indexedDb.close();
+    web.window.sessionStorage.setItem(phaseKey, 'indexeddb');
+    web.window.location.reload();
+    return true;
+  }
+
+  if (phase != 'indexeddb') {
+    throw StateError('Unknown browser storage smoke phase: $phase');
+  }
+
+  final indexedDb = await BrowserModelStorage.open(
+    preference: BrowserStoragePreference.indexedDbForTesting,
+  );
+  final resourcesBefore = web.window.performance
+      .getEntriesByType('resource')
+      .length;
+  _expect(
+    await indexedDb.isInstalled(idbModelId),
+    'The IndexedDB model did not survive the browser reload.',
+  );
+  final idbManifest = await indexedDb.manifest(idbModelId);
+  _expect(
+    idbManifest?.revision == 'controlled-indexeddb-v1' &&
+        idbManifest?.sourceKind == ModelSourceKind.customUrl,
+    'The IndexedDB revision or model identity changed after reload.',
+  );
+  _expect(
+    (await indexedDb.readArtifact(idbModelId, 'recognizer')).join(',') ==
+        '5,6,7,8',
+    'IndexedDB artifact read did not preserve the controlled bytes.',
+  );
+  _expect(
+    web.window.performance.getEntriesByType('resource').length ==
+        resourcesBefore,
+    'Opening the installed model triggered a network request.',
+  );
+  await _verifyManifestKeyIsolation(backend);
+
+  await _verifySharedDependencyRetention(indexedDb, backend, 'indexeddb');
+
+  for (final (label, preference) in [
+    ('opfs', BrowserStoragePreference.automatic),
+    ('indexeddb', BrowserStoragePreference.indexedDbForTesting),
+  ]) {
+    for (final (boundary, artifactIndex) in [
+      (BrowserStorageWriteBoundary.afterStagingRecord, -1),
+      (BrowserStorageWriteBoundary.afterArtifactWrite, 0),
+      (BrowserStorageWriteBoundary.afterArtifactWrite, 1),
+      (BrowserStorageWriteBoundary.beforeManifestCommit, -1),
+    ]) {
+      await _verifyStorageWriteFailureBoundary(
+        backend: backend,
+        label: label,
+        preference: preference,
+        boundary: boundary,
+        artifactIndex: artifactIndex,
+      );
+    }
+    await _verifyStorageCancellation(backend, label, preference);
+  }
+  await _verifyStorageCrossTabLock(backend);
+
+  final evictedId = 'storage-evicted-$backend';
+  final evicted = _storageFixture(
+    id: evictedId,
+    sourceKind: ModelSourceKind.customUrl,
+    revision: 'externally-evicted',
+    recognizer: [81, 82],
+    vad: [91, 92],
+  );
+  await indexedDb.install(evicted);
+  await indexedDb.evictArtifactForTesting(evicted.artifacts.first.sha256);
+  _expect(
+    !await indexedDb.isInstalled(evictedId),
+    'An externally missing artifact remained reported as installed.',
+  );
+  await indexedDb.remove(idbModelId);
+  await indexedDb.close();
+  await _clearBrowserModelSiteData();
+  web.window.sessionStorage.setItem(phaseKey, 'site-data-cleared');
+  web.window.location.reload();
+  return true;
+}
+
+Future<void> _verifyManifestKeyIsolation(String backend) async {
+  final storage = await BrowserModelStorage.open(
+    preference: BrowserStoragePreference.indexedDbForTesting,
+  );
+  const firstId = 'storage-identity-first';
+  const secondId = 'storage-identity-second';
+  final first = await storage.install(
+    _storageFixture(
+      id: firstId,
+      sourceKind: ModelSourceKind.catalog,
+      revision: 'identity-first',
+      recognizer: [121, 122],
+      vad: [123, 124],
+    ),
+  );
+  await storage.install(
+    _storageFixture(
+      id: secondId,
+      sourceKind: ModelSourceKind.customUrl,
+      revision: 'identity-second',
+      recognizer: [125, 126],
+      vad: [127, 128],
+    ),
+  );
+  final mismatched = Map<String, Object?>.from(first.toJson())
+    ..['id'] = secondId;
+  await _rewriteStoredManifestForSmoke(firstId, mismatched);
+  _expect(
+    await storage.manifest(firstId) == null,
+    'A manifest with a mismatched storage key remained installed.',
+  );
+  final second = await storage.manifest(secondId);
+  _expect(
+    second?.revision == 'identity-second' &&
+        (await storage.readArtifact(secondId, 'recognizer')).join(',') ==
+            '125,126',
+    'A corrupt manifest removed or exposed another model installation ($backend).',
+  );
+  await storage.close();
+}
+
+Future<void> _rewriteStoredManifestForSmoke(
+  String id,
+  Map<String, Object?> manifest,
+) async {
+  const databaseName = 'flutter-tinyasr-models-v1';
+  final openRequest = web.window.indexedDB.open(databaseName, 1);
+  final databaseResult = Completer<web.IDBDatabase>();
+  openRequest.onsuccess = ((web.Event _) {
+    if (!databaseResult.isCompleted) {
+      databaseResult.complete(openRequest.result as web.IDBDatabase);
+    }
+  }).toJS;
+  openRequest.onerror = ((web.Event _) {
+    if (!databaseResult.isCompleted) {
+      databaseResult.completeError(
+        StateError('Could not open IndexedDB for manifest corruption smoke.'),
+      );
+    }
+  }).toJS;
+  final database = await databaseResult.future;
+  final transaction = database.transaction('models'.toJS, 'readwrite');
+  final completed = Completer<void>();
+  transaction.oncomplete = ((web.Event _) {
+    if (!completed.isCompleted) completed.complete();
+  }).toJS;
+  transaction.onerror = ((web.Event _) {
+    if (!completed.isCompleted) {
+      completed.completeError(
+        StateError('Could not write the corrupted smoke manifest.'),
+      );
+    }
+  }).toJS;
+  transaction.onabort = ((web.Event _) {
+    if (!completed.isCompleted) {
+      completed.completeError(
+        StateError('IndexedDB aborted the manifest corruption smoke.'),
+      );
+    }
+  }).toJS;
+  transaction.objectStore('models').put(jsonEncode(manifest).toJS, id.toJS);
+  await completed.future;
+  database.close();
+}
+
+Future<void> _verifySharedDependencyRetention(
+  BrowserModelStorage storage,
+  String backend,
+  String label,
+) async {
+  final sharedVad = Uint8List.fromList([31, 32, 33]);
+  final sharedVadDigest = sha256.convert(sharedVad).toString();
+  final firstId = 'storage-shared-a-$backend-$label';
+  final secondId = 'storage-shared-b-$backend-$label';
+  await storage.install(
+    BrowserModelInstallation(
+      id: firstId,
+      sourceKind: ModelSourceKind.catalog,
+      revision: 'shared-vad-a',
+      artifacts: [
+        _storageArtifact('recognizer', [11, 12]),
+        BrowserModelArtifactInput(
+          name: 'vad',
+          sha256: sharedVadDigest,
+          bytes: sharedVad,
+        ),
+      ],
+    ),
+  );
+  await storage.install(
+    BrowserModelInstallation(
+      id: secondId,
+      sourceKind: ModelSourceKind.customUrl,
+      revision: 'shared-vad-b',
+      artifacts: [
+        _storageArtifact('recognizer', [13, 14]),
+        BrowserModelArtifactInput(
+          name: 'vad',
+          sha256: sharedVadDigest,
+          bytes: sharedVad,
+        ),
+      ],
+    ),
+  );
+  await storage.remove(firstId);
+  _expect(
+    (await storage.readArtifact(secondId, 'vad')).join(',') == '31,32,33',
+    'Removing a $label model removed a dependency still used by another.',
+  );
+}
+
+Future<void> _clearBrowserModelSiteData() async {
+  const databaseName = 'flutter-tinyasr-models-v1';
+  const opfsDirectory = 'flutter-tinyasr-models-v1';
+  final request = web.window.indexedDB.deleteDatabase(databaseName);
+  final completed = Completer<void>();
+  request.onsuccess = ((web.Event _) {
+    if (!completed.isCompleted) completed.complete();
+  }).toJS;
+  request.onerror = ((web.Event _) {
+    if (!completed.isCompleted) {
+      completed.completeError(
+        StateError('Could not clear the browser model IndexedDB database.'),
+      );
+    }
+  }).toJS;
+  request.onblocked = ((web.Event _) {
+    if (!completed.isCompleted) {
+      completed.completeError(
+        StateError(
+          'Browser model IndexedDB remained open during data removal.',
+        ),
+      );
+    }
+  }).toJS;
+  await completed.future;
+
+  final root = await web.window.navigator.storage.getDirectory().toDart;
+  try {
+    await root
+        .removeEntry(
+          opfsDirectory,
+          web.FileSystemRemoveOptions(recursive: true),
+        )
+        .toDart;
+  } on Object catch (error) {
+    if (!error.toString().toLowerCase().contains('notfounderror')) rethrow;
+  }
+}
+
+Future<void> _runStorageLockFollower() async {
+  final backend = const String.fromEnvironment('WEB_SMOKE_BACKEND');
+  final prefix = 'tinyasr-storage-lock-$backend';
+  final id = 'storage-cross-tab-$backend';
+  web.window.localStorage.setItem('$prefix-ready', 'ready');
+  try {
+    await _waitForStorageMarker('$prefix-start', 'start');
+    final storage = await BrowserModelStorage.open();
+    final installed = await storage.isInstalled(id);
+    await storage.close();
+    web.window.localStorage.setItem(
+      '$prefix-result',
+      installed ? 'installed' : 'missing',
+    );
+    _expect(
+      installed,
+      'A second browser tab could not observe the committed install.',
+    );
+    _status('pass', 'Second-tab install visibility completed.');
+  } on Object catch (error) {
+    web.window.localStorage.setItem('$prefix-result', 'error:$error');
+    rethrow;
+  }
+}
+
+Future<void> _verifyStorageCrossTabLock(String backend) async {
+  final prefix = 'tinyasr-storage-lock-$backend';
+  final id = 'storage-cross-tab-$backend';
+  for (final suffix in ['ready', 'start', 'result']) {
+    web.window.localStorage.removeItem('$prefix-$suffix');
+  }
+  final followerUrl = Uri.base
+      .replace(queryParameters: {'tinyasr-lock-smoke': 'follower'})
+      .toString();
+  final follower = web.window.open(
+    followerUrl,
+    'tinyasr-storage-lock-follower',
+  );
+  _expect(follower != null, 'Chrome blocked the controlled second-tab smoke.');
+  try {
+    await _waitForStorageMarker('$prefix-ready', 'ready');
+    final storage = await BrowserModelStorage.open(
+      faultInjector: (boundary, _) async {
+        if (boundary == BrowserStorageWriteBoundary.afterStagingRecord) {
+          web.window.localStorage.setItem('$prefix-start', 'start');
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      },
+    );
+    await storage.install(
+      _storageFixture(
+        id: id,
+        sourceKind: ModelSourceKind.catalog,
+        revision: 'cross-tab-commit',
+        recognizer: [111, 112],
+        vad: [113, 114],
+      ),
+    );
+    await storage.close();
+    final result = await _waitForStorageResult('$prefix-result');
+    _expect(
+      result == 'installed',
+      'The second tab observed incomplete or failed storage: $result.',
+    );
+  } finally {
+    follower?.close();
+  }
+}
+
+Future<void> _waitForStorageMarker(String key, String expected) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (DateTime.now().isBefore(deadline)) {
+    if (web.window.localStorage.getItem(key) == expected) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('Timed out waiting for browser storage marker $key.');
+}
+
+Future<String> _waitForStorageResult(String key) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (DateTime.now().isBefore(deadline)) {
+    final result = web.window.localStorage.getItem(key);
+    if (result != null) return result;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('Timed out waiting for browser storage result $key.');
+}
+
+Future<void> _verifyStorageWriteFailureBoundary({
+  required String backend,
+  required String label,
+  required BrowserStoragePreference preference,
+  required BrowserStorageWriteBoundary boundary,
+  required int artifactIndex,
+}) async {
+  final id = 'storage-protected-$backend-$label';
+  final storage = await BrowserModelStorage.open(preference: preference);
+  final invalidId = '$id-unverified';
+  await _expectCode(
+    () => storage.install(
+      BrowserModelInstallation(
+        id: invalidId,
+        sourceKind: ModelSourceKind.catalog,
+        revision: 'hash-mismatch',
+        artifacts: [
+          BrowserModelArtifactInput(
+            name: 'recognizer',
+            sha256: List.filled(64, '0').join(),
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
+        ],
+      ),
+    ),
+    AsrExceptionCode.modelCorrupted,
+  );
+  _expect(
+    !await storage.isInstalled(invalidId),
+    '$label published an artifact with a mismatched content hash.',
+  );
+  await storage.install(
+    _storageFixture(
+      id: id,
+      sourceKind: ModelSourceKind.catalog,
+      revision: 'valid-before-failure',
+      recognizer: [41, 42, 43],
+      vad: [51, 52],
+    ),
+  );
+  await storage.close();
+
+  final faulted = await BrowserModelStorage.open(
+    preference: preference,
+    faultInjector: (reachedBoundary, reachedArtifactIndex) async {
+      if (reachedBoundary == boundary &&
+          reachedArtifactIndex == artifactIndex) {
+        throw const AsrException(
+          AsrExceptionCode.insufficientStorage,
+          'Injected browser quota failure.',
+        );
+      }
+    },
+  );
+  await _expectCode(
+    () => faulted.install(
+      _storageFixture(
+        id: id,
+        sourceKind: ModelSourceKind.catalog,
+        revision: 'must-not-publish',
+        recognizer: [61, 62, 63],
+        vad: [71, 72],
+      ),
+    ),
+    AsrExceptionCode.insufficientStorage,
+  );
+  final preserved = await faulted.manifest(id);
+  _expect(
+    preserved?.revision == 'valid-before-failure',
+    '$label failure at ${boundary.name} changed the previous valid manifest.',
+  );
+  _expect(
+    (await faulted.readArtifact(id, 'recognizer')).join(',') == '41,42,43',
+    '$label failure at ${boundary.name} changed the previous artifact bytes.',
+  );
+  await faulted.recover();
+  await faulted.close();
+}
+
+Future<void> _verifyStorageCancellation(
+  String backend,
+  String label,
+  BrowserStoragePreference preference,
+) async {
+  final id = 'storage-cancelled-$backend-$label';
+  final initial = await BrowserModelStorage.open(preference: preference);
+  await initial.install(
+    _storageFixture(
+      id: id,
+      sourceKind: ModelSourceKind.customUrl,
+      revision: 'valid-before-cancellation',
+      recognizer: [91, 92],
+      vad: [93, 94],
+    ),
+  );
+  await initial.close();
+
+  final cancellation = CancellationToken();
+  final storage = await BrowserModelStorage.open(
+    preference: preference,
+    faultInjector: (boundary, _) async {
+      if (boundary == BrowserStorageWriteBoundary.afterStagingRecord) {
+        cancellation.cancel();
+      }
+    },
+  );
+  await _expectCode(
+    () => storage.install(
+      _storageFixture(
+        id: id,
+        sourceKind: ModelSourceKind.customUrl,
+        revision: 'cancelled-replacement',
+        recognizer: [101, 102],
+        vad: [103, 104],
+      ),
+      cancellation: cancellation,
+    ),
+    AsrExceptionCode.cancelled,
+  );
+  _expect(
+    (await storage.manifest(id))?.revision == 'valid-before-cancellation',
+    '$label cancellation replaced the previous valid manifest.',
+  );
+  _expect(
+    (await storage.readArtifact(id, 'recognizer')).join(',') == '91,92',
+    '$label cancellation changed previously installed artifact bytes.',
+  );
+  await storage.recover();
+  await storage.close();
+}
+
+BrowserModelInstallation _storageFixture({
+  required String id,
+  required ModelSourceKind sourceKind,
+  required String revision,
+  required List<int> recognizer,
+  required List<int> vad,
+}) => BrowserModelInstallation(
+  id: id,
+  sourceKind: sourceKind,
+  revision: revision,
+  runtimeCompatibility: 'storage-smoke-only',
+  artifacts: [
+    _storageArtifact('recognizer', recognizer),
+    _storageArtifact('vad', vad),
+  ],
+);
+
+BrowserModelArtifactInput _storageArtifact(String name, List<int> values) {
+  final bytes = Uint8List.fromList(values);
+  return BrowserModelArtifactInput(
+    name: name,
+    sha256: sha256.convert(bytes).toString(),
+    bytes: bytes,
+  );
 }
 
 Future<void> _runAudioInputSmoke() async {

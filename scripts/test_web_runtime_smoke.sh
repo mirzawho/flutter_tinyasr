@@ -26,7 +26,24 @@ cleanup() {
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
   fi
-  rm -rf -- "$profile_dir"
+  for _ in $(seq 1 10); do
+    python3 - "$profile_dir" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+path = Path(sys.argv[1]).resolve()
+if path.parent != Path('/tmp').resolve() or not path.name.startswith('flutter-tinyasr-chrome.'):
+    raise SystemExit('Refusing to remove an unexpected Chrome profile path.')
+shutil.rmtree(path, ignore_errors=True)
+PY
+    if [[ ! -e "$profile_dir" ]]; then break; fi
+    sleep 0.1
+  done
+  if [[ -e "$profile_dir" ]]; then
+    echo "Could not remove temporary Chrome profile: $profile_dir" >&2
+    return 1
+  fi
 }
 trap cleanup EXIT
 
@@ -107,6 +124,7 @@ run_browser_smoke() {
   echo "Dart execution backend: $backend"
   mkdir -p "$chrome_profile"
   "$chrome" --headless --disable-gpu --disable-dev-shm-usage \
+    --disable-popup-blocking \
     --remote-debugging-port=0 --remote-allow-origins=* \
     --user-data-dir="$chrome_profile" "http://127.0.0.1:$port/" \
     >"$chrome_profile/chrome.log" 2>&1 &

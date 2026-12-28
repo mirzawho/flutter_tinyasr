@@ -13,7 +13,9 @@ async function findPage() {
       const activePort = Number((await readFile(`${profileDirectory}/DevToolsActivePort`, 'utf8')).split('\n')[0]);
       const debugPort = activePort;
       const targets = await fetch(`http://127.0.0.1:${debugPort}/json`).then((response) => response.json());
-      const page = targets.find((target) => target.type === 'page' && target.url.startsWith('http://127.0.0.1:'));
+      const page = targets.find((target) => target.type === 'page'
+        && target.url.startsWith('http://127.0.0.1:')
+        && !target.url.includes('tinyasr-lock-smoke=follower'));
       if (page) return page;
     } catch (_) {
       // Chrome may need a moment to create its debugging endpoint.
@@ -59,9 +61,12 @@ async function main() {
     });
     const pageState = result.result.value;
     if (pageState.status === 'pass' || pageState.status === 'fail') {
-      console.log(JSON.stringify({ backend, status: pageState.status, evidence: pageState.body, exceptions }, null, 2));
+      const status = pageState.status === 'pass' && exceptions.length > 0
+        ? 'fail'
+        : pageState.status;
+      console.log(JSON.stringify({ backend, status, evidence: pageState.body, exceptions }, null, 2));
       socket.close();
-      return pageState.status === 'pass' ? 0 : 1;
+      return status === 'pass' ? 0 : 1;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

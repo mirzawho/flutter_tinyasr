@@ -25,6 +25,18 @@ Managed catalog/custom downloads are stored under SDK-owned app storage and may 
 
 Web custom sources use browser persistence with integrity metadata and quota-aware failure/recovery. The Web asset loader may read an explicitly named Flutter asset. Neither behavior permits an implicit catalog fetch.
 
+### Browser managed storage (Issue #18)
+
+The Web storage adapter is a private implementation seam for the common model store; it does not add a Web-only public model API. It accepts only catalog and custom-URL managed installs. Picked files and application assets remain caller-owned and are not imported or deleted by this adapter.
+
+The adapter prefers the origin-private file system (OPFS) for content and falls back to IndexedDB when OPFS cannot be opened. IndexedDB stores versioned model manifests, incomplete stage records, and payloads when it is the selected adapter. An OPFS-backed manifest records that adapter explicitly, so a later process does not silently reinterpret its payload location. `BrowserStorageInfo` reports the selected adapter, the browser's current persisted-storage status (nullable if unavailable), and optional origin-wide usage/quota estimates. These estimates do not represent device RAM or free disk, and persisted storage can still be removed by the user or browser. The adapter never prompts for persistence permission.
+
+Schema version 1 records the stable model id, source kind, revision, selected adapter, optional runtime-compatibility tag, commit time, and each artifact's name, SHA-256 and size. Payload files are named by SHA-256 so multiple manifests can share dependencies. Before staging, every supplied artifact is copied and its declared SHA-256 is recomputed with the asynchronous Web Crypto API. Installation writes an incomplete stage record, persists all content-addressed artifacts, then publishes the complete manifest and removes the stage record in one IndexedDB transaction. A hash mismatch, failed write, cancellation, or quota error cannot publish a new complete manifest; replacing an install leaves its previous manifest usable until the atomic commit succeeds. This layer verifies byte identity, not TinyASR model-format or runtime compatibility; the caller must perform those checks before invoking the adapter.
+
+All adapter reads and mutations take one origin-wide exclusive Web Lock. This serializes adapter instances in separate tabs and keeps removal/recovery from racing an in-progress artifact read or install. IndexedDB transactions provide the atomic manifest commit. On open, recovery drops abandoned stages, verifies every manifest payload, removes incomplete/corrupt manifests, and garbage-collects candidate payloads whose hashes can be recovered from abandoned stages or invalid manifests while preserving every still-referenced payload. Missing or altered content makes `isInstalled` return false and never triggers a network request. Removal only unregisters a managed install and garbage-collects its no-longer-referenced payloads.
+
+The browser smoke exercises OPFS and the forced IndexedDB fallback in headless Chrome, including reload, content reads, shared VAD retention, injected quota failures at each staged-write/commit boundary, cancellation, cross-tab coordination, missing-payload detection, and removal of the adapter's IndexedDB database and OPFS directory followed by reload. Synthetic smoke bytes prove storage behavior only; they do not prove that the adapter validates TinyASR model format or runtime compatibility. The validation record in [testing](../testing.md) identifies the exact browser and the limits of the evidence.
+
 ## Catalog and public operations
 
 | Method | Contract | Side effects and errors |
@@ -63,7 +75,7 @@ After `FlutterASR.dispose()` begins, every other namespace operation fails with 
 - **MOD-06:** remove/unload reject active models; dispose never deletes a managed installation.
 - **MOD-07:** selected XFile paths and bytes can register a custom model without changing caller data.
 - **MOD-08:** only explicit Flutter asset keys are read; app assets are never deleted or treated as implicit catalog downloads.
-- **MOD-09:** Web quota/eviction/recovery preserves checksum and completion truth; quota failure is typed.
+- **MOD-09:** Web quota/eviction/recovery preserves checksum and completion truth; quota failure is typed, previous valid installs survive failed replacement, and recovery never makes an implicit network request.
 - **MOD-10:** recognizer, VAD, LID and TinyPar compatibility/kind are checked separately.
 - **MOD-11:** model IDs do not imply language support; exact upstream codes and variants survive metadata projection.
 - **MOD-12:** TinyPar attachment is rejected while a recognizer is active and cannot race model replacement.
