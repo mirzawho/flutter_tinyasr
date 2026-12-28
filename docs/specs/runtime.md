@@ -1,6 +1,6 @@
 # Runtime and lifecycle specification
 
-**Status:** approved behavioral contract; the private native worker and Web Worker/Wasm candidate have local macOS arm64 browser evidence. Public model/transcription services and other platform proofs remain planned. Issue #21 records the package asset and clean-consumer evidence separately.
+**Status:** approved behavioral contract; native and Web model lifecycle backends now support explicit BYOM load, warmup, unload and removal. The private native worker has macOS arm64 evidence, and the packaged Web worker has Chrome clean-consumer evidence at root and subpath. Catalog downloads, public transcription and other platform proofs remain planned.
 
 **Specification version:** 1.0 (design contract).
 
@@ -72,7 +72,7 @@ Storage verification does not imply runtime load. Runtime load does not imply re
 
 ### Web Worker protocol
 
-Protocol v1 wraps each request and reply with a monotonically increasing request ID, a per-client instance identity and the protocol version. Replies carry either a value or a stable error code/message. Model handles and recognition operation IDs are scoped to that worker instance; stale or foreign handles are rejected. The request sequence is `initialize → loadModel → beginRecognition → pushPcm* → finishRecognition`, with `cancel`, `unloadModel` and idempotent `dispose` lifecycle requests. The worker admits one command at a time; cancellation is the only control request accepted while an upstream call is running. It takes effect at the next boundary after the synchronous C API call returns. Each PCM message is capped at two seconds, and the caller's buffers are copied before structured cloning. The worker fetches only its explicit Wasm runtime URL; model and VAD bytes are supplied by the caller and are never downloaded by this client. The private Web asset path remains subject to Issue #21's packaging proof.
+Protocol v1 wraps each request and reply with a monotonically increasing request ID, a per-client instance identity and the protocol version. Replies carry either a value or a stable error code/message. Model handles and recognition operation IDs are scoped to that worker instance; stale or foreign handles are rejected. The request sequence is `initialize → loadModel → beginRecognition → pushPcm* → finishRecognition`, with `cancel`, `unloadModel` and idempotent `dispose` lifecycle requests. The worker admits one command at a time; cancellation is the only control request accepted while an upstream call is running. It takes effect at the next boundary after the synchronous C API call returns. Each PCM message is capped at two seconds, and the caller's buffers are copied before structured cloning. The worker fetches only its explicit Wasm runtime URL; model and VAD bytes are supplied by the caller and are never downloaded by this client. The pinned worker and Wasm assets are covered by the clean-consumer checks in [testing](../testing.md#clean-web-package-consumer-issue-21).
 
 ## Errors and privacy
 

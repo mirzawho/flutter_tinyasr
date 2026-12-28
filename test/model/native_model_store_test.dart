@@ -49,6 +49,8 @@ void main() {
 
         await store.warmup(model);
         expect(runtime.loadCalls, 1);
+        await recognizer.writeAsBytes([9, 9, 9]);
+        await vad.writeAsBytes([8, 8]);
         final lease = await store.acquireForOperation(model);
         await expectLater(
           store.unload(model),
@@ -75,9 +77,20 @@ void main() {
         await store.unload(model);
         expect(runtime.unloadCalls, 1);
         expect((await store.get(model.id)).isLoaded, isFalse);
+        await store.warmup(model);
+        expect(runtime.loadCalls, 2);
+        expect(runtime.recognizerBytesAtLoad, [
+          [1, 2, 3],
+          [1, 2, 3],
+        ]);
+        expect(runtime.vadBytesAtLoad, [
+          [4, 5],
+          [4, 5],
+        ]);
+        await store.unload(model);
         await store.remove(model.id);
-        expect(await recognizer.exists(), isTrue);
-        expect(await vad.exists(), isTrue);
+        expect(await recognizer.readAsBytes(), [9, 9, 9]);
+        expect(await vad.readAsBytes(), [8, 8]);
         await store.dispose();
         await expectLater(
           store.get(model.id),
@@ -388,6 +401,8 @@ final class _FakeNativeRuntime implements NativeModelRuntime {
   final Completer<void>? finishLoad;
   int loadCalls = 0;
   int unloadCalls = 0;
+  final List<List<int>> recognizerBytesAtLoad = [];
+  final List<List<int>> vadBytesAtLoad = [];
   int _nextHandle = 0;
 
   @override
@@ -405,6 +420,8 @@ final class _FakeNativeRuntime implements NativeModelRuntime {
     }
     expect(await File(recognizerPath).exists(), isTrue);
     expect(await File(vadPath).exists(), isTrue);
+    recognizerBytesAtLoad.add(await File(recognizerPath).readAsBytes());
+    vadBytesAtLoad.add(await File(vadPath).readAsBytes());
     loadStarted?.complete();
     if (finishLoad != null) await finishLoad!.future;
     return NativeRuntimeModel(

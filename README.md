@@ -2,29 +2,29 @@
 
 An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
-> **Status: API bootstrap.** The package exports the typed API and reports runtime availability, but inference and model operations are not implemented. Platform runtime and device verification remain pending.
+> **Status: runtime candidate.** Explicit bring-your-own model load, warmup, unload and removal work on the native and Web lifecycle backends. Catalog downloads and public transcription are still unimplemented. Runtime evidence is from macOS arm64 and Chrome on macOS; other platform builds and devices remain unverified.
 
 ## Developer experience
 
-The planned API has one entry point and four namespaces. Choose a typed recognizer model and a language for every recognition operation. A model download is always explicit; recognition and diagnostics remain on device.
+The API has one entry point and four namespaces. Choose an explicit model source; model load never downloads implicitly. Public recognition and diagnostics remain on device.
 
 ```dart
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 
 final asr = FlutterASR();
-final model = await asr.model.download('en-fa');
-final result = await asr.transcribe.fromFile(
-  XFile('voice.wav'),
-  model: model,
-  language: 'fa',
+final model = await asr.model.loadFromAsset(
+  'models/en-fa.tzf',
+  vadAssetKey: 'models/silero_vad.onnx',
 );
 
-print(result.text);
+print(model.languages);
+await asr.model.unload(model);
+await asr.model.remove(model.id);
 await asr.dispose();
 ```
 
-Recognition methods are part of the bootstrap API, but currently fail with `AsrExceptionCode.runtimeUnavailable`. The sketch shows the intended flow; it does not claim that inference or model downloads work.
+`model.loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove` implement the current model lifecycle. `model.all`, catalog downloads and public transcription still return `AsrExceptionCode.runtimeUnavailable`; the transcription sketch remains planned until its task delivers.
 
 ## Platform scope
 

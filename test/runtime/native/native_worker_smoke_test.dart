@@ -31,9 +31,10 @@ void main() {
 
     final backend = NativeBootstrapRuntimeBackend(Object());
     final runtime = await backend.getInfo();
-    expect(runtime.runtimeAvailable, isTrue);
+    expect(runtime.runtimeAvailable, isFalse);
     expect(runtime.platform, AsrPlatform.macos);
-    expect(runtime.apiVersion, tinyAsrApiVersion);
+    expect(runtime.apiVersion, isNull);
+    expect(runtime.reason, contains('does not start a worker'));
     await backend.dispose();
 
     final worker = await NativeWorkerClient.start();

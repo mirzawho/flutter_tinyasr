@@ -497,12 +497,15 @@ final class NativeModelStore extends ModelStore {
   ) async {
     final source = input is FileSystemXFile ? File(input.path) : null;
     final exists = source != null && await source.exists();
+    if (exists) {
+      final directory = await createTemporaryDirectory();
+      final staged = File('${directory.path}/$stagedName');
+      await source.copy(staged.path);
+      final digest = await sha256.bind(staged.openRead()).first;
+      return (staged.path, digest.toString(), await staged.length());
+    }
     final digest = await sha256.bind(input.openRead()).first;
     final hash = digest.toString();
-    if (exists) {
-      final size = await source.length();
-      return (source.path, hash, size);
-    }
     final directory = await createTemporaryDirectory();
     final target = File('${directory.path}/$stagedName');
     final bytes = await input.readAsBytes();

@@ -41,7 +41,8 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   late final NativeModelStore _modelStore;
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;
-  Future<RuntimeInfo>? _infoFuture;
+  int? _runtimeApiVersion;
+  Object? _workerStartupFailure;
   Future<void>? _disposeFuture;
 
   @override
@@ -63,29 +64,30 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   LogSource get logs => _fallback.logs;
 
   @override
-  Future<RuntimeInfo> getInfo() => _infoFuture ??= _readInfo();
+  Future<RuntimeInfo> getInfo() async => _readInfo();
 
-  Future<RuntimeInfo> _readInfo() async {
-    try {
-      final worker = await _ensureWorker();
-      final apiVersion = await worker.apiVersion();
-      return RuntimeInfo(
-        platform: _platform,
-        backend: RuntimeBackendKind.native,
-        runtimeAvailable: true,
-        apiVersion: apiVersion,
-        runtimeVersion: 'TinyASR C API $apiVersion',
-        reason: 'The native API and model lifecycle are ready; transcription services remain unavailable in this SDK stage.',
-      );
-    } on Object catch (error) {
+  RuntimeInfo _readInfo() {
+    final apiVersion = _runtimeApiVersion;
+    if (apiVersion == null) {
       return RuntimeInfo(
         platform: _platform,
         backend: RuntimeBackendKind.native,
         runtimeAvailable: false,
-        apiVersion: error is _IncompatibleNativeApi ? error.version : null,
-        reason: 'The native TinyASR artifact, required symbols, or API version is unavailable.',
+        reason: _workerStartupFailure == null
+            ? 'The native runtime has not been initialized; runtime.info() does not start a worker.'
+            : 'The native TinyASR artifact, required symbols, or API version is unavailable.',
       );
     }
+    return RuntimeInfo(
+      platform: _platform,
+      backend: RuntimeBackendKind.native,
+      runtimeAvailable: apiVersion == tinyAsrApiVersion,
+      apiVersion: apiVersion,
+      runtimeVersion: 'TinyASR C API $apiVersion',
+      reason: apiVersion == tinyAsrApiVersion
+          ? 'The native API and model lifecycle are ready; transcription services remain unavailable in this SDK stage.'
+          : 'The installed TinyASR library API is incompatible.',
+    );
   }
 
   Future<NativeWorkerClient> _ensureWorker() =>
@@ -98,19 +100,22 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
         'The native runtime is disposing or disposed.',
       );
     }
-    final worker = await NativeWorkerClient.start();
+    NativeWorkerClient? worker;
     try {
+      worker = await NativeWorkerClient.start();
       final apiVersion = await worker.apiVersion();
+      _runtimeApiVersion = apiVersion;
       if (apiVersion != tinyAsrApiVersion) {
-        await worker.dispose();
         throw _IncompatibleNativeApi(apiVersion);
       }
       _worker = worker;
       return worker;
-    } on Object {
-      if (!identical(_worker, worker)) {
+    } on Object catch (error) {
+      _workerStartupFailure = error;
+      final failedWorker = worker;
+      if (failedWorker != null && !identical(_worker, failedWorker)) {
         try {
-          await worker.dispose();
+          await failedWorker.dispose();
         } on Object {
           // Initialization already failed; do not retain its worker.
         }
@@ -128,14 +133,6 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       await _modelStore.dispose();
     } on Object catch (error) {
       firstFailure = error;
-    }
-    final info = _infoFuture;
-    if (info != null) {
-      try {
-        await info;
-      } on Object {
-        // Continue through the normal worker close path.
-      }
     }
     final workerFuture = _workerFuture;
     if (workerFuture != null) {
