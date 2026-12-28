@@ -1,6 +1,6 @@
 # SDK contract
 
-**Status:** design contract; no package implementation or platform support is claimed. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
+**Status:** API bootstrap. The package defines the shared typed surface and reports runtime availability, but model, recognition and diagnostics operations are not implemented. No platform runtime support is claimed. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
 
 ## Product contract
 
@@ -29,7 +29,7 @@ final transcript = await asr.transcribe.fromFile(
 await asr.dispose();
 ```
 
-This is a design example, not executable package code. Implemented behavior and availability must be stated by the issue/PR that delivers it.
+The snippet compiles against the bootstrap API, but the model and recognition operations currently fail with `runtimeUnavailable`. It is not evidence of inference or platform support.
 
 ## Namespace index
 
@@ -42,7 +42,7 @@ This is a design example, not executable package code. Implemented behavior and 
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-Exact inputs, returns, side effects, errors, ownership, cancellation and availability are specified in the linked documents. All snippets remain planned until an implementation issue delivers and verifies them.
+The namespace signatures and typed values are implemented. Runtime semantics, model behavior and platform availability remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
 
 ## Platform and architecture evidence
 

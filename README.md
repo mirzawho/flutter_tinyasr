@@ -2,7 +2,7 @@
 
 An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
-> **Status: design and bootstrap.** The API shown here is a design contract, not shipped code. No platform has runtime or device verification yet.
+> **Status: API bootstrap.** The package exports the typed API and reports runtime availability, but inference and model operations are not implemented. Platform runtime and device verification remain pending.
 
 ## Developer experience
 
@@ -24,7 +24,7 @@ print(result.text);
 await asr.dispose();
 ```
 
-This is a planned usage sketch. The package and method are not implemented yet.
+Recognition methods are part of the bootstrap API, but currently fail with `AsrExceptionCode.runtimeUnavailable`. The sketch shows the intended flow; it does not claim that inference or model downloads work.
 
 ## Platform scope
 

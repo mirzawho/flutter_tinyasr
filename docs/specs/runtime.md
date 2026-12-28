@@ -72,7 +72,7 @@ Storage verification does not imply runtime load. Runtime load does not imply re
 
 ## Errors and privacy
 
-Validate arguments before entering FFI/worker code. Preserve safe causes without raw model paths, URLs containing credentials, audio bytes, transcripts or secrets in diagnostics. Stable runtime errors include `resourceBusy`, `bufferOverflow`, `cancelled`, `sessionClosed`, `engineDisposed`, `modelInUse`, `modelIncompatible`, `insufficientStorage`, `unsupportedPlatform` and `nativeError`.
+Validate arguments before entering FFI/worker code. Preserve safe causes without raw model paths, URLs containing credentials, audio bytes, transcripts or secrets in diagnostics. Stable runtime errors include `modelNotOwned`, `resourceBusy`, `bufferOverflow`, `cancelled`, `sessionClosed`, `engineDisposed`, `modelInUse`, `modelIncompatible`, `insufficientStorage`, `unsupportedPlatform`, `runtimeUnavailable` and `nativeError`.
 
 ## Acceptance scenarios
 

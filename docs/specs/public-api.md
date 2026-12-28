@@ -1,6 +1,6 @@
 # Public API specification
 
-**Status:** approved design contract; implementation is planned. The public package name is `flutter_tinyasr`. No snippet in this document implies shipped code or verified platform support.
+**Status:** approved design contract; shared API signatures are implemented as a bootstrap. Runtime operations remain planned and platform support is unverified. No snippet in this document implies working inference or platform support.
 
 **Specification version:** 1.0 (design contract).
 
@@ -118,12 +118,12 @@ Downloads, external file/asset registration, warmup, language detection and one-
 
 ## Shared value and error types
 
-- `AsrModel`: immutable id, kind, validated language codes, revision, artifact identity/hash metadata, managed-install snapshot, loaded snapshot and ownership token. A catalog entry does not prove installation or compatibility.
+- `AsrModel`: immutable id, kind, source kind, runtime compatibility, validated language codes, revision, artifact identity/hash metadata, managed-install snapshot, loaded snapshot and private ownership identity. A catalog entry does not prove installation or compatibility.
 - `Transcript`: full text, `List<TranscriptWord>`, nullable `hasSpeech` when the backend has no reliable speech signal, audio duration, processing duration and metrics available from evidence.
 - `TranscriptWord`: text, source-relative start/end and join/formatting metadata. No confidence field unless a backend truly supplies one.
 - `TranscriptUpdate`: full current text, committed and replaceable partial text, words, language, final flag and optional end-of-utterance signal.
 - `CancellationToken` is a one-shot caller-owned signal. `DownloadProgress` reports phase, bytes and nullable total/fraction; `TranscriptionProgress` reports monotonic processed duration and nullable total/fraction. `AsrLanguageInfo` carries the exact code, display label and model compatibility. `LanguageDetection` carries nullable language/probability and evidence-based speech state; probability is candidate-relative. `AsrSnapshot`, `RuntimeInfo` and `AsrLogEvent` are typed local data defined in [observability](observability.md).
-- `AsrException` has a stable code and safe message. Planned codes: `modelNotInstalled`, `modelCorrupted`, `modelIncompatible`, `modelInUse`, `unsupportedLanguage`, `languageUndetermined`, `unsupportedAudioFormat`, `invalidAudio`, `invalidModelSource`, `downloadFailed`, `insufficientStorage`, `resourceBusy`, `bufferOverflow`, `cancelled`, `sessionClosed`, `engineDisposed`, `unsupportedPlatform` and `nativeError`.
+- `AsrException` has a stable code and safe message. Planned codes: `modelNotInstalled`, `modelNotOwned`, `modelCorrupted`, `modelIncompatible`, `modelInUse`, `unsupportedLanguage`, `languageUndetermined`, `unsupportedAudioFormat`, `invalidAudio`, `invalidModelSource`, `downloadFailed`, `insufficientStorage`, `resourceBusy`, `bufferOverflow`, `cancelled`, `sessionClosed`, `engineDisposed`, `unsupportedPlatform`, `runtimeUnavailable` and `nativeError`.
 
 ## Acceptance scenarios
 
