@@ -38,16 +38,36 @@ Normal progression is `ready → planning → in-progress → testing → in-rev
 
 ## Branches and scope
 
-Start from the latest appropriate `origin/main`, not a dirty checkout. A separate worktree keeps existing user work intact:
+Keep one bounded issue per branch and PR by default. Start from the latest appropriate `origin/main`.
+
+For sequential work, prefer the primary checkout at `~/Desktop/flutter_tinyasr`. Fetch and switch branches there only when its working tree is clean and no other agent is using it:
 
 ```sh
+cd ~/Desktop/flutter_tinyasr
+git status --short --branch --ignored
 git fetch origin
-git worktree add -b feat/issue-26-custom-models ../flutter_tinyasr-issue-26 origin/main
+git switch main
+git merge --ff-only origin/main
+git switch -c feat/issue-26-custom-models
 ```
 
-Use descriptive branch names such as `feat/issue-26-custom-models`, `fix/issue-45-worker-cleanup`, `docs/issue-14-agent-workflow` or `ci/issue-30-native-artifacts`. Never reset or clean a user's dirty checkout to make a branch. Do not delete unrelated files or worktrees.
+The Desktop must contain only the primary `flutter_tinyasr` project directory. Never create another clone or issue-specific worktree on the Desktop.
 
-One bounded issue per branch and PR is the default. Keep the issue's explicit exclusions out of scope. For a required dependency PR, prefer merging the prerequisite first; if a stacked PR is necessary, name its base dependency, do not imply the dependent work is independently mergeable, and retarget it after the prerequisite lands. Before two contributors edit overlapping files, coordinate ownership and sequence merges; preserve both changes and resolve conflicts explicitly. Never force-push a shared branch without explicit authorization.
+Use a dedicated worktree only when isolation or parallel work is genuinely needed. Reuse an existing checkout when possible. Every manually created project worktree must be under `~/.codex/worktrees/flutter_tinyasr/`:
+
+```sh
+git -C ~/Desktop/flutter_tinyasr worktree list --porcelain
+git -C ~/Desktop/flutter_tinyasr worktree add -b feat/issue-26-custom-models \
+  ~/.codex/worktrees/flutter_tinyasr/issue-26 origin/main
+```
+
+Before creating, moving or removing a worktree, check that no active agent is using it; inspect tracked, untracked and relevant ignored files, the branch and commit, remote synchronization, and its associated PR. Preserve all uncommitted changes and unpushed commits. A PR does not make local work disposable. Keep recovery branches when needed. Never force-remove a dirty worktree or delete unrelated files.
+
+After a PR is merged and its issue is closed, verify that its work is preserved in the merge and any required recovery branch. Remove only its redundant clean worktree with `git worktree remove <path>`, then run `git worktree prune` when stale metadata remains. Preserve unfinished or unrelated work. Workspace cleanup is part of task completion.
+
+Use descriptive branch names such as `feat/issue-26-custom-models`, `fix/issue-45-worker-cleanup`, `docs/issue-14-agent-workflow` or `ci/issue-30-native-artifacts`. Never reset or clean a user's dirty checkout to make a branch.
+
+For a required dependency PR, prefer merging the prerequisite first; if a stacked PR is necessary, name its base dependency, do not imply the dependent work is independently mergeable, and retarget it after the prerequisite lands. Before two contributors edit overlapping files, coordinate ownership and sequence merges; preserve both changes and resolve conflicts explicitly. Never force-push a shared branch without explicit authorization.
 
 ## Implement and verify
 
