@@ -1,6 +1,6 @@
 # Runtime and lifecycle specification
 
-**Status:** approved behavioral contract; the private native worker and macOS arm64 host proof are implemented, while public model/transcription services and other platform proofs remain planned.
+**Status:** approved behavioral contract; the private native worker and Web Worker/Wasm candidate have local macOS arm64 browser evidence. Public model/transcription services, packaged Web assets and other platform proofs remain planned.
 
 **Specification version:** 1.0 (design contract).
 
@@ -66,9 +66,13 @@ Storage verification does not imply runtime load. Runtime load does not imply re
 ## Backend boundary
 
 - Native Android, Apple and desktop builds use generated bindings against the pinned C API. A private worker isolate owns each FFI session and all pointer allocation/free. Native output borrowed from an ABI buffer is copied to Dart-owned memory before the next ABI call or free. The same one-active-recognition-per-instance admission rule applies to this worker.
-- Web uses modern static JS interop. A Web Worker owns TinyASR Wasm memory and performs long-running work off the UI thread. The Web worker follows the same one-active-recognition-per-instance and bounded-queue rules. Worker termination occurs only after requests settle or cancellation is acknowledged.
+- Web uses modern static JS interop. A same-origin classic Web Worker owns TinyASR Wasm memory and performs long-running work off the UI thread. The current candidate is single-threaded SIMD128, validates C API version 10, and requires neither `SharedArrayBuffer` nor COOP/COEP. There is no verified scalar fallback or optional accelerated artifact. The worker follows the same one-active-recognition-per-instance rule; each PCM message is capped at 32,000 float samples (two seconds / 128 KiB). It copies borrowed C API JSON before the next engine call and creates fresh memory views after allocations that may grow Wasm memory. Worker startup, crashes and protocol mismatches settle pending operations with typed errors. Worker termination occurs after an active operation settles or cancellation is acknowledged.
 - Shared API and audio logic cannot import `dart:ffi`, `dart:io` or browser-only JS interop. Conditional entry points are explicit and tree-shakeable.
 - ABI version and capability checks run before a handle is exposed. Unsupported feature/runtime combinations produce typed errors or false capability fields, not fallback to a different recognizer.
+
+### Web Worker protocol
+
+Protocol v1 wraps each request and reply with a monotonically increasing request ID, a per-client instance identity and the protocol version. Replies carry either a value or a stable error code/message. Model handles and recognition operation IDs are scoped to that worker instance; stale or foreign handles are rejected. The request sequence is `initialize → loadModel → beginRecognition → pushPcm* → finishRecognition`, with `cancel`, `unloadModel` and idempotent `dispose` lifecycle requests. The worker admits one command at a time; cancellation is the only control request accepted while an upstream call is running. It takes effect at the next boundary after the synchronous C API call returns. Each PCM message is capped at two seconds, and the caller's buffers are copied before structured cloning. The worker fetches only its explicit Wasm runtime URL; model and VAD bytes are supplied by the caller and are never downloaded by this client. The private Web asset path remains subject to Issue #21's packaging proof.
 
 ## Errors and privacy
 

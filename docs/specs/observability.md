@@ -1,6 +1,6 @@
 # Observability specification
 
-**Status:** opt-in local diagnostics contract; implementation is planned.
+**Status:** opt-in local diagnostics contract; runtime capability probes are partially implemented, while monitoring and logs remain planned.
 
 **Specification version:** 1.0 (design contract).
 
@@ -15,7 +15,7 @@
 
 ## Runtime capabilities
 
-`runtime.info()` returns detected backend, runtime/ABI version when available, platform, worker availability, SIMD/optional acceleration, supported audio inputs, supported model kinds/languages and measured capability flags. It performs no model load, inference, download or hidden worker initialization. Capability values are `supported`, `unsupported` or `unknown` with a safe reason where useful. Do not equate a compiled target with a working backend.
+`runtime.info()` returns detected backend, runtime/ABI version when available, platform, worker availability, SIMD/optional acceleration, supported audio inputs, supported model kinds/languages and measured capability flags. It performs no model load, inference, download or hidden worker initialization. On Web, `workerApiAvailable`, `secureContext` and `webAssemblySimd128Available` are capability probes; `runtimeAvailable` stays false until package assets are available, and effective threads/API version stay unknown until a worker validates the actual artifact. Capability values are `supported`, `unsupported` or `unknown` with a safe reason where useful. Do not equate a compiled target with a working backend.
 
 ## Snapshot data
 

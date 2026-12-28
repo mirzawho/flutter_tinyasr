@@ -42,7 +42,7 @@ The snippet compiles against the bootstrap API, but the model and recognition op
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-The namespace signatures and typed values are implemented. The private native worker, API-version probe, and a local macOS arm64 host candidate are verified; public model/transcription services and other platform availability remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
+The namespace signatures and typed values are implemented. The private native worker, API-version probe, local macOS arm64 host candidate, and a private Web Worker/Wasm candidate exercised in Chrome are verified; public model/transcription services and packaged Web assets remain planned until their implementation issues deliver and verify them. Exact inputs, returns, side effects, errors, ownership and cancellation are specified in the linked documents.
 
 ## Platform and architecture evidence
 
@@ -53,11 +53,13 @@ The namespace signatures and typed values are implemented. The private native wo
 | macOS | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified |
-| Web | First release | Not verified | Not verified | N/A | Not verified | N/A |
+| Web | First release | Flutter JS/Wasm smoke builds and pinned TinyASR Wasm candidate | Candidate worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS, Dart JS and Dart Wasm | N/A |
 
 Build means artifact/link success. Runtime/inference is executed target code, not inferred from a build. Emulator/simulator, browser and physical-device runs are reported separately.
 
 These are separate evidence states, not platform deferrals. Minimum OS/toolchain versions, CPU architectures and browser capabilities are established by the relevant platform proofs. Normal Flutter web and Dart Wasm execution are distinct checks from TinyASR's Wasm runtime. See [distribution](specs/distribution.md).
+
+The Web row is candidate evidence for one Chrome/macOS environment. It does not qualify packaged assets, subpath deployment, Safari/Firefox, another OS/CPU architecture, a consumer app or a release artifact; see [the Web smoke handoff](testing.md#web-worker-and-wasm-candidate-smoke).
 
 ## Requirements and implementation map
 

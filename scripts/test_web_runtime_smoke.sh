@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: $0 <fresh-pinned-tinyasr-checkout>" >&2
+  exit 2
+fi
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+source_dir="$(cd "$1" && pwd)"
+fixture_dir="${TINYASR_WEB_SMOKE_FIXTURE_DIR:-/private/tmp/flutter_tinyasr_native_smoke}"
+chrome="${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+example_dir="$repo_root/example"
+output_dir="$example_dir/build/web/tinyasr-smoke"
+port="${TINYASR_WEB_SMOKE_PORT:-8765}"
+profile_dir="$(mktemp -d /tmp/flutter-tinyasr-chrome.XXXXXX)"
+server_pid=""
+chrome_pid=""
+
+cleanup() {
+  if [[ -n "$chrome_pid" ]]; then
+    kill "$chrome_pid" 2>/dev/null || true
+    wait "$chrome_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$server_pid" ]]; then
+    kill "$server_pid" 2>/dev/null || true
+    wait "$server_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$profile_dir"
+}
+trap cleanup EXIT
+
+for path in "$fixture_dir/recognizer.tzf" "$fixture_dir/silero_vad.onnx" \
+  "$fixture_dir/fleurs_en_test_3529855487992513201.wav"; do
+  if [[ ! -f "$path" ]]; then
+    echo "Missing locally provisioned smoke input: $path" >&2
+    exit 2
+  fi
+done
+if [[ ! -x "$chrome" ]]; then
+  echo "Google Chrome executable not found: $chrome" >&2
+  exit 2
+fi
+node --check "$repo_root/web/workers/tinyasr_worker.js"
+node --check "$repo_root/integration_test/web/fault_worker.js"
+node --check "$repo_root/scripts/wait_for_web_smoke.mjs"
+
+verify_sha() {
+  local path="$1"
+  local expected="$2"
+  local actual
+  actual="$(shasum -a 256 "$path" | cut -d ' ' -f1)"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Pinned smoke input checksum mismatch: $path" >&2
+    exit 1
+  fi
+}
+
+verify_sha "$fixture_dir/recognizer.tzf" "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
+verify_sha "$fixture_dir/silero_vad.onnx" "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+verify_sha "$fixture_dir/fleurs_en_test_3529855487992513201.wav" "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+
+bash "$repo_root/scripts/build_web_candidate.sh" "$source_dir"
+fixture_pcm="$profile_dir/fleurs_en_f32le.pcm"
+ffmpeg -v error -y -i "$fixture_dir/fleurs_en_test_3529855487992513201.wav" \
+  -f f32le -acodec pcm_f32le -ac 1 -ar 16000 \
+  "$fixture_pcm"
+
+run_browser_smoke() {
+  local backend="$1"
+  local wasm_flag="$2"
+  local chrome_profile="$profile_dir/$backend"
+
+  if [[ "$wasm_flag" == "wasm" ]]; then
+    (cd "$example_dir" && flutter build web --release --wasm \
+      --target=../integration_test/web/runtime_smoke.dart \
+      --dart-define="WEB_SMOKE_BACKEND=$backend" --pwa-strategy=none)
+  else
+    (cd "$example_dir" && flutter build web --release \
+      --target=../integration_test/web/runtime_smoke.dart \
+      --dart-define="WEB_SMOKE_BACKEND=$backend" --pwa-strategy=none)
+  fi
+
+  mkdir -p "$output_dir"
+  cp "$repo_root/web/workers/tinyasr_worker.js" "$output_dir/tinyasr_worker.js"
+  cp "$repo_root/integration_test/web/fault_worker.js" "$output_dir/fault_worker.js"
+  cp "$repo_root/native/artifacts/web/tinyasr.wasm" "$output_dir/tinyasr.wasm"
+  cp "$fixture_dir/recognizer.tzf" "$output_dir/recognizer.tzf"
+  cp "$fixture_dir/silero_vad.onnx" "$output_dir/silero_vad.onnx"
+  cp "$fixture_pcm" "$output_dir/fleurs_en_f32le.pcm"
+
+  if [[ -z "$server_pid" ]]; then
+    python3 -m http.server "$port" --bind 127.0.0.1 --directory "$example_dir/build/web" \
+      >/tmp/flutter-tinyasr-web-smoke-http.log 2>&1 &
+    server_pid=$!
+    for _ in $(seq 1 50); do
+      if curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1; then break; fi
+      sleep 0.1
+    done
+    if ! curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1; then
+      echo "Smoke HTTP server did not start on port $port." >&2
+      exit 1
+    fi
+  fi
+
+  echo "Browser: $("$chrome" --version)"
+  echo "Dart execution backend: $backend"
+  mkdir -p "$chrome_profile"
+  "$chrome" --headless --disable-gpu --disable-dev-shm-usage \
+    --remote-debugging-port=0 --remote-allow-origins=* \
+    --user-data-dir="$chrome_profile" "http://127.0.0.1:$port/" \
+    >"$chrome_profile/chrome.log" 2>&1 &
+  chrome_pid=$!
+  if ! node "$repo_root/scripts/wait_for_web_smoke.mjs" "$chrome_profile" "$backend"; then
+    cat "$chrome_profile/chrome.log" >&2
+    return 1
+  fi
+  if [[ -n "$chrome_pid" ]]; then
+    kill "$chrome_pid" 2>/dev/null || true
+    wait "$chrome_pid" 2>/dev/null || true
+    chrome_pid=""
+  fi
+}
+
+run_browser_smoke JavaScript js
+run_browser_smoke Dart-Wasm wasm

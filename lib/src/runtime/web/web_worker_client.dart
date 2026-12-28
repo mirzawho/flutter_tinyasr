@@ -1,0 +1,692 @@
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:flutter/foundation.dart';
+import 'package:web/web.dart' as web;
+
+import '../../cancellation/cancellation_token.dart';
+import '../../errors/asr_exception.dart';
+
+const int _protocolVersion = 1;
+const int _tinyAsrApiVersion = 10;
+const int _maxPcmSamples = 32000;
+
+/// A capability snapshot that does not start a worker or load an artifact.
+final class WebRuntimeCapabilities {
+  const WebRuntimeCapabilities({
+    required this.workerAvailable,
+    required this.simd128Available,
+    required this.secureContext,
+  });
+
+  final bool workerAvailable;
+  final bool simd128Available;
+  final bool secureContext;
+}
+
+/// A handle whose identity is scoped to one [WebWorkerClient].
+final class WebWorkerModelHandle {
+  WebWorkerModelHandle._(this._ownerToken, this._id);
+
+  final Object _ownerToken;
+  final int _id;
+  bool _released = false;
+}
+
+/// A recognition operation owned by one [WebWorkerClient].
+final class WebWorkerRecognitionHandle {
+  WebWorkerRecognitionHandle._(this._ownerToken, this._id, this._modelId);
+
+  final Object _ownerToken;
+  final String _id;
+  final int _modelId;
+  bool _released = false;
+}
+
+final class WebWorkerSegment {
+  const WebWorkerSegment({
+    required this.text,
+    required this.start,
+    required this.end,
+  });
+
+  final String text;
+  final double start;
+  final double end;
+}
+
+/// Private static-JS-interop client for the TinyASR classic Web Worker.
+///
+/// The UI isolate only copies at most two seconds of PCM into each request.
+/// The worker owns Wasm memory, C API pointers, model handles and file handles.
+final class WebWorkerClient {
+  WebWorkerClient._({required web.Worker worker, required String instanceId})
+    : _worker = worker,
+      _instanceId = instanceId {
+    _worker.onmessage = ((web.MessageEvent event) {
+      _onMessage(event.data);
+    }).toJS;
+    _worker.onerror = ((web.Event _) {
+      _failWorker(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker stopped unexpectedly.',
+        ),
+      );
+    }).toJS;
+    _worker.onmessageerror = ((web.MessageEvent _) {
+      _failWorker(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned an unreadable message.',
+        ),
+      );
+    }).toJS;
+  }
+
+  final web.Worker _worker;
+  final String _instanceId;
+  final Object _ownerToken = Object();
+  final Map<int, Completer<Object?>> _pending = {};
+  int _nextRequestId = 0;
+  bool _busy = false;
+  bool _closing = false;
+  bool _disposed = false;
+  bool _workerFailed = false;
+  int? _initialWasmMemoryBytes;
+  int? _wasmMemoryBytesAfterLoad;
+  Future<void>? _disposeFuture;
+  Completer<void>? _busySettled;
+  WebWorkerRecognitionHandle? _activeRecognition;
+  final Set<WebWorkerModelHandle> _models = {};
+
+  static WebRuntimeCapabilities detectCapabilities() => WebRuntimeCapabilities(
+    workerAvailable: globalContext.has('Worker'),
+    simd128Available: web.WebAssembly.validate(_simdProbe.toJS),
+    secureContext: web.window.isSecureContext,
+  );
+
+  /// Starts the baseline single-thread SIMD128 worker and checks the actual
+  /// artifact's C API version before returning a client.
+  static Future<WebWorkerClient> start({
+    required Uri workerUrl,
+    required Uri wasmUrl,
+    @visibleForTesting WebRuntimeCapabilities? capabilitiesForTesting,
+  }) async {
+    final capabilities = capabilitiesForTesting ?? detectCapabilities();
+    if (!capabilities.workerAvailable) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedPlatform,
+        'This browser does not provide dedicated Web Workers.',
+      );
+    }
+    if (!capabilities.simd128Available) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedPlatform,
+        'The pinned TinyASR Wasm artifact requires SIMD128.',
+      );
+    }
+
+    final instanceId = _newInstanceId();
+    web.Worker worker;
+    try {
+      worker = web.Worker(
+        workerUrl.toString().toJS,
+        web.WorkerOptions(type: 'classic', name: 'flutter-tinyasr'),
+      );
+    } catch (error) {
+      throw AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The TinyASR Web Worker could not start.',
+        cause: error,
+      );
+    }
+
+    final client = WebWorkerClient._(worker: worker, instanceId: instanceId);
+    try {
+      final response = await client
+          ._send('initialize', arguments: {'wasmUrl': wasmUrl.toString().toJS})
+          .timeout(const Duration(seconds: 30));
+      final apiVersion = _map(response)['apiVersion'];
+      if (apiVersion != _tinyAsrApiVersion) {
+        throw const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Wasm API version did not match the pinned API.',
+        );
+      }
+      final value = _map(response);
+      if (value['effectiveThreads'] != 1 ||
+          value['artifact'] != 'tinyasr.wasm') {
+        throw const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker selected an unsupported runtime artifact.',
+        );
+      }
+      client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
+      return client;
+    } catch (error) {
+      client._worker.terminate();
+      client._disposed = true;
+      if (error is AsrException) rethrow;
+      throw AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The TinyASR Web Worker could not initialize.',
+        cause: error,
+      );
+    }
+  }
+
+  Future<WebWorkerModelHandle> loadModel(
+    Uint8List recognizer,
+    Uint8List vad, {
+    CancellationToken? cancellation,
+  }) async {
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      if (_models.isNotEmpty) {
+        throw const AsrException(
+          AsrExceptionCode.resourceBusy,
+          'This Web Worker already owns a loaded model.',
+        );
+      }
+      // These SDK-owned copies are structured-cloned. Caller buffers are never
+      // transferred or detached.
+      final ownedRecognizer = Uint8List.fromList(recognizer);
+      final ownedVad = Uint8List.fromList(vad);
+      final value = await _send(
+        'loadModel',
+        arguments: {'recognizer': ownedRecognizer.toJS, 'vad': ownedVad.toJS},
+      );
+      _wasmMemoryBytesAfterLoad = _integer(_map(value)['memoryBytes']);
+      if (cancellation?.isCancelled ?? false) {
+        final model = WebWorkerModelHandle._(
+          _ownerToken,
+          _integer(_map(value)['modelId']),
+        );
+        await _send('unloadModel', arguments: {'modelId': model._id.toJS});
+        _throwCancelled();
+      }
+      final model = WebWorkerModelHandle._(
+        _ownerToken,
+        _integer(_map(value)['modelId']),
+      );
+      _models.add(model);
+      return model;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<WebWorkerSegment>> recognizePcm(
+    WebWorkerModelHandle model,
+    String language,
+    Float32List pcm, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (pcm.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'PCM input must contain at least one sample.',
+      );
+    }
+
+    _enterCommand();
+    WebWorkerRecognitionHandle? recognition;
+    var stoppedWatching = false;
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final begin = await _send(
+        'beginRecognition',
+        arguments: {'modelId': model._id.toJS, 'language': language.toJS},
+      );
+      recognition = WebWorkerRecognitionHandle._(
+        _ownerToken,
+        _string(_map(begin)['operationId']),
+        model._id,
+      );
+      _activeRecognition = recognition;
+
+      if (cancellation != null) {
+        unawaited(
+          cancellation.whenCancelled.then((_) {
+            if (!stoppedWatching && !recognition!._released) {
+              unawaited(_cancelRecognition(recognition));
+            }
+          }),
+        );
+      }
+
+      final segments = <WebWorkerSegment>[];
+      for (var start = 0; start < pcm.length; start += _maxPcmSamples) {
+        if (cancellation?.isCancelled ?? false) _throwCancelled();
+        final end = (start + _maxPcmSamples < pcm.length)
+            ? start + _maxPcmSamples
+            : pcm.length;
+        final ownedChunk = Float32List(end - start)
+          ..setRange(0, end - start, pcm, start);
+        final result = await _send(
+          'pushPcm',
+          arguments: {
+            'operationId': recognition._id.toJS,
+            'samples': ownedChunk.toJS,
+          },
+        );
+        segments.addAll(_segments(_map(result)['segments']));
+      }
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final finished = await _send(
+        'finishRecognition',
+        arguments: {'operationId': recognition._id.toJS},
+      );
+      segments.addAll(_segments(_map(finished)['segments']));
+      recognition._released = true;
+      _activeRecognition = null;
+      return segments;
+    } catch (error) {
+      if (recognition != null && !recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // The original recognition error is the useful failure.
+        }
+      }
+      rethrow;
+    } finally {
+      stoppedWatching = true;
+      _leaveCommand();
+    }
+  }
+
+  Future<void> unloadModel(WebWorkerModelHandle model) async {
+    _checkModel(model);
+    if (_activeRecognition?._modelId == model._id) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The Web model is used by an active recognition operation.',
+      );
+    }
+    _enterCommand();
+    try {
+      await _send('unloadModel', arguments: {'modelId': model._id.toJS});
+      model._released = true;
+      _models.remove(model);
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<void> _cancelRecognition(
+    WebWorkerRecognitionHandle recognition,
+  ) async {
+    if (recognition._released || _workerFailed || _disposed) return;
+    _checkRecognition(recognition, allowClosing: true);
+    try {
+      await _send(
+        'cancel',
+        arguments: {'operationId': recognition._id.toJS},
+        allowClosing: true,
+      );
+    } finally {
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+    }
+  }
+
+  Future<void> dispose() => _disposeFuture ??= _dispose();
+
+  /// Local evidence hook used by the browser smoke target.
+  int? get initialWasmMemoryBytesForSmoke => _initialWasmMemoryBytes;
+
+  /// Local evidence hook used by the browser smoke target.
+  int? get wasmMemoryBytesAfterLoadForSmoke => _wasmMemoryBytesAfterLoad;
+
+  Future<void> _dispose() async {
+    if (_disposed) return;
+    _closing = true;
+    final recognition = _activeRecognition;
+    if (recognition != null && !recognition._released && !_workerFailed) {
+      try {
+        await _cancelRecognition(recognition);
+      } on Object {
+        // A crash settles the pending requests; disposal still terminates it.
+      }
+    }
+    final busySettled = _busySettled;
+    if (busySettled != null) await busySettled.future;
+    if (!_workerFailed) {
+      try {
+        await _send(
+          'dispose',
+          allowClosing: true,
+        ).timeout(const Duration(seconds: 10));
+      } on Object {
+        _failWorker(
+          const AsrException(
+            AsrExceptionCode.runtimeUnavailable,
+            'The TinyASR Web Worker did not settle during disposal.',
+          ),
+        );
+      }
+    }
+    _worker.terminate();
+    _disposed = true;
+    for (final model in _models) {
+      model._released = true;
+    }
+    _models.clear();
+  }
+
+  void _enterCommand() {
+    _ensureOpen();
+    if (_busy) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The Web runtime already has an active request.',
+      );
+    }
+    _busy = true;
+    _busySettled = Completer<void>();
+  }
+
+  void _leaveCommand() {
+    _busy = false;
+    _busySettled?.complete();
+    _busySettled = null;
+  }
+
+  void _checkModel(WebWorkerModelHandle model) {
+    _ensureOpen();
+    if (!identical(model._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The Web model belongs to a different SDK instance.',
+      );
+    }
+    if (model._released || !_models.contains(model)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The Web model handle is no longer active.',
+      );
+    }
+  }
+
+  void _checkRecognition(
+    WebWorkerRecognitionHandle recognition, {
+    bool allowClosing = false,
+  }) {
+    if (!allowClosing) _ensureOpen();
+    if (!identical(recognition._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The Web recognition handle belongs to a different SDK instance.',
+      );
+    }
+    if (recognition._released || !identical(_activeRecognition, recognition)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The Web recognition operation is no longer active.',
+      );
+    }
+  }
+
+  void _ensureOpen() {
+    if (_closing || _disposed) {
+      throw const AsrException(
+        AsrExceptionCode.engineDisposed,
+        'The Web runtime is disposing or disposed.',
+      );
+    }
+    if (_workerFailed) {
+      throw const AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The TinyASR Web Worker is no longer running.',
+      );
+    }
+  }
+
+  Future<Object?> _send(
+    String method, {
+    Map<String, JSAny?> arguments = const {},
+    bool allowClosing = false,
+  }) {
+    if (!allowClosing) _ensureOpen();
+    if (_workerFailed || _disposed) {
+      return Future<Object?>.error(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker is no longer running.',
+        ),
+      );
+    }
+    final id = ++_nextRequestId;
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    final message = JSObject();
+    message['protocolVersion'] = _protocolVersion.toJS;
+    message['instanceId'] = _instanceId.toJS;
+    message['id'] = id.toJS;
+    message['method'] = method.toJS;
+    for (final entry in arguments.entries) {
+      message[entry.key] = entry.value;
+    }
+    try {
+      _worker.postMessage(message);
+    } catch (error) {
+      _pending.remove(id);
+      completer.completeError(
+        AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker request could not be sent.',
+          cause: error,
+        ),
+      );
+    }
+    return completer.future;
+  }
+
+  void _onMessage(JSAny? data) {
+    final decoded = data.dartify();
+    if (decoded is! Map<Object?, Object?>) {
+      _failWorker(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned an invalid protocol message.',
+        ),
+      );
+      return;
+    }
+    final id = decoded['id'];
+    final completer = id is int ? _pending[id] : null;
+    if (decoded['protocolVersion'] != _protocolVersion ||
+        decoded['instanceId'] != _instanceId ||
+        id is! int ||
+        completer == null ||
+        decoded['ok'] is! bool) {
+      _failWorker(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned a mismatched protocol response.',
+        ),
+      );
+      return;
+    }
+    if (decoded['ok'] == true) {
+      _pending.remove(id);
+      completer.complete(decoded['value']);
+      return;
+    }
+    final error = decoded['error'];
+    if (error is! Map<Object?, Object?> || error['code'] is! String) {
+      _failWorker(
+        const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned an invalid error response.',
+        ),
+      );
+      return;
+    }
+    _pending.remove(id);
+    completer.completeError(
+      AsrException(
+        _errorCode(error['code'] as String),
+        error['message'] is String
+            ? error['message'] as String
+            : 'TinyASR worker request failed.',
+      ),
+    );
+  }
+
+  void _failWorker(AsrException error) {
+    if (_workerFailed) return;
+    _workerFailed = true;
+    _worker.terminate();
+    for (final completer in _pending.values) {
+      if (!completer.isCompleted) completer.completeError(error);
+    }
+    _pending.clear();
+    final recognition = _activeRecognition;
+    if (recognition != null) recognition._released = true;
+    _activeRecognition = null;
+    for (final model in _models) {
+      model._released = true;
+    }
+    _models.clear();
+  }
+
+  static AsrExceptionCode _errorCode(String code) => switch (code) {
+    'modelNotOwned' => AsrExceptionCode.modelNotOwned,
+    'modelCorrupted' => AsrExceptionCode.modelCorrupted,
+    'modelIncompatible' => AsrExceptionCode.modelIncompatible,
+    'unsupportedLanguage' => AsrExceptionCode.unsupportedLanguage,
+    'invalidModelSource' => AsrExceptionCode.invalidModelSource,
+    'invalidAudio' => AsrExceptionCode.invalidAudio,
+    'resourceBusy' => AsrExceptionCode.resourceBusy,
+    'bufferOverflow' => AsrExceptionCode.bufferOverflow,
+    'cancelled' => AsrExceptionCode.cancelled,
+    'sessionClosed' => AsrExceptionCode.sessionClosed,
+    'engineDisposed' => AsrExceptionCode.engineDisposed,
+    'unsupportedPlatform' => AsrExceptionCode.unsupportedPlatform,
+    'runtimeUnavailable' ||
+    'protocolMismatch' => AsrExceptionCode.runtimeUnavailable,
+    'insufficientStorage' => AsrExceptionCode.insufficientStorage,
+    _ => AsrExceptionCode.nativeError,
+  };
+
+  static Map<Object?, Object?> _map(Object? value) {
+    if (value is Map<Object?, Object?>) return value;
+    throw const AsrException(
+      AsrExceptionCode.runtimeUnavailable,
+      'The TinyASR Web Worker returned an invalid value.',
+    );
+  }
+
+  static int _integer(Object? value) {
+    if (value is int && value > 0) return value;
+    throw const AsrException(
+      AsrExceptionCode.runtimeUnavailable,
+      'The TinyASR Web Worker returned an invalid handle.',
+    );
+  }
+
+  static String _string(Object? value) {
+    if (value is String && value.isNotEmpty) return value;
+    throw const AsrException(
+      AsrExceptionCode.runtimeUnavailable,
+      'The TinyASR Web Worker returned an invalid operation identity.',
+    );
+  }
+
+  static List<WebWorkerSegment> _segments(Object? value) {
+    if (value is! List<Object?>) {
+      throw const AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The TinyASR Web Worker returned invalid transcript segments.',
+      );
+    }
+    return value
+        .map((item) {
+          if (item is! Map<Object?, Object?> ||
+              item['text'] is! String ||
+              item['start'] is! num ||
+              item['end'] is! num) {
+            throw const AsrException(
+              AsrExceptionCode.runtimeUnavailable,
+              'The TinyASR Web Worker returned an invalid transcript segment.',
+            );
+          }
+          return WebWorkerSegment(
+            text: item['text'] as String,
+            start: (item['start'] as num).toDouble(),
+            end: (item['end'] as num).toDouble(),
+          );
+        })
+        .toList(growable: false);
+  }
+
+  static String _newInstanceId() =>
+      'flutter-tinyasr-${DateTime.now().microsecondsSinceEpoch}-${_instanceSequence++}';
+}
+
+int _instanceSequence = 0;
+
+void _throwCancelled() => throw const AsrException(
+  AsrExceptionCode.cancelled,
+  'The TinyASR Web operation was cancelled.',
+);
+
+// WebAssembly v1 module containing v128.const. This detects the baseline
+// SIMD128 feature required by the pinned upstream web/build.sh.
+final Uint8List _simdProbe = Uint8List.fromList([
+  0x00,
+  0x61,
+  0x73,
+  0x6d,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x05,
+  0x01,
+  0x60,
+  0x00,
+  0x01,
+  0x7b,
+  0x03,
+  0x02,
+  0x01,
+  0x00,
+  0x0a,
+  0x16,
+  0x01,
+  0x14,
+  0x00,
+  0xfd,
+  0x0c,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x0b,
+]);
