@@ -140,15 +140,26 @@ if readelf -d "$artifact" | grep -Eq '\((RPATH|RUNPATH)\)'; then
   echo "The candidate must not depend on an embedded RPATH or RUNPATH." >&2
   exit 1
 fi
-if ldd -r "$artifact" | grep -F 'not found'; then
+dependency_report="$(ldd -r "$artifact")"
+printf 'Resolved ELF dependencies:\n%s\n' "$dependency_report"
+if grep -Fq 'not found' <<<"$dependency_report"; then
   echo "The candidate has unresolved shared-library dependencies." >&2
   exit 1
 fi
-if objdump -T "$artifact" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
-  | sort -Vu | tail -n 1 \
-  | python3 -c 'import re,sys; v=tuple(map(int,re.search(r"GLIBC_(\d+)\.(\d+)", sys.stdin.read()).groups())); sys.exit(0 if v <= (2, 35) else 1)'; then
-  :
-else
+maximum_glibc="$(objdump -T "$artifact" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
+  | sort -Vu | tail -n 1 || true)"
+if [[ -z "$maximum_glibc" ]]; then
+  echo "Could not determine the candidate's maximum GLIBC symbol version." >&2
+  exit 1
+fi
+printf 'Maximum required GLIBC symbol version: %s\n' "$maximum_glibc"
+if ! python3 - "$maximum_glibc" <<'PY'
+import sys
+
+version = tuple(int(part) for part in sys.argv[1].removeprefix("GLIBC_").split("."))
+sys.exit(0 if version <= (2, 35) else 1)
+PY
+then
   echo "The candidate requires a glibc version newer than $minimum_glibc." >&2
   exit 1
 fi
@@ -158,6 +169,8 @@ for symbol in "${required_symbols[@]}"; do
     exit 1
   fi
 done
+printf 'Verified C API exports (%d):\n' "${#required_symbols[@]}"
+printf '  %s\n' "${required_symbols[@]}"
 
 sha256="$(sha256sum "$artifact" | awk '{print $1}')"
 printf '%s\n' "$sha256" > "$artifact.sha256"
