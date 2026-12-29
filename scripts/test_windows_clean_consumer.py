@@ -334,18 +334,8 @@ def main() -> int:
         shutil.move(str(bundle), str(moved_bundle))
         working_directory = temp_dir / "different working directory"
         working_directory.mkdir()
-        app_data = temp_dir / "writable user app data"
-        local_app_data = app_data / "local"
-        roaming_app_data = app_data / "roaming"
-        temp_home = app_data / "profile"
-        for directory in (local_app_data, roaming_app_data, temp_home):
-            directory.mkdir(parents=True)
         run_env = consumer_env.copy()
         run_env["TINYASR_SMOKE_DIR"] = str(staged_fixtures)
-        run_env["LOCALAPPDATA"] = str(local_app_data)
-        run_env["APPDATA"] = str(roaming_app_data)
-        run_env["USERPROFILE"] = str(temp_home)
-        run_env["HOME"] = str(temp_home)
         result_file = temp_dir / "consumer result.txt"
 
         _run_consumer(
