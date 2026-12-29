@@ -5,8 +5,11 @@ import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:cross_file_io/cross_file_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
+import 'package:flutter_tinyasr/src/model/asr_model.dart';
+import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_worker.dart';
@@ -62,6 +65,7 @@ Future<void> _runSmoke() async {
       throw StateError('A provisioned local smoke fixture is missing.');
     }
   }
+  await _verifyWritableUserModelStorage();
 
   final asr = FlutterASR();
   NativeWorkerClient? worker;
@@ -156,6 +160,46 @@ Future<void> _runSmoke() async {
     await worker?.dispose();
     await worker?.dispose();
   }
+}
+
+Future<void> _verifyWritableUserModelStorage() async {
+  final id = 'windows-storage-smoke-${DateTime.now().microsecondsSinceEpoch}';
+  final bytes = Uint8List.fromList([0x74, 0x69, 0x6e, 0x79, 0x61, 0x73, 0x72]);
+  final storage = await NativeModelStorage.open();
+  try {
+    await storage.install(
+      NativeManagedModelInstallation(
+        id: id,
+        sourceKind: ModelSourceKind.catalog,
+        kind: ModelKind.recognizer,
+        revision: 'windows-storage-smoke-v1',
+        languages: const ['en'],
+        artifacts: [
+          NativeModelArtifactInput(
+            name: 'probe.bin',
+            sha256: sha256.convert(bytes).toString(),
+            bytes: bytes,
+          ),
+        ],
+      ),
+    );
+    final stored = await storage.readArtifact(id, 'probe.bin');
+    if (base64.encode(stored) != base64.encode(bytes)) {
+      throw StateError('The writable user model cache changed its bytes.');
+    }
+    if (!await storage.isInstalled(id)) {
+      throw StateError(
+        'The writable user model cache did not publish its manifest.',
+      );
+    }
+  } finally {
+    try {
+      if (await storage.isInstalled(id)) await storage.remove(id);
+    } finally {
+      await storage.close();
+    }
+  }
+  stdout.writeln('Writable per-user model storage install/read/remove passed.');
 }
 
 String _join(String directory, String name) =>
