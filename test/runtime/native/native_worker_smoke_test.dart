@@ -253,244 +253,250 @@ void main() {
     }
   }, skip: skipReason);
 
-  test('public transcription recognizes selected file, path, encoded bytes and PCM', () async {
-    final directory = Directory(smokeDirectory!);
-    final recognizer =
-        '${directory.path}${Platform.pathSeparator}recognizer.tzf';
-    final vad = '${directory.path}${Platform.pathSeparator}silero_vad.onnx';
-    final wav =
-        '${directory.path}${Platform.pathSeparator}fleurs_en_test_3529855487992513201.wav';
-    final persianWav =
-        '${directory.path}${Platform.pathSeparator}fleurs_fa_test.wav';
-    final wavBytes = await File(wav).readAsBytes();
-    final persianWavBytes = await File(persianWav).readAsBytes();
-    final pcmBytes = await _readPcm16Mono16KhzBytes(wav);
-    final supportDirectory = await Directory.systemTemp.createTemp(
-      'tinyasr-transcription-support-',
-    );
-    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(pathProvider, (call) async {
-          return supportDirectory.path;
-        });
-    final asr = FlutterASR();
-    try {
-      final model = await asr.model.load(
-        XFile.fileSystem(path: recognizer),
-        vad: XFile.fileSystem(path: vad),
-        id: 'public-native-transcription-smoke',
+  test(
+    'public transcription recognizes selected file, path, encoded bytes and PCM',
+    () async {
+      final directory = Directory(smokeDirectory!);
+      final recognizer =
+          '${directory.path}${Platform.pathSeparator}recognizer.tzf';
+      final vad = '${directory.path}${Platform.pathSeparator}silero_vad.onnx';
+      final wav =
+          '${directory.path}${Platform.pathSeparator}fleurs_en_test_3529855487992513201.wav';
+      final persianWav =
+          '${directory.path}${Platform.pathSeparator}fleurs_fa_test.wav';
+      final wavBytes = await File(wav).readAsBytes();
+      final persianWavBytes = await File(persianWav).readAsBytes();
+      final pcmBytes = await _readPcm16Mono16KhzBytes(wav);
+      final supportDirectory = await Directory.systemTemp.createTemp(
+        'tinyasr-transcription-support-',
       );
-      final runtimeInfo = await asr.runtime.info();
-      expect(runtimeInfo.state, RuntimeState.available);
-      expect(runtimeInfo.runtimeAvailable, isTrue);
-      expect(runtimeInfo.engineRevision, tinyAsrPinnedRevision);
-      expect(runtimeInfo.pinnedApiVersion, tinyAsrPinnedApiVersion);
-      expect(runtimeInfo.apiVersion, tinyAsrPinnedApiVersion);
-      expect(runtimeInfo.selectedArtifact, 'package:flutter_tinyasr/tinyasr');
-      expect(runtimeInfo.requestedThreads, isNull);
-      expect(runtimeInfo.effectiveThreads, isNull);
-      expect(runtimeInfo.recognizerModelStatus, CapabilityStatus.supported);
-      expect(model.languages, containsAll(['en', 'fa']));
-      final progress = <TranscriptionProgress>[];
-      final wordBatches = <List<TranscriptWord>>[];
-      final fromFile = await asr.transcribe.fromFile(
-        XFile.fileSystem(path: wav),
-        model: model,
-        language: 'en',
-        options: TranscriptionOptions(
-          onWords: wordBatches.add,
-          onProgress: progress.add,
-        ),
-      );
-      final fromPath = await asr.transcribe.fromPath(
-        wav,
-        model: model,
-        language: 'en',
-      );
-      final fromBytes = await asr.transcribe.fromBytes(
-        wavBytes,
-        model: model,
-        language: 'en',
-      );
-      final fromPcm = await asr.transcribe.fromPcm(
-        pcmBytes,
-        model: model,
-        language: 'en',
-        sampleRate: 16000,
-        channels: 1,
-      );
-      final liveUpdates = await asr.transcribe
-          .stream(
-            Stream<Uint8List>.value(pcmBytes),
-            model: model,
-            language: 'en',
-            sampleRate: 16000,
-            channels: 1,
-            encoding: PcmEncoding.s16le,
-            lowCpu: true,
-          )
-          .toList();
-
-      expect(fromFile.text, isNotEmpty);
-      expect(fromPath.text, fromFile.text);
-      expect(fromBytes.text, fromFile.text);
-      expect(fromPcm.text, fromFile.text);
-      expect(liveUpdates, isNotEmpty);
-      expect(liveUpdates.where((update) => update.isFinal), hasLength(1));
-      expect(liveUpdates.last.isFinal, isTrue);
-      expect(liveUpdates.last.text, isNotEmpty);
-      expect(liveUpdates.last.language, 'en');
-      expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
-      expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));
-      expect(_wordIdentity(fromPcm.words), _wordIdentity(fromFile.words));
-      expect(
-        _wordIdentity(wordBatches.expand((batch) => batch).toList()),
-        _wordIdentity(fromFile.words),
-      );
-      expect(progress, isNotEmpty);
-      expect(progress.last.fraction, 1);
-      expect(fromFile.hasSpeech, isNull);
-
-      final persianTranscript = await asr.transcribe.fromBytes(
-        persianWavBytes,
-        model: model,
-        language: 'fa',
-      );
-      expect(persianTranscript.text, isNotEmpty);
-      expect(
-        RegExp(r'[\u0600-\u06FF]').hasMatch(persianTranscript.text),
-        isTrue,
-      );
-      expect(persianTranscript.language, 'fa');
-
-      if (Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1') {
-        final catalogModel = await asr.model.get('en-fa');
-        final recognizerArtifact = catalogModel.artifacts.singleWhere(
-          (artifact) => artifact.name == 'recognizer',
-        );
-        final vadArtifact = catalogModel.artifacts.singleWhere(
-          (artifact) => artifact.name == 'vad',
-        );
-        if (recognizerArtifact.compression != vadArtifact.compression) {
-          throw StateError(
-            'The pinned custom smoke pair has mixed compression.',
-          );
-        }
-        final custom = await _withRealHttp(
-          () => asr.model.downloadFromUrl(
-            recognizerArtifact.sourceUri,
-            id: 'public-native-custom-url-smoke',
-            sha256: recognizerArtifact.sourceSha256,
-            revision: 'custom-${catalogModel.revision}',
-            vadUri: vadArtifact.sourceUri,
-            vadSha256: vadArtifact.sourceSha256,
-            compression: recognizerArtifact.compression,
-          ),
-        );
-        expect(custom.sourceKind, ModelSourceKind.customUrl);
-        expect(custom.isInstalled, isTrue);
-        expect(custom.isLoaded, isFalse);
-        await asr.model.warmup(custom);
-        final loadedCustom = await asr.model.get(custom.id);
-        expect(loadedCustom.languages, contains('en'));
-        final customTranscript = await asr.transcribe.fromPcm(
-          pcmBytes,
-          model: loadedCustom,
-          language: 'en',
-          sampleRate: 16000,
-          channels: 1,
-        );
-        expect(customTranscript.text, isNotEmpty);
-        await asr.model.unload(loadedCustom);
-        await asr.model.remove(custom.id);
-      }
-
-      final silentTranscript = await asr.transcribe.fromPcm(
-        Uint8List(16000 * 4),
-        model: model,
-        language: 'en',
-        sampleRate: 16000,
-        channels: 1,
-        encoding: PcmEncoding.f32le,
-      );
-      expect(silentTranscript.text, isEmpty);
-      expect(silentTranscript.hasSpeech, isNull);
-      final silentLiveUpdates = await asr.transcribe
-          .stream(
-            Stream<Uint8List>.value(Uint8List(16000 * 2)),
-            model: model,
-            language: 'en',
-            sampleRate: 16000,
-            channels: 1,
-            encoding: PcmEncoding.s16le,
-          )
-          .toList();
-      expect(silentLiveUpdates.where((update) => update.isFinal), hasLength(1));
-      expect(silentLiveUpdates.last.text, isEmpty);
-
-      final foreign = FlutterASR();
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (call) async {
+            return supportDirectory.path;
+          });
+      final asr = FlutterASR();
       try {
-        expect(
-          () => foreign.transcribe.fromBytes(
-            wavBytes,
-            model: model,
-            language: 'en',
-          ),
-          throwsA(
-            isA<AsrException>().having(
-              (error) => error.code,
-              'code',
-              AsrExceptionCode.modelNotOwned,
-            ),
+        final model = await asr.model.load(
+          XFile.fileSystem(path: recognizer),
+          vad: XFile.fileSystem(path: vad),
+          id: 'public-native-transcription-smoke',
+        );
+        final runtimeInfo = await asr.runtime.info();
+        expect(runtimeInfo.state, RuntimeState.available);
+        expect(runtimeInfo.runtimeAvailable, isTrue);
+        expect(runtimeInfo.engineRevision, tinyAsrPinnedRevision);
+        expect(runtimeInfo.pinnedApiVersion, tinyAsrPinnedApiVersion);
+        expect(runtimeInfo.apiVersion, tinyAsrPinnedApiVersion);
+        expect(runtimeInfo.selectedArtifact, 'package:flutter_tinyasr/tinyasr');
+        expect(runtimeInfo.requestedThreads, isNull);
+        expect(runtimeInfo.effectiveThreads, isNull);
+        expect(runtimeInfo.recognizerModelStatus, CapabilityStatus.supported);
+        expect(model.languages, containsAll(['en', 'fa']));
+        final progress = <TranscriptionProgress>[];
+        final wordBatches = <List<TranscriptWord>>[];
+        final fromFile = await asr.transcribe.fromFile(
+          XFile.fileSystem(path: wav),
+          model: model,
+          language: 'en',
+          options: TranscriptionOptions(
+            onWords: wordBatches.add,
+            onProgress: progress.add,
           ),
         );
-      } finally {
-        await foreign.dispose();
-      }
-
-      final unsupported = CancellationToken()..cancel();
-      await expectLater(
-        asr.transcribe.fromPcm(
+        final fromPath = await asr.transcribe.fromPath(
+          wav,
+          model: model,
+          language: 'en',
+        );
+        final fromBytes = await asr.transcribe.fromBytes(
+          wavBytes,
+          model: model,
+          language: 'en',
+        );
+        final fromPcm = await asr.transcribe.fromPcm(
           pcmBytes,
           model: model,
           language: 'en',
           sampleRate: 16000,
           channels: 1,
-          options: TranscriptionOptions(cancellation: unsupported),
-        ),
-        throwsA(
-          isA<AsrException>().having(
-            (error) => error.code,
-            'code',
-            AsrExceptionCode.cancelled,
+        );
+        final liveUpdates = await asr.transcribe
+            .stream(
+              Stream<Uint8List>.value(pcmBytes),
+              model: model,
+              language: 'en',
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.s16le,
+              lowCpu: true,
+            )
+            .toList();
+
+        expect(fromFile.text, isNotEmpty);
+        expect(fromPath.text, fromFile.text);
+        expect(fromBytes.text, fromFile.text);
+        expect(fromPcm.text, fromFile.text);
+        expect(liveUpdates, isNotEmpty);
+        expect(liveUpdates.where((update) => update.isFinal), hasLength(1));
+        expect(liveUpdates.last.isFinal, isTrue);
+        expect(liveUpdates.last.text, isNotEmpty);
+        expect(liveUpdates.last.language, 'en');
+        expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
+        expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));
+        expect(_wordIdentity(fromPcm.words), _wordIdentity(fromFile.words));
+        expect(
+          _wordIdentity(wordBatches.expand((batch) => batch).toList()),
+          _wordIdentity(fromFile.words),
+        );
+        expect(progress, isNotEmpty);
+        expect(progress.last.fraction, 1);
+        expect(fromFile.hasSpeech, isNull);
+
+        final persianTranscript = await asr.transcribe.fromBytes(
+          persianWavBytes,
+          model: model,
+          language: 'fa',
+        );
+        expect(persianTranscript.text, isNotEmpty);
+        expect(
+          RegExp(r'[\u0600-\u06FF]').hasMatch(persianTranscript.text),
+          isTrue,
+        );
+        expect(persianTranscript.language, 'fa');
+
+        if (Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1') {
+          final catalogModel = await asr.model.get('en-fa');
+          final recognizerArtifact = catalogModel.artifacts.singleWhere(
+            (artifact) => artifact.name == 'recognizer',
+          );
+          final vadArtifact = catalogModel.artifacts.singleWhere(
+            (artifact) => artifact.name == 'vad',
+          );
+          if (recognizerArtifact.compression != vadArtifact.compression) {
+            throw StateError(
+              'The pinned custom smoke pair has mixed compression.',
+            );
+          }
+          final custom = await _withRealHttp(
+            () => asr.model.downloadFromUrl(
+              recognizerArtifact.sourceUri,
+              id: 'public-native-custom-url-smoke',
+              sha256: recognizerArtifact.sourceSha256,
+              revision: 'custom-${catalogModel.revision}',
+              vadUri: vadArtifact.sourceUri,
+              vadSha256: vadArtifact.sourceSha256,
+              compression: recognizerArtifact.compression,
+            ),
+          );
+          expect(custom.sourceKind, ModelSourceKind.customUrl);
+          expect(custom.isInstalled, isTrue);
+          expect(custom.isLoaded, isFalse);
+          await asr.model.warmup(custom);
+          final loadedCustom = await asr.model.get(custom.id);
+          expect(loadedCustom.languages, contains('en'));
+          final customTranscript = await asr.transcribe.fromPcm(
+            pcmBytes,
+            model: loadedCustom,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+          );
+          expect(customTranscript.text, isNotEmpty);
+          await asr.model.unload(loadedCustom);
+          await asr.model.remove(custom.id);
+        }
+
+        final silentTranscript = await asr.transcribe.fromPcm(
+          Uint8List(16000 * 4),
+          model: model,
+          language: 'en',
+          sampleRate: 16000,
+          channels: 1,
+          encoding: PcmEncoding.f32le,
+        );
+        expect(silentTranscript.text, isEmpty);
+        expect(silentTranscript.hasSpeech, isNull);
+        final silentLiveUpdates = await asr.transcribe
+            .stream(
+              Stream<Uint8List>.value(Uint8List(16000 * 2)),
+              model: model,
+              language: 'en',
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.s16le,
+            )
+            .toList();
+        expect(
+          silentLiveUpdates.where((update) => update.isFinal),
+          hasLength(1),
+        );
+        expect(silentLiveUpdates.last.text, isEmpty);
+
+        final foreign = FlutterASR();
+        try {
+          expect(
+            () => foreign.transcribe.fromBytes(
+              wavBytes,
+              model: model,
+              language: 'en',
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelNotOwned,
+              ),
+            ),
+          );
+        } finally {
+          await foreign.dispose();
+        }
+
+        final unsupported = CancellationToken()..cancel();
+        await expectLater(
+          asr.transcribe.fromPcm(
+            pcmBytes,
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            options: TranscriptionOptions(cancellation: unsupported),
           ),
-        ),
-      );
-      await expectLater(
-        asr.transcribe.fromBytes(wavBytes, model: model, language: 'zz'),
-        throwsA(
-          isA<AsrException>().having(
-            (error) => error.code,
-            'code',
-            AsrExceptionCode.unsupportedLanguage,
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.cancelled,
+            ),
           ),
-        ),
-      );
-    } finally {
-      await asr.dispose();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(pathProvider, null);
-      await supportDirectory.delete(recursive: true);
-    }
-  },
-  timeout: Timeout(
-    Duration(
-      seconds: Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1'
-          ? 300
-          : 30,
+        );
+        await expectLater(
+          asr.transcribe.fromBytes(wavBytes, model: model, language: 'zz'),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.unsupportedLanguage,
+            ),
+          ),
+        );
+      } finally {
+        await asr.dispose();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProvider, null);
+        await supportDirectory.delete(recursive: true);
+      }
+    },
+    timeout: Timeout(
+      Duration(
+        seconds: Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1'
+            ? 300
+            : 30,
+      ),
     ),
-  ),
-  skip: skipReason);
+    skip: skipReason,
+  );
 
   test(
     'native model store manages real selected sources through safe reuse',
