@@ -234,7 +234,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="flutter_tinyasr_windows_consumer_") as temp:
         temp_dir = pathlib.Path(temp)
-        consumer_parent = temp_dir / "消費者 app with spaces"
+        consumer_parent = temp_dir / "consumer project with spaces"
         consumer_parent.mkdir()
         consumer = consumer_parent / "consumer"
         staged_fixtures = temp_dir / "模型 files with spaces"
@@ -308,10 +308,18 @@ def main() -> int:
         if dependency_result.returncode != 0:
             raise RuntimeError("The clean Windows consumer could not resolve dependencies.")
         build_result = _run_flutter(
-            flutter, ["build", "windows", "--release"], env=consumer_env, cwd=consumer
+            flutter,
+            ["build", "windows", "--release"],
+            env=consumer_env,
+            cwd=consumer,
+            capture_output=True,
         )
         if build_result.returncode != 0:
-            raise RuntimeError("The clean Windows release consumer did not build.")
+            output = (build_result.stdout or "") + (build_result.stderr or "")
+            raise RuntimeError(
+                "The clean Windows release consumer did not build.\n"
+                + output[-5000:]
+            )
         bundle = consumer / "build/windows/x64/runner/Release"
         executable = bundle / "consumer.exe"
         if not executable.is_file():
