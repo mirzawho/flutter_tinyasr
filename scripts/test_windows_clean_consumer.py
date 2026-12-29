@@ -9,7 +9,6 @@ import json
 import os
 import pathlib
 import shutil
-import stat
 import struct
 import subprocess
 import tempfile
@@ -151,35 +150,48 @@ def _set_bundle_read_only(
     bundle: pathlib.Path,
     *,
     read_only: bool,
-    original_modes: dict[pathlib.Path, int] | None = None,
-) -> dict[pathlib.Path, int] | None:
+    read_only_targets: list[pathlib.Path] | None = None,
+) -> list[pathlib.Path] | None:
     domain = os.environ.get("USERDOMAIN", "")
     account = f"{domain}\\{os.environ['USERNAME']}" if domain else os.environ["USERNAME"]
     if read_only:
-        command = [
-            "icacls",
-            str(bundle),
-            "/deny",
-            f"{account}:(W)",
-        ]
-    else:
-        command = ["icacls", str(bundle), "/remove:d", account]
-    result = subprocess.run(command, check=False, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"Could not update read-only bundle ACLs.\n{result.stdout}\n{result.stderr}"
+        targets = [bundle, *bundle.rglob("*")]
+        updated: list[pathlib.Path] = []
+        try:
+            for target in targets:
+                result = subprocess.run(
+                    ["icacls", str(target), "/deny", f"{account}:(W)"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        "Could not make a release bundle path read-only.\n"
+                        f"{target}\n{result.stdout}\n{result.stderr}"
+                    )
+                updated.append(target)
+        except Exception:
+            _set_bundle_read_only(
+                bundle,
+                read_only=False,
+                read_only_targets=updated,
+            )
+            raise
+        return updated
+
+    for target in reversed(read_only_targets or []):
+        result = subprocess.run(
+            ["icacls", str(target), "/remove:d", account],
+            check=False,
+            capture_output=True,
+            text=True,
         )
-    if read_only:
-        modes: dict[pathlib.Path, int] = {}
-        for file in bundle.rglob("*"):
-            if not file.is_file():
-                continue
-            mode = stat.S_IMODE(file.stat().st_mode)
-            modes[file] = mode
-            file.chmod(mode & ~stat.S_IWUSR)
-        return modes
-    for file, mode in (original_modes or {}).items():
-        file.chmod(mode)
+        if result.returncode != 0:
+            raise RuntimeError(
+                "Could not restore a release bundle path ACL.\n"
+                f"{target}\n{result.stdout}\n{result.stderr}"
+            )
     return None
 
 
@@ -382,7 +394,7 @@ def main() -> int:
         )
         print("Relocated Unicode and space path execution passed.", flush=True)
 
-        original_modes = _set_bundle_read_only(moved_bundle, read_only=True)
+        read_only_targets = _set_bundle_read_only(moved_bundle, read_only=True)
         try:
             _assert_bundle_read_only(
                 moved_bundle,
@@ -398,7 +410,7 @@ def main() -> int:
             _set_bundle_read_only(
                 moved_bundle,
                 read_only=False,
-                original_modes=original_modes,
+                read_only_targets=read_only_targets,
             )
 
         bundled_library = moved_bundle / bundled_artifacts[0].relative_to(bundle)
