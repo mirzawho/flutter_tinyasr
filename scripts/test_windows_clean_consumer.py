@@ -413,6 +413,7 @@ def main() -> int:
                 cwd=working_directory,
                 result_file=result_file,
             )
+            print("Read-only relocated consumer execution passed.", flush=True)
         finally:
             _set_bundle_read_only(
                 moved_bundle,

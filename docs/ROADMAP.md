@@ -11,13 +11,13 @@ Each platform is first-class. Track evidence independently; a result in one colu
 | Android | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
 | iOS | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
 | macOS | Yes | Not verified | Not verified | N/A | N/A | Not verified |
-| Windows | Yes | Not verified | Not verified | N/A | N/A | Not verified |
+| Windows | Yes | Server 2022 x86_64 candidate built; 39 C API exports and system DLL dependencies verified | Server 2022 x86_64 clean consumer passed real inference and lifecycle smoke | N/A | N/A | Not verified |
 | Linux | Yes | Ubuntu 22.04 x86_64 candidate built; 39 C API exports and `GLIBC_2.34` maximum verified | Ubuntu 22.04 x86_64 clean consumer passed real English inference, cancellation and model lifecycle | N/A | N/A | Not verified |
 | Web | Yes | Not verified | Not verified | N/A | Not verified | N/A |
 
 Build means artifact/link success. Runtime/inference is an executed target-runtime smoke or inference path and is not inferred from build success. Emulator/simulator, browser and physical-device runs are recorded in their own columns and remain distinct.
 
-The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify another distribution or architecture. Minimum support versions, other native architectures, browser capabilities and format limits remain unset until their platform-specific proofs establish them. See the [distribution specification](specs/distribution.md).
+The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify another distribution or architecture. Windows evidence applies only to Server 2022 build 20348 x86_64; it does not establish a Windows client minimum or ARM64 support. Minimum support versions, other native architectures, browser capabilities and format limits remain unset until their platform-specific proofs establish them. See the [distribution specification](specs/distribution.md).
 
 ## Delivery increments
 

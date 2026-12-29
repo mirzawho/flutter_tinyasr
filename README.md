@@ -2,7 +2,7 @@
 
 An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
-> **Status: runtime candidate.** Explicit bring-your-own model load, warmup, unload and removal work on the native and Web lifecycle backends. Catalog downloads and public transcription are still unimplemented. Runtime evidence includes macOS arm64, Linux Ubuntu 22.04 x86_64 and Chrome on macOS; Android, iOS and Windows runtime/device evidence remains separate and incomplete.
+> **Status: runtime candidate.** Explicit bring-your-own model load, warmup, unload and removal work on the native and Web lifecycle backends. Catalog downloads and public transcription are still unimplemented. Runtime evidence includes macOS arm64, Linux Ubuntu 22.04 x86_64, Windows Server 2022 x86_64 and Chrome on macOS; Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
 
 ## Developer experience
 
