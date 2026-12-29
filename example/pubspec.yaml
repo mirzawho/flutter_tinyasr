@@ -1,5 +1,5 @@
 name: flutter_tinyasr_example
-description: Cross-platform Flutter TinyASR runtime status example.
+description: Mobile-first Flutter TinyASR model and transcription test app.
 publish_to: none
 version: 1.0.0+1
 
@@ -12,6 +12,9 @@ dependencies:
   flutter_tinyasr:
     path: ..
   crypto: ^3.0.7
+  flutter_file_dialog: ^3.3.8
+  record: ^7.2.0
+  web: ^1.1.2
 
 dev_dependencies:
   cross_file: ^0.4.1

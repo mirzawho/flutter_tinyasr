@@ -1,0 +1,72 @@
+# Flutter TinyASR test app checklist
+
+Record the device model, OS version, app candidate identity, model ID, language,
+and test outcome. Do not put user audio or transcript text in GitHub comments,
+CI output, or public diagnostics. The in-app report intentionally omits content.
+
+## Model library
+
+- [ ] On a clean install with networking disabled, open **Models**. Confirm that
+  every catalog row appears, including auxiliary model kinds, without starting
+  a worker or requesting a download.
+- [ ] Search by model name, ID, and language. Check **All**, **Recognizers**,
+  **Auxiliary**, and **Installed** filters and inspect revision, language,
+  artifact, compatibility, size, and source metadata.
+- [ ] With networking enabled, explicitly download a recognizer. Observe actual
+  byte and phase progress, cancel a transfer, retry it, and verify installed
+  state. The app must not download on launch or selection.
+- [ ] Select an installed recognizer and a language from its returned metadata.
+  Load it, confirm loaded and installed are shown separately, unload it, confirm
+  removal is disabled while loaded, then remove it after confirmation and
+  download it again.
+- [ ] Download and remove an auxiliary entry. Verify it is not offered as an
+  inference recognizer. Removing one model must preserve shared files used by
+  another installed model.
+
+## File transcription
+
+- [ ] Choose a tester-provided English WAV and Persian WAV supported by the SDK
+  (PCM16 or float32). Confirm name, size, duration when present, model/language,
+  progress, editable transcript, and copy action.
+- [ ] Cancel the picker, retry with a valid file, then choose a malformed WAV.
+  Confirm cancellation is quiet and malformed input shows an error without a
+  successful result.
+- [ ] Start a longer transcription and cancel it. Retry and confirm the new
+  result is not mixed with the cancelled run.
+- [ ] Confirm unsupported compressed formats are not presented as supported.
+
+## Record, then transcribe
+
+- [ ] Deny microphone access at the first prompt. Confirm no capture starts,
+  then enable access in system settings and retry.
+- [ ] Record personal speech, observe the elapsed timer, stop, and explicitly
+  transcribe. Repeat, discard one take, then record and transcribe another.
+- [ ] Confirm input is PCM16, 16 kHz, mono; the capture limit is displayed; and
+  the operating system no longer shows microphone use after stopping or
+  backgrounding the app.
+
+## Live transcription
+
+- [ ] Start a new live session and speak long enough to see both current partial
+  and committed text before stopping.
+- [ ] Observe an end-of-utterance marker and verify it does not claim the session
+  has ended. Stop and finalize; confirm one final transcript update.
+- [ ] Repeat and cancel a session. Cancellation must not claim a final result.
+  Repeat again and check for duplicated words or stale text.
+- [ ] Background the app during capture. Confirm the microphone and session stop
+  safely and the app reports that no final result was created.
+
+## Layout and diagnostics
+
+- [ ] Check the workflows on a small phone viewport and inspect Persian and
+  mixed-direction transcript text.
+- [ ] Open **Diagnostics**. Verify runtime inspection does not load a model or
+  claim inference success. Copy the report and confirm it contains no audio or
+  transcript content.
+- [ ] Record simulator/emulator observations separately from physical device
+  observations. An emulator or simulator does not satisfy physical-device
+  acceptance.
+
+Native fixture smoke tests are supplementary and use the exact candidate scripts
+and local fixture paths listed in the matching build handoff. They do not replace
+testing the three workflows above with tester-selected audio and speech.
