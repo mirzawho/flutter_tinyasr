@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -150,69 +151,89 @@ def _set_bundle_read_only(
     bundle: pathlib.Path,
     *,
     read_only: bool,
-    read_only_targets: list[pathlib.Path] | None = None,
-) -> list[pathlib.Path] | None:
+    denied_directories: list[pathlib.Path] | None = None,
+    original_modes: dict[pathlib.Path, int] | None = None,
+) -> tuple[list[pathlib.Path], dict[pathlib.Path, int]] | None:
     domain = os.environ.get("USERDOMAIN", "")
     account = f"{domain}\\{os.environ['USERNAME']}" if domain else os.environ["USERNAME"]
     if read_only:
-        targets = [bundle, *bundle.rglob("*")]
-        updated: list[pathlib.Path] = []
+        directories = [bundle, *(path for path in bundle.rglob("*") if path.is_dir())]
+        denied: list[pathlib.Path] = []
+        modes: dict[pathlib.Path, int] = {}
         try:
-            for target in targets:
+            for directory in directories:
                 result = subprocess.run(
-                    ["icacls", str(target), "/deny", f"{account}:(W)"],
+                    ["icacls", str(directory), "/deny", f"{account}:(W)"],
                     check=False,
                     capture_output=True,
                     text=True,
                 )
                 if result.returncode != 0:
                     raise RuntimeError(
-                        "Could not make a release bundle path read-only.\n"
-                        f"{target}\n{result.stdout}\n{result.stderr}"
+                        "Could not deny writes to a release bundle directory.\n"
+                        f"{directory}\n{result.stdout}\n{result.stderr}"
                     )
-                updated.append(target)
+                denied.append(directory)
+            for file in bundle.rglob("*"):
+                if not file.is_file():
+                    continue
+                mode = stat.S_IMODE(file.stat().st_mode)
+                modes[file] = mode
+                file.chmod(mode & ~stat.S_IWUSR)
         except Exception:
             _set_bundle_read_only(
                 bundle,
                 read_only=False,
-                read_only_targets=updated,
+                denied_directories=denied,
+                original_modes=modes,
             )
             raise
-        return updated
+        return denied, modes
 
-    for target in reversed(read_only_targets or []):
+    for directory in reversed(denied_directories or []):
         result = subprocess.run(
-            ["icacls", str(target), "/remove:d", account],
+            ["icacls", str(directory), "/remove:d", account],
             check=False,
             capture_output=True,
             text=True,
         )
         if result.returncode != 0:
             raise RuntimeError(
-                "Could not restore a release bundle path ACL.\n"
-                f"{target}\n{result.stdout}\n{result.stderr}"
+                "Could not restore a release bundle directory ACL.\n"
+                f"{directory}\n{result.stdout}\n{result.stderr}"
             )
+    for file, mode in (original_modes or {}).items():
+        try:
+            file.chmod(mode)
+        except FileNotFoundError:
+            pass
     return None
 
 
-def _assert_bundle_read_only(
-    bundle: pathlib.Path,
-    executable: pathlib.Path,
-) -> None:
-    probe = bundle / f".tinyasr-write-probe-{os.getpid()}"
-    try:
-        probe.write_bytes(b"the release bundle must remain read-only")
-    except PermissionError:
-        pass
-    else:
+def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
+    directories = [bundle, *(path for path in bundle.rglob("*") if path.is_dir())]
+    for directory in directories:
+        probe = directory / f".tinyasr-write-probe-{os.getpid()}"
+        try:
+            probe.write_bytes(b"the release bundle must remain read-only")
+        except PermissionError:
+            continue
         probe.unlink(missing_ok=True)
-        raise RuntimeError("The relocated Windows release bundle still accepts writes.")
-    try:
-        with executable.open("r+b"):
-            pass
-    except PermissionError:
-        return
-    raise RuntimeError("A packaged Windows binary still accepts writes.")
+        raise RuntimeError(
+            "The relocated Windows release bundle still accepts writes in "
+            f"{directory.relative_to(bundle) or '.'}."
+        )
+    read_only_flag = getattr(stat, "FILE_ATTRIBUTE_READONLY", 0x1)
+    writable_files = [
+        str(file.relative_to(bundle))
+        for file in bundle.rglob("*")
+        if file.is_file() and not (file.stat().st_file_attributes & read_only_flag)
+    ]
+    if writable_files:
+        raise RuntimeError(
+            "Packaged Windows files are missing the read-only attribute: "
+            + ", ".join(writable_files[:10])
+        )
 
 
 def _run_consumer(
@@ -394,12 +415,9 @@ def main() -> int:
         )
         print("Relocated Unicode and space path execution passed.", flush=True)
 
-        read_only_targets = _set_bundle_read_only(moved_bundle, read_only=True)
+        read_only_state = _set_bundle_read_only(moved_bundle, read_only=True)
         try:
-            _assert_bundle_read_only(
-                moved_bundle,
-                moved_bundle / "consumer.exe",
-            )
+            _assert_bundle_read_only(moved_bundle)
             _run_consumer(
                 moved_bundle / "consumer.exe",
                 env=run_env,
@@ -410,7 +428,8 @@ def main() -> int:
             _set_bundle_read_only(
                 moved_bundle,
                 read_only=False,
-                read_only_targets=read_only_targets,
+                denied_directories=(read_only_state or ([], {}))[0],
+                original_modes=(read_only_state or ([], {}))[1],
             )
 
         bundled_library = moved_bundle / bundled_artifacts[0].relative_to(bundle)
