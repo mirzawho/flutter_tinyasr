@@ -49,7 +49,7 @@ def _expect_hook_failure(
     expected_message: str,
 ) -> None:
     result = subprocess.run(
-        [flutter, "build", "linux", "--release"],
+        [flutter, "build", "linux", "--release", "--verbose"],
         check=False,
         capture_output=True,
         text=True,
