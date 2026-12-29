@@ -269,7 +269,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path != entity.path ||
+        if (!_isManifestFileFor(manifest.id, entity) ||
             !await _verifyManifest(manifest)) {
           await entity.delete();
           await _cleanUnreferenced(
@@ -505,7 +505,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path != entity.path ||
+        if (!_isManifestFileFor(manifest.id, entity) ||
             !await _verifyManifest(manifest)) {
           candidates.addAll(
             manifest.artifacts.map((artifact) => artifact.sha256),
@@ -583,7 +583,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path == entity.path) {
+        if (_isManifestFileFor(manifest.id, entity)) {
           referenced.addAll(
             manifest.artifacts.map((artifact) => artifact.sha256),
           );
@@ -641,6 +641,14 @@ final class NativeModelStorage {
 
   File _manifestFile(String id) =>
       File('${_manifests.path}/${sha256.convert(utf8.encode(id))}.json');
+
+  bool _isManifestFileFor(String id, File file) {
+    final actualSegments = file.uri.pathSegments;
+    final expectedSegments = _manifestFile(id).uri.pathSegments;
+    return actualSegments.isNotEmpty &&
+        expectedSegments.isNotEmpty &&
+        actualSegments.last == expectedSegments.last;
+  }
 
   File _payloadFile(String digest) => File('${_payloads.path}/$digest');
 

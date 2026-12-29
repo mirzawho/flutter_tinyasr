@@ -24,6 +24,11 @@ void main() {
   final skipReason = !supportedHost || smokeDirectory == null
       ? 'Requires a provisioned macOS arm64, Linux x86_64, or Windows x86_64 candidate and smoke fixture.'
       : false;
+  final expectedPlatform = switch (Abi.current()) {
+    Abi.linuxX64 => AsrPlatform.linux,
+    Abi.windowsX64 => AsrPlatform.windows,
+    _ => AsrPlatform.macos,
+  };
 
   test('pinned native library runs through the worker and settles ownership safely', () async {
     final directory = Directory(smokeDirectory!);
@@ -37,10 +42,7 @@ void main() {
     final backend = NativeBootstrapRuntimeBackend(Object());
     final runtime = await backend.getInfo();
     expect(runtime.runtimeAvailable, isFalse);
-    expect(
-      runtime.platform,
-      Platform.isLinux ? AsrPlatform.linux : AsrPlatform.macos,
-    );
+    expect(runtime.platform, expectedPlatform);
     expect(runtime.apiVersion, isNull);
     expect(runtime.reason, contains('does not start a worker'));
     await backend.dispose();
