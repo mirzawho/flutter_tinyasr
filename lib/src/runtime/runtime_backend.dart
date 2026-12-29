@@ -40,6 +40,7 @@ abstract class ModelStore {
   Future<AsrModel> get(String id);
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   });
@@ -174,6 +175,7 @@ final class _UnavailableModelStore extends ModelStore {
   @override
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   }) async => _runtimeUnavailable();

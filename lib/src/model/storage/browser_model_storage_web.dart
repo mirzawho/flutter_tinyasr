@@ -7,11 +7,13 @@ import 'package:web/web.dart' as web;
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../download/artifact_temporary_storage.dart';
 import 'browser_model_storage.dart';
 
 const String _databaseName = 'flutter-tinyasr-models-v1';
 const String _modelsStore = 'models';
 const String _stagingStore = 'staging';
+const String _downloadsStore = 'downloads';
 const String _payloadsStore = 'payloads';
 const String _opfsDirectoryName = 'flutter-tinyasr-models-v1';
 const String _lockName = 'flutter-tinyasr-model-storage-v1';
@@ -111,6 +113,19 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
 
   @override
   final BrowserStorageInfo info;
+
+  @override
+  Future<ArtifactTemporaryFile> createTemporaryArtifact() =>
+      _withLock(() async {
+        _ensureOpen();
+        final id = web.window.crypto.randomUUID();
+        await _database.put(
+          _downloadsStore,
+          '$id:meta',
+          jsonEncode({'createdAt': DateTime.now().toUtc().toIso8601String()}),
+        );
+        return _BrowserArtifactTemporaryFile(this, id);
+      });
 
   @override
   Future<BrowserModelManifest?> manifest(String id) => _withLock(() async {
@@ -243,6 +258,8 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
         id: installation.id,
         sourceKind: installation.sourceKind,
         storageAdapter: info.adapter,
+        kind: installation.kind,
+        languages: installation.languages,
         revision: installation.revision,
         runtimeCompatibility: installation.runtimeCompatibility,
         artifacts: List.unmodifiable(artifactRefs),
@@ -360,6 +377,7 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
   @override
   Future<void> recover() => _withLock(() async {
     _ensureOpen();
+    await _recoverTemporaryArtifacts();
     final staged = await _database.getAll(_stagingStore);
     final orphanCandidates =
         <({BrowserStorageAdapter adapter, String sha256})>{};
@@ -403,6 +421,101 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
     }
     await _cleanUnreferenced(orphanCandidates);
   });
+
+  Future<void> _recoverTemporaryArtifacts() async {
+    final expiredBefore = DateTime.now().toUtc().subtract(
+      const Duration(days: 7),
+    );
+    final records = await _database.getAll(_downloadsStore);
+    final expiredIds = <String>{};
+    final metadataIds = <String>{};
+    for (final record in records) {
+      final separator = record.key.indexOf(':');
+      if (separator <= 0) continue;
+      final id = record.key.substring(0, separator);
+      if (!record.key.endsWith(':meta')) continue;
+      metadataIds.add(id);
+      try {
+        final value = jsonDecode(record.value);
+        final createdAt = value is Map ? value['createdAt'] : null;
+        if (createdAt is String &&
+            DateTime.parse(createdAt).toUtc().isBefore(expiredBefore)) {
+          expiredIds.add(id);
+        }
+      } on Object {
+        // A malformed stage record is removed with its uniquely named chunks.
+        expiredIds.add(id);
+      }
+    }
+    final keys = await _database.getAllKeys(_downloadsStore);
+    for (final key in keys) {
+      final separator = key.indexOf(':');
+      if (separator <= 0) continue;
+      final id = key.substring(0, separator);
+      if (!metadataIds.contains(id) || expiredIds.contains(id)) {
+        await _database.delete(_downloadsStore, key);
+      }
+    }
+  }
+
+  Future<void> _writeTemporaryChunk(String id, int index, Uint8List bytes) =>
+      _withLock(() async {
+        _ensureOpen();
+        final metadataKey = '$id:meta';
+        final metadata = await _database.get(_downloadsStore, metadataKey);
+        if (metadata == null) {
+          throw const AsrException(
+            AsrExceptionCode.modelCorrupted,
+            'The temporary browser model artifact disappeared during download.',
+          );
+        }
+        final chunkKey = '$id:chunk:$index';
+        final parsed = jsonDecode(_metadataString(metadata));
+        final createdAt = parsed is Map && parsed['createdAt'] is String
+            ? parsed['createdAt'] as String
+            : DateTime.now().toUtc().toIso8601String();
+        await _database.putPair(
+          _downloadsStore,
+          chunkKey,
+          bytes.toJS,
+          metadataKey,
+          jsonEncode({'createdAt': createdAt, 'count': index + 1}),
+        );
+      });
+
+  Future<Uint8List> _readTemporaryArtifact(String id, int count) => _withLock(
+    () async {
+      _ensureOpen();
+      final builder = BytesBuilder(copy: false);
+      for (var index = 0; index < count; index++) {
+        final value = await _database.get(_downloadsStore, '$id:chunk:$index');
+        if (value == null) {
+          throw const AsrException(
+            AsrExceptionCode.modelCorrupted,
+            'A temporary browser model chunk is missing or malformed.',
+          );
+        }
+        try {
+          builder.add((value as JSUint8Array).toDart);
+        } on Object {
+          throw const AsrException(
+            AsrExceptionCode.modelCorrupted,
+            'A temporary browser model chunk is missing or malformed.',
+          );
+        }
+      }
+      return builder.takeBytes();
+    },
+  );
+
+  Future<void> _deleteTemporaryArtifact(String id, int count) =>
+      _withLock(() async {
+        if (_closed) return;
+        for (var index = 0; index < count; index++) {
+          await _database.delete(_downloadsStore, '$id:chunk:$index');
+        }
+        await _database.delete(_downloadsStore, '$id:meta');
+      });
 
   @override
   Future<void> evictArtifactForTesting(String digest) => _withLock(() async {
@@ -667,12 +780,21 @@ final class _IndexedDbDatabase {
 
   static Future<_IndexedDbDatabase> open() async {
     try {
-      final request = web.window.indexedDB.open(_databaseName, 1);
+      final request = web.window.indexedDB.open(_databaseName, 2);
       request.onupgradeneeded = ((web.Event _) {
         final database = request.result as web.IDBDatabase;
-        database.createObjectStore(_modelsStore);
-        database.createObjectStore(_stagingStore);
-        database.createObjectStore(_payloadsStore);
+        if (!database.objectStoreNames.contains(_modelsStore)) {
+          database.createObjectStore(_modelsStore);
+        }
+        if (!database.objectStoreNames.contains(_stagingStore)) {
+          database.createObjectStore(_stagingStore);
+        }
+        if (!database.objectStoreNames.contains(_payloadsStore)) {
+          database.createObjectStore(_payloadsStore);
+        }
+        if (!database.objectStoreNames.contains(_downloadsStore)) {
+          database.createObjectStore(_downloadsStore);
+        }
       }).toJS;
       await _requestResult(request);
       final database = request.result as web.IDBDatabase;
@@ -729,11 +851,45 @@ final class _IndexedDbDatabase {
     return records;
   }
 
+  Future<List<String>> getAllKeys(String storeName) async {
+    final transaction = _database.transaction(storeName.toJS, 'readonly');
+    final finished = _transactionFinished(transaction);
+    final request = transaction.objectStore(storeName).openKeyCursor();
+    final keys = <String>[];
+    var cursorValue = await _requestResult(request);
+    while (cursorValue != null) {
+      final cursor = cursorValue as web.IDBCursor;
+      final key = cursor.primaryKey;
+      if (key.typeofEquals('string')) keys.add((key as JSString).toDart);
+      cursor.continue_();
+      cursorValue = await _requestResult(request);
+    }
+    await finished;
+    return keys;
+  }
+
   Future<void> put(String storeName, String key, Object value) async {
     final transaction = _database.transaction(storeName.toJS, 'readwrite');
     final finished = _transactionFinished(transaction);
     final jsValue = value is String ? value.toJS : value as JSAny;
     transaction.objectStore(storeName).put(jsValue, key.toJS);
+    await finished;
+  }
+
+  Future<void> putPair(
+    String storeName,
+    String firstKey,
+    Object firstValue,
+    String secondKey,
+    Object secondValue,
+  ) async {
+    final transaction = _database.transaction(storeName.toJS, 'readwrite');
+    final finished = _transactionFinished(transaction);
+    final store = transaction.objectStore(storeName);
+    JSAny jsValue(Object value) =>
+        value is String ? value.toJS : value as JSAny;
+    store.put(jsValue(firstValue), firstKey.toJS);
+    store.put(jsValue(secondValue), secondKey.toJS);
     await finished;
   }
 
@@ -762,6 +918,48 @@ final class _IndexedDbDatabase {
   }
 
   void close() => _database.close();
+}
+
+final class _BrowserArtifactTemporaryFile implements ArtifactTemporaryFile {
+  _BrowserArtifactTemporaryFile(this._storage, this._id);
+
+  final _WebBrowserModelStorage _storage;
+  final String _id;
+  var _chunkCount = 0;
+  var _closed = false;
+
+  @override
+  Future<void> write(List<int> bytes) async {
+    _ensureOpen();
+    await _storage._writeTemporaryChunk(
+      _id,
+      _chunkCount,
+      Uint8List.fromList(bytes),
+    );
+    _chunkCount++;
+  }
+
+  @override
+  Future<Uint8List> readAll() {
+    _ensureOpen();
+    return _storage._readTemporaryArtifact(_id, _chunkCount);
+  }
+
+  @override
+  Future<void> closeAndDelete() async {
+    if (_closed) return;
+    _closed = true;
+    await _storage._deleteTemporaryArtifact(_id, _chunkCount);
+  }
+
+  void _ensureOpen() {
+    if (_closed) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The temporary browser model artifact is closed.',
+      );
+    }
+  }
 }
 
 Future<_IndexedDbDatabase> _openDatabase() => _IndexedDbDatabase.open();

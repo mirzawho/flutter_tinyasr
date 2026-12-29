@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart'
@@ -11,25 +12,41 @@ import 'package:flutter_tinyasr/src/runtime/backend_factory.dart'
 import 'package:flutter_tinyasr/src/runtime/runtime_backend.dart';
 
 void main() {
-  test('runtime info does not initialize the native worker', () async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('runtime info and offline catalog listing do not initialize the native worker', () async {
+    final supportDirectory = await Directory.systemTemp.createTemp(
+      'flutter-tinyasr-catalog-test-',
+    );
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProvider, (call) async {
+          return supportDirectory.path;
+        });
     final asr = FlutterASR();
 
-    final info = await asr.runtime.info();
-    expect(info.backend, RuntimeBackendKind.native);
-    expect(info.runtimeAvailable, isFalse);
-    expect(info.apiVersion, isNull);
-    expect(info.reason, contains('does not start a worker'));
-    await expectLater(
-      asr.model.all(),
-      throwsA(
-        isA<AsrException>().having(
-          (error) => error.code,
-          'code',
-          AsrExceptionCode.runtimeUnavailable,
-        ),
-      ),
-    );
-    await asr.dispose();
+    try {
+      final info = await asr.runtime.info();
+      expect(info.backend, RuntimeBackendKind.native);
+      expect(info.runtimeAvailable, isFalse);
+      expect(info.apiVersion, isNull);
+      expect(info.reason, contains('does not start a worker'));
+      final models = await asr.model.all();
+      expect(
+        models.map((model) => model.id),
+        containsAll(['en-fa', 'fa', 'fr-de']),
+      );
+      expect(
+        models.every((model) => !model.isInstalled && !model.isLoaded),
+        isTrue,
+      );
+      expect((await asr.runtime.info()).apiVersion, isNull);
+    } finally {
+      await asr.dispose();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, null);
+      await supportDirectory.delete(recursive: true);
+    }
   });
 
   test(

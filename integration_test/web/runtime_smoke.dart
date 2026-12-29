@@ -659,6 +659,8 @@ Future<void> _verifySharedDependencyRetention(
     BrowserModelInstallation(
       id: firstId,
       sourceKind: ModelSourceKind.catalog,
+      kind: ModelKind.recognizer,
+      languages: const [],
       revision: 'shared-vad-a',
       artifacts: [
         _storageArtifact('recognizer', [11, 12]),
@@ -674,6 +676,8 @@ Future<void> _verifySharedDependencyRetention(
     BrowserModelInstallation(
       id: secondId,
       sourceKind: ModelSourceKind.customUrl,
+      kind: ModelKind.recognizer,
+      languages: const [],
       revision: 'shared-vad-b',
       artifacts: [
         _storageArtifact('recognizer', [13, 14]),
@@ -834,6 +838,8 @@ Future<void> _verifyStorageWriteFailureBoundary({
       BrowserModelInstallation(
         id: invalidId,
         sourceKind: ModelSourceKind.catalog,
+        kind: ModelKind.recognizer,
+        languages: const [],
         revision: 'hash-mismatch',
         artifacts: [
           BrowserModelArtifactInput(
@@ -959,6 +965,8 @@ BrowserModelInstallation _storageFixture({
 }) => BrowserModelInstallation(
   id: id,
   sourceKind: sourceKind,
+  kind: ModelKind.recognizer,
+  languages: const [],
   revision: revision,
   runtimeCompatibility: 'storage-smoke-only',
   artifacts: [

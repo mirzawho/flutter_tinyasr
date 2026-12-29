@@ -1,6 +1,6 @@
 # Model management specification
 
-**Status:** approved contract; explicit BYOM registration and model lifecycle are implemented for the native and Web backends. Catalog downloads and public transcription remain unimplemented, and platform evidence is recorded separately. Model files are data inputs, not bundled in this repository.
+**Status:** approved contract; offline catalog enumeration and verified explicit catalog downloads, plus BYOM registration and model lifecycle, are implemented for native and Web backends. Public transcription remains unimplemented, and platform evidence is recorded separately. Model files are downloaded only after an explicit call and are not bundled in this repository.
 
 **Specification version:** 1.0 (design contract).
 
@@ -39,14 +39,16 @@ The browser smoke exercises OPFS and the forced IndexedDB fallback in headless C
 
 ## Catalog and public operations
 
+The bundled catalog schema, pinned source provenance, artifact hashes, storage layout, revision behavior and mirror rules are documented in [Model catalog and downloads](../model-catalog.md).
+
 | Method | Contract | Side effects and errors |
 | --- | --- | --- |
-| `all()` | Return the pinned offline catalog with identity, kind, languages, revision, runtime compatibility, compressed/uncompressed sizes and SHA-256 per artifact. | Read only; no network. `nativeError` if the catalog cannot be read. |
+| `all()` | Return the pinned offline catalog with identity, kind, languages, revision, runtime compatibility, compressed/uncompressed sizes and SHA-256 per artifact, marked installed only when matching local bytes verify. | Reads bundled metadata and local managed-store state; no network. Invalid local cache records may be cleaned. `nativeError` if the catalog cannot be read. |
 | `get(id)` | Resolve a descriptor from catalog or explicitly registered models. | No download/load. `modelNotInstalled`, `modelCorrupted` or collision/incompatibility errors as applicable. |
-| `download(String id, {DownloadProgressCallback? onProgress, CancellationToken? cancellation})` | Fetch catalog artifacts only after explicit invocation. Verify transport and content hashes, expected format/version and dependency set; atomically commit all required files. | Managed disk write; no runtime load. `downloadFailed`, `modelCorrupted`, `insufficientStorage`, `cancelled`. |
+| `download(String id, {Uri? sourceBaseUri, DownloadProgressCallback? onProgress, CancellationToken? cancellation})` | Fetch catalog artifacts only after explicit invocation. Verify both transferred and installed hashes, expected format and dependency set; atomically commit all required files. | Managed native/browser storage; no runtime load. Optional HTTPS mirror base retains the pinned artifact identity. `invalidModelSource`, `downloadFailed`, `modelCorrupted`, `insufficientStorage`, `modelInUse` during replacement, `cancelled`. |
 | `load(XFile file, {required XFile vad, String? id, CancellationToken? cancellation})` | Register/validate a selected compatible recognizer and required VAD input; prepare a runtime handle. `XFile` may wrap a picked path or memory bytes. | Never modify or delete caller input. Native loading uses stable SDK-owned temporary copies; Web retains an in-memory copy for unload/warmup. `modelIncompatible`, `modelCorrupted`, `insufficientStorage`, `unsupportedPlatform`, `cancelled`. |
 | `loadFromAsset(String assetKey, {required String vadAssetKey, String? package, String? id, CancellationToken? cancellation})` | Read only named compatible recognizer/VAD Flutter assets and prepare a runtime handle. | Read-only application assets; may create managed runtime staging bytes. Missing assets fail with `invalidModelSource`; `modelIncompatible`, `modelCorrupted`, `insufficientStorage`, `cancelled`. |
-| `downloadFromUrl(Uri uri, {required String id, required String sha256, required String revision, required Uri vadUri, required String vadSha256, ModelCompression compression = ModelCompression.none, DownloadProgressCallback? onProgress, CancellationToken? cancellation})` | Explicitly fetch custom HTTPS recognizer/VAD objects, verify each representation hash before decode, validate expanded format/metadata and install as a custom managed model. | HTTPS only; no redirects to non-HTTPS; no load until warmup/recognition. Partial data is removed on failure/cancel. `invalidModelSource`, `downloadFailed`, `modelCorrupted`, `insufficientStorage`, `cancelled`. |
+| `downloadFromUrl(Uri uri, {required String id, required String sha256, required String revision, required Uri vadUri, required String vadSha256, ModelCompression compression = ModelCompression.none, DownloadProgressCallback? onProgress, CancellationToken? cancellation})` | Approved custom HTTPS recognizer/VAD contract; implementation is deferred to BYOM work #26. | Currently returns `runtimeUnavailable`; catalog download and mirror support do not accept arbitrary model IDs or source URLs. |
 | `installed()` | Return complete, validated managed installs. | Store read only; no load/network. Invalid/partial records are not listed as installed. |
 | `isInstalled(id)` | Return whether verified managed bytes for this id/revision exist. | No load/network; false for missing/corrupt/incomplete. |
 | `warmup(AsrModel model, {CancellationToken? cancellation})` | Idempotently load model plus declared compatible runtime dependencies into memory. | Runtime-only transition; no network. `modelNotInstalled`, `modelCorrupted`, `modelIncompatible`, `insufficientStorage`, `cancelled`. |
@@ -59,7 +61,7 @@ Recognizer readiness includes a compatible VAD dependency as declared by the pin
 
 ## Progress, failure and cancellation
 
-`DownloadProgress` reports explicit phases (`downloading`, `verifying`, `extracting`, `installing`), bytes and optional total/fraction. Unknown totals/fractions are null. Progress is monotonic within a phase and never invented. Same artifact requests can share transport; cancelling one waiter leaves a shared transfer running for remaining waiters. If no waiter remains, stop safely and remove incomplete state. A failed multi-file install is not partially reported as installed.
+`DownloadProgress` reports explicit phases (`downloading`, `verifying`, `extracting`, `installing`), bytes and optional total/fraction. Unknown totals/fractions are null. Progress is monotonic within a phase and never invented. Same artifact requests can share transport; cancelling one waiter leaves a shared transfer running for remaining waiters. If no waiter remains, stop safely and remove incomplete state. A failed multi-file install is not partially reported as installed. Network chunks are written to SDK-owned temporary storage; the current verifier reads each complete compressed artifact into memory before bounded decompression and atomic install.
 
 ## Disposal error rule
 

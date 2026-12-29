@@ -1,6 +1,6 @@
 # SDK contract
 
-**Status:** runtime candidate. The explicit BYOM model lifecycle is implemented on native and Web backends, but catalog downloads, public recognition and diagnostics remain unimplemented. Runtime evidence is recorded separately from all-platform claims. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
+**Status:** runtime candidate. Offline model catalog enumeration and verified explicit catalog downloads are implemented with native and Web storage adapters, as are explicit BYOM model lifecycle operations. Public recognition and diagnostics remain unimplemented. Catalog tests cover native storage and Chrome IndexedDB, including a real pinned VAD artifact; this is not six-platform runtime evidence. Runtime evidence is recorded separately from all-platform claims. The approved cross-platform scope in [issue #12](https://github.com/mirzawho/flutter_tinyasr/issues/12) governs this document. Detailed behavior is versioned under [docs/specs](specs/README.md).
 
 ## Product contract
 
@@ -29,7 +29,7 @@ final transcript = await asr.transcribe.fromFile(
 await asr.dispose();
 ```
 
-The snippet shows the planned catalog-plus-recognition journey. Catalog download and public recognition currently fail with `runtimeUnavailable`; use `model.load` or `model.loadFromAsset` for the delivered lifecycle path.
+Catalog enumeration and download are implemented. The following recognition call remains planned and currently fails with `runtimeUnavailable`; a downloaded model stays unloaded until an explicit load or warmup operation.
 
 ## Namespace index
 
@@ -42,7 +42,7 @@ The snippet shows the planned catalog-plus-recognition journey. Catalog download
 | `runtime` | `info()` without hidden initialization | [public API](specs/public-api.md), [distribution](specs/distribution.md) |
 | `logs` | opt-in bounded local structured events | [public API](specs/public-api.md), [observability](specs/observability.md) |
 
-The namespace signatures and typed values are implemented. The native and Web model stores support explicit BYOM registration, ownership checks, warmup, unload and removal. Local macOS arm64 and Chrome evidence covers both lifecycle paths. Issue #21 packages the pinned Web worker/Wasm assets; Issue #19 wires them into the public Web model namespace. `runtime.info()` does not initialize a worker; native API identity is reported after an explicit model operation. Public transcription, catalog downloads, language identification, monitoring and logs remain unimplemented. See [Web hosting and package assets](web.md), [testing evidence](testing.md) and the platform matrix below.
+The namespace signatures and typed values are implemented. The native and Web model stores support offline catalog lookup, explicit verified catalog downloads, BYOM registration, ownership checks, warmup, unload and removal. Catalog storage and download tests run on native and Chrome/IndexedDB, with a real pinned VAD artifact smoke; public runtime support is still tracked per platform. Local macOS arm64 and Chrome evidence covers the earlier model lifecycle paths. Issue #21 packages the pinned Web worker/Wasm assets; Issue #19 wires them into the public Web model namespace. `runtime.info()` does not initialize a worker; native API identity is reported after an explicit model operation. Public transcription, language identification, monitoring and logs remain unimplemented. See [Web hosting and package assets](web.md), [model catalog and downloads](model-catalog.md), [testing evidence](testing.md) and the platform matrix below.
 
 ## Platform and architecture evidence
 
