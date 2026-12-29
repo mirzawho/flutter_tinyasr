@@ -75,7 +75,7 @@ final class NativeModelStore extends ModelStore {
   final Future<ModelCatalog> Function() _catalogFactory;
   late final ModelArtifactDownloader _downloader;
   final Map<String, _NativeModelRecord> _records = {};
-  final Map<String, SharedModelOperation<AsrModel>> _catalogDownloads = {};
+  final Map<String, SharedModelOperation<AsrModel>> _downloads = {};
   Future<ModelCatalog>? _catalogFuture;
   Future<NativeModelStorage>? _storageFuture;
   Completer<void>? _operationSettled;
@@ -158,7 +158,7 @@ final class NativeModelStore extends ModelStore {
     _ensureActive();
     _throwIfCancelled(cancellation);
     final operationKey = jsonEncode([id, sourceBaseUri?.toString()]);
-    var operation = _catalogDownloads[operationKey];
+    var operation = _downloads[operationKey];
     if (operation == null) {
       operation = SharedModelOperation<AsrModel>(
         (sharedCancellation, reportProgress) => _downloadCatalogModel(
@@ -168,7 +168,7 @@ final class NativeModelStore extends ModelStore {
           reportProgress: reportProgress,
         ),
       );
-      _catalogDownloads[operationKey] = operation;
+      _downloads[operationKey] = operation;
       operation.start();
       final started = operation;
       unawaited(
@@ -190,12 +190,70 @@ final class NativeModelStore extends ModelStore {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    Uri? tinylidUri,
+    String? tinylidSha256,
+    Uri? tinyparUri,
+    String? tinyparSha256,
     ModelCompression compression = ModelCompression.none,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    return _notImplemented();
+    _throwIfCancelled(cancellation);
+    _validateCustomModelIdentity(id, revision);
+    if ((tinylidUri == null) != (tinylidSha256 == null) ||
+        (tinyparUri == null) != (tinyparSha256 == null)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'Each optional TinyLID or TinyPar source needs its SHA-256.',
+      );
+    }
+    final artifacts = <(String, Uri, String)>[
+      ('recognizer', uri, sha256),
+      ('vad', vadUri, vadSha256),
+      if (tinylidUri != null && tinylidSha256 != null)
+        ('tinylid', tinylidUri, tinylidSha256),
+      if (tinyparUri != null && tinyparSha256 != null)
+        ('tinypar', tinyparUri, tinyparSha256),
+    ];
+    if (artifacts.any((artifact) => !_isValidCustomArtifactRequest(artifact))) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'Each custom artifact needs a safe HTTPS URL and a SHA-256 digest.',
+      );
+    }
+    final operationKey = jsonEncode([
+      'custom-url',
+      id,
+      revision,
+      compression.name,
+      for (final (name, source, digest) in artifacts)
+        [name, source.toString(), digest.toLowerCase()],
+    ]);
+    var operation = _downloads[operationKey];
+    if (operation == null) {
+      operation = SharedModelOperation<AsrModel>(
+        (sharedCancellation, reportProgress) => _downloadCustomModel(
+          id,
+          revision: revision,
+          artifacts: artifacts,
+          compression: compression,
+          cancellation: sharedCancellation,
+          reportProgress: reportProgress,
+        ),
+      );
+      _downloads[operationKey] = operation;
+      operation.start();
+      final started = operation;
+      unawaited(
+        started.future.then<void>(
+          (_) => _removeDownloadIfCurrent(operationKey, started),
+          onError: (Object _, StackTrace __) =>
+              _removeDownloadIfCurrent(operationKey, started),
+        ),
+      );
+    }
+    return operation.wait(cancellation: cancellation, onProgress: onProgress);
   }
 
   @override
@@ -397,7 +455,7 @@ final class NativeModelStore extends ModelStore {
   Future<void> _dispose() async {
     if (_disposed) return;
     _disposing = true;
-    final downloads = _catalogDownloads.values.toList();
+    final downloads = _downloads.values.toList();
     for (final download in downloads) {
       download.cancel();
     }
@@ -409,7 +467,7 @@ final class NativeModelStore extends ModelStore {
         ),
       ),
     );
-    _catalogDownloads.clear();
+    _downloads.clear();
     final operation = _operationSettled;
     if (operation != null) await operation.future;
     while (_activeUses > 0) {
@@ -835,6 +893,117 @@ final class NativeModelStore extends ModelStore {
     });
   }
 
+  Future<AsrModel> _downloadCustomModel(
+    String id, {
+    required String revision,
+    required List<(String, Uri, String)> artifacts,
+    required ModelCompression compression,
+    required CancellationToken cancellation,
+    required DownloadProgressCallback reportProgress,
+  }) async {
+    final catalog = await _catalog();
+    if (catalog[id] != null) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'A custom model id cannot replace a pinned catalog entry.',
+      );
+    }
+    final storage = await _storage();
+    final existing = await _exclusiveAfterCurrent(() async {
+      final manifest = await storage.manifest(id);
+      final record = _records[id];
+      if (record != null && manifest == null) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'The custom model id is already registered for another source.',
+        );
+      }
+      if (manifest == null) return null;
+      if (manifest.sourceKind == ModelSourceKind.customUrl &&
+          _matchesCustomRequest(manifest, revision, artifacts, compression)) {
+        return _snapshot(_recordFromManifest(manifest));
+      }
+      if (record != null && (record.loaded != null || record.activeUses > 0)) {
+        throw const AsrException(
+          AsrExceptionCode.modelInUse,
+          'Unload and finish operations before changing this model identity.',
+        );
+      }
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The custom model id is already installed with a different revision or source.',
+      );
+    });
+    if (existing != null) return existing;
+
+    final downloaded = <DownloadedModelArtifact>[];
+    var completedBytes = 0;
+    for (final (name, source, digest) in artifacts) {
+      _throwIfCancelled(cancellation);
+      final artifact = await _downloader.downloadCustom(
+        source,
+        name: name,
+        sourceSha256: digest,
+        compression: compression,
+        cancellation: cancellation,
+        onProgress: reportProgress,
+        completedBytes: completedBytes,
+      );
+      completedBytes += artifact.sourceSizeBytes;
+      downloaded.add(artifact);
+    }
+
+    return _exclusiveAfterCurrent(() async {
+      _throwIfCancelled(cancellation);
+      final current = await storage.manifest(id);
+      if (current != null) {
+        if (current.sourceKind == ModelSourceKind.customUrl &&
+            _matchesCustomRequest(current, revision, artifacts, compression)) {
+          return _snapshot(_recordFromManifest(current));
+        }
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'The custom model id was installed by a conflicting operation.',
+        );
+      }
+      if (_records.containsKey(id)) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'The custom model id is already registered for another source.',
+        );
+      }
+      reportProgress(
+        DownloadProgress(
+          phase: DownloadPhase.installing,
+          downloadedBytes: completedBytes,
+          totalBytes: completedBytes,
+          fraction: 1,
+        ),
+      );
+      final manifest = await storage.install(
+        NativeManagedModelInstallation(
+          id: id,
+          sourceKind: ModelSourceKind.customUrl,
+          kind: ModelKind.recognizer,
+          revision: revision,
+          runtimeCompatibility: 'tinyasr-api-10',
+          languages: const [],
+          artifacts: [
+            for (final artifact in downloaded)
+              NativeModelArtifactInput(
+                name: artifact.descriptor.name,
+                sha256: artifact.installedSha256,
+                bytes: artifact.bytes,
+                descriptor: artifact.descriptor,
+              ),
+          ],
+        ),
+        cancellation: cancellation,
+      );
+      return _snapshot(_recordFromManifest(manifest));
+    });
+  }
+
   Future<T> _exclusiveAfterCurrent<T>(Future<T> Function() operation) async {
     while (_operationSettled != null) {
       final settled = _operationSettled!;
@@ -848,8 +1017,8 @@ final class NativeModelStore extends ModelStore {
     String key,
     SharedModelOperation<AsrModel> operation,
   ) {
-    if (identical(_catalogDownloads[key], operation)) {
-      _catalogDownloads.remove(key);
+    if (identical(_downloads[key], operation)) {
+      _downloads.remove(key);
     }
   }
 
@@ -920,7 +1089,12 @@ final class NativeModelStore extends ModelStore {
         sha256: primaryArtifact?.sha256,
         downloadSizeBytes: catalogEntry?.downloadSizeBytes ?? installedSize,
         installedSizeBytes: installedSize,
-        artifacts: catalogModel?.artifacts ?? const [],
+        artifacts:
+            catalogModel?.artifacts ??
+            [
+              for (final artifact in manifest.artifacts)
+                if (artifact.descriptor case final descriptor?) descriptor,
+            ],
         isInstalled: true,
       ),
       fingerprint: fingerprint,
@@ -1178,10 +1352,57 @@ String _assetName(String key) {
   return parts.isEmpty || parts.last.isEmpty ? 'model.bin' : parts.last;
 }
 
-Never _notImplemented() => throw const AsrException(
-  AsrExceptionCode.runtimeUnavailable,
-  'Custom URL model downloads are not available in this backend yet.',
-);
+void _validateCustomModelIdentity(String id, String revision) {
+  if (id.trim() != id ||
+      id.isEmpty ||
+      id.length > 256 ||
+      RegExp(r'[\x00-\x1f]').hasMatch(id) ||
+      revision.trim() != revision ||
+      revision.isEmpty ||
+      revision.length > 256 ||
+      RegExp(r'[\x00-\x1f]').hasMatch(revision)) {
+    throw const AsrException(
+      AsrExceptionCode.invalidModelSource,
+      'A custom model needs a stable id and revision of at most 256 characters.',
+    );
+  }
+}
+
+bool _isValidCustomArtifactRequest((String, Uri, String) artifact) {
+  final (name, uri, digest) = artifact;
+  return const {'recognizer', 'vad', 'tinylid', 'tinypar'}.contains(name) &&
+      uri.scheme == 'https' &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      !uri.hasFragment &&
+      RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(digest);
+}
+
+bool _matchesCustomRequest(
+  NativeModelManifest manifest,
+  String revision,
+  List<(String, Uri, String)> requested,
+  ModelCompression compression,
+) {
+  if (manifest.revision != revision ||
+      manifest.sourceKind != ModelSourceKind.customUrl ||
+      manifest.artifacts.length != requested.length) {
+    return false;
+  }
+  final byName = {
+    for (final reference in manifest.artifacts) reference.name: reference,
+  };
+  for (final (name, sourceUri, sourceSha256) in requested) {
+    final descriptor = byName[name]?.descriptor;
+    if (descriptor == null ||
+        descriptor.sourceUri != stripModelUriQuery(sourceUri) ||
+        descriptor.sourceSha256 != sourceSha256.toLowerCase() ||
+        descriptor.compression != compression) {
+      return false;
+    }
+  }
+  return true;
+}
 
 bool _matchesCatalogEntry(
   NativeModelManifest manifest,

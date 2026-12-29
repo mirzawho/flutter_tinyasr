@@ -50,11 +50,13 @@ final class BrowserModelArtifactInput {
     required this.name,
     required this.sha256,
     required Uint8List bytes,
+    this.descriptor,
   }) : _bytes = Uint8List.fromList(bytes);
 
   final String name;
   final String sha256;
   final Uint8List _bytes;
+  final AsrModelArtifact? descriptor;
 
   Uint8List get bytes => Uint8List.fromList(_bytes);
 }
@@ -108,24 +110,42 @@ final class BrowserModelArtifactReference {
     required this.name,
     required this.sha256,
     required this.sizeBytes,
+    this.descriptor,
   });
 
   final String name;
   final String sha256;
   final int sizeBytes;
+  final AsrModelArtifact? descriptor;
 
   Map<String, Object> toJson() => {
     'name': name,
     'sha256': sha256,
     'sizeBytes': sizeBytes,
+    if (descriptor != null) 'descriptor': descriptor!.toJson(),
   };
 
-  factory BrowserModelArtifactReference.fromJson(Map<String, Object?> json) =>
-      BrowserModelArtifactReference(
-        name: json['name']! as String,
-        sha256: json['sha256']! as String,
-        sizeBytes: json['sizeBytes']! as int,
-      );
+  factory BrowserModelArtifactReference.fromJson(Map<String, Object?> json) {
+    final rawDescriptor = json['descriptor'];
+    final descriptor = rawDescriptor == null
+        ? null
+        : AsrModelArtifact.fromJson(
+            (rawDescriptor as Map).cast<String, Object?>(),
+          );
+    final reference = BrowserModelArtifactReference(
+      name: json['name']! as String,
+      sha256: json['sha256']! as String,
+      sizeBytes: json['sizeBytes']! as int,
+      descriptor: descriptor,
+    );
+    if (descriptor != null &&
+        (descriptor.name != reference.name ||
+            descriptor.installedSha256 != reference.sha256 ||
+            descriptor.installedSizeBytes != reference.sizeBytes)) {
+      throw const FormatException('Artifact provenance does not match bytes.');
+    }
+    return reference;
+  }
 }
 
 @immutable

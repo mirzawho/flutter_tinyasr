@@ -56,6 +56,81 @@ final class ModelArtifactDownloader {
     DownloadProgressCallback? onProgress,
     int completedBytes = 0,
     int? totalBytes,
+  }) => _download(
+    artifact,
+    sourceBaseUri: sourceBaseUri,
+    cancellation: cancellation,
+    onProgress: onProgress,
+    completedBytes: completedBytes,
+    totalBytes: totalBytes,
+    allowUrlQuery: false,
+  );
+
+  /// Downloads one caller-described custom model artifact.
+  ///
+  /// The caller pins the transferred bytes with [sourceSha256]. The SDK
+  /// measures the source size, validates the supported model signature after
+  /// optional decompression, and records the installed digest it computes.
+  Future<DownloadedModelArtifact> downloadCustom(
+    Uri sourceUri, {
+    required String name,
+    required String sourceSha256,
+    ModelCompression compression = ModelCompression.none,
+    CancellationToken? cancellation,
+    DownloadProgressCallback? onProgress,
+    int completedBytes = 0,
+  }) async {
+    if (!_isSafeCustomHttpsUri(sourceUri) ||
+        !_isValidDigest(sourceSha256) ||
+        !const {'recognizer', 'vad', 'tinylid', 'tinypar'}.contains(name)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'A custom model artifact needs a safe HTTPS URL, SHA-256, and supported role.',
+      );
+    }
+    final placeholder = AsrModelArtifact(
+      name: name,
+      sourceUri: sourceUri,
+      compression: compression,
+      sourceSha256: sourceSha256.toLowerCase(),
+      sourceSizeBytes: 0,
+      installedSha256: '',
+      installedSizeBytes: 0,
+      format: 'custom:$name',
+    );
+    final downloaded = await _download(
+      placeholder,
+      cancellation: cancellation,
+      onProgress: onProgress,
+      completedBytes: completedBytes,
+      allowUrlQuery: true,
+    );
+    final descriptor = AsrModelArtifact(
+      name: name,
+      sourceUri: stripModelUriQuery(sourceUri),
+      compression: compression,
+      sourceSha256: sourceSha256.toLowerCase(),
+      sourceSizeBytes: downloaded.sourceSizeBytes,
+      installedSha256: downloaded.installedSha256,
+      installedSizeBytes: downloaded.bytes.length,
+      format: _detectedFormat(name, downloaded.bytes),
+    );
+    return DownloadedModelArtifact(
+      descriptor: descriptor,
+      bytes: downloaded.bytes,
+      sourceSizeBytes: downloaded.sourceSizeBytes,
+      installedSha256: downloaded.installedSha256,
+    );
+  }
+
+  Future<DownloadedModelArtifact> _download(
+    AsrModelArtifact artifact, {
+    Uri? sourceBaseUri,
+    CancellationToken? cancellation,
+    DownloadProgressCallback? onProgress,
+    int completedBytes = 0,
+    int? totalBytes,
+    required bool allowUrlQuery,
   }) async {
     if (_closed) {
       throw const AsrException(
@@ -63,7 +138,9 @@ final class ModelArtifactDownloader {
         'The model downloader is closed.',
       );
     }
-    if (!_isSafeHttpsUri(artifact.sourceUri)) {
+    if (!(allowUrlQuery
+        ? _isSafeCustomHttpsUri(artifact.sourceUri)
+        : _isSafeHttpsUri(artifact.sourceUri))) {
       throw const AsrException(
         AsrExceptionCode.invalidModelSource,
         'A model artifact source must use HTTPS.',
@@ -151,7 +228,7 @@ final class ModelArtifactDownloader {
     );
     _throwIfCancelled(sharedCancellation);
     final sourceHash = sha256.convert(sourceBytes).toString();
-    if (sourceHash != artifact.sourceSha256 ||
+    if (sourceHash != artifact.sourceSha256.toLowerCase() ||
         (artifact.sourceSizeBytes > 0 &&
             sourceBytes.length != artifact.sourceSizeBytes)) {
       throw const AsrException(
@@ -181,9 +258,10 @@ final class ModelArtifactDownloader {
     final installedBytes = _decode(artifact, sourceBytes);
     _throwIfCancelled(sharedCancellation);
     final installedHash = sha256.convert(installedBytes).toString();
-    if (artifact.installedSizeBytes > 0 &&
-            installedBytes.length != artifact.installedSizeBytes ||
-        artifact.installedSha256 != installedHash) {
+    if ((artifact.installedSizeBytes > 0 &&
+            installedBytes.length != artifact.installedSizeBytes) ||
+        (artifact.installedSha256.isNotEmpty &&
+            artifact.installedSha256 != installedHash)) {
       throw const AsrException(
         AsrExceptionCode.modelCorrupted,
         'The decoded model artifact failed its size or SHA-256 check.',
@@ -383,6 +461,26 @@ bool _isSafeHttpsUri(Uri uri) =>
     !uri.hasQuery &&
     !uri.hasFragment;
 
+bool _isSafeCustomHttpsUri(Uri uri) =>
+    uri.scheme == 'https' &&
+    uri.host.isNotEmpty &&
+    uri.userInfo.isEmpty &&
+    !uri.hasFragment;
+
+bool _isValidDigest(String value) =>
+    RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(value);
+
+String _detectedFormat(String name, Uint8List bytes) => switch (name) {
+  'recognizer' => String.fromCharCodes(bytes.take(4)),
+  'vad' => 'ONNX ModelProto; exact version not encoded',
+  'tinylid' => 'TLID v1',
+  'tinypar' => 'TPAR4',
+  _ => throw const AsrException(
+    AsrExceptionCode.invalidModelSource,
+    'The custom artifact role is unsupported.',
+  ),
+};
+
 String _artifactIdentity(AsrModelArtifact artifact, Uri sourceUri) =>
     jsonEncode([
       sourceUri.toString(),
@@ -429,6 +527,19 @@ bool _matchesFormat(String format, Uint8List bytes) {
         format[3].codeUnitAt(0) >= 49 &&
         format[3].codeUnitAt(0) <= 55 &&
         startsWith(format.codeUnits);
+  }
+  if (format == 'custom:recognizer') {
+    return bytes.length >= 4 &&
+        String.fromCharCodes(bytes.take(3)) == 'TZF' &&
+        bytes[3] >= 49 &&
+        bytes[3] <= 55;
+  }
+  if (format == 'custom:vad') return _isOnnxModelProto(bytes);
+  if (format == 'custom:tinylid') {
+    return startsWith(const [0x54, 0x4c, 0x49, 0x44, 1, 0, 0, 0]);
+  }
+  if (format == 'custom:tinypar') {
+    return startsWith(const [0x54, 0x50, 0x41, 0x52, 0x34, 0, 0, 0]);
   }
   if (format == 'TLID v1') {
     return startsWith(const [0x54, 0x4c, 0x49, 0x44, 1, 0, 0, 0]);

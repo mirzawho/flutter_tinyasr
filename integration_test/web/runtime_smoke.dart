@@ -21,11 +21,13 @@ import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
+import 'package:flutter_tinyasr/src/model/catalog/model_catalog.dart';
 import 'package:flutter_tinyasr/src/model/storage/browser_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_runtime_assets.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
     show
+        ModelCompression,
         PcmEncoding,
         TranscriptWord,
         TranscriptionOptions,
@@ -589,10 +591,92 @@ Future<void> _runPublicModelLifecycleSmoke(
           vad.first == vadFirst,
       'Removing the public Web model changed caller-owned input bytes.',
     );
+    if (const bool.fromEnvironment('WEB_SMOKE_CUSTOM_URL')) {
+      await _runCustomUrlSmoke(owner, pcmBytes);
+    }
   } finally {
     await foreign.dispose();
     await owner.dispose();
   }
+}
+
+Future<void> _runCustomUrlSmoke(FlutterASR owner, Uint8List pcmBytes) async {
+  _status('running', 'Downloading and recognizing with a custom URL model.');
+  final catalog = await loadBundledModelCatalog();
+  final entry = catalog['en-fa']!;
+  final recognizer = entry.artifacts
+      .singleWhere((binding) => binding.installName == 'recognizer')
+      .artifact;
+  final vad = entry.artifacts
+      .singleWhere((binding) => binding.installName == 'vad')
+      .artifact;
+  const customRecognizerUrl = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_RECOGNIZER_URL',
+  );
+  const customRecognizerSha256 = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256',
+  );
+  const customVadUrl = String.fromEnvironment('WEB_SMOKE_CUSTOM_VAD_URL');
+  const customVadSha256 = String.fromEnvironment('WEB_SMOKE_CUSTOM_VAD_SHA256');
+  final hasCustomOverrides = [
+    customRecognizerUrl,
+    customRecognizerSha256,
+    customVadUrl,
+    customVadSha256,
+  ].any((value) => value.isNotEmpty);
+  _expect(
+    !hasCustomOverrides ||
+        [
+          customRecognizerUrl,
+          customRecognizerSha256,
+          customVadUrl,
+          customVadSha256,
+        ].every((value) => value.isNotEmpty),
+    'The custom Web smoke source overrides are incomplete.',
+  );
+  _expect(
+    hasCustomOverrides || recognizer.compression == vad.compression,
+    'The pinned custom smoke pair needs a common compression setting.',
+  );
+  final model = await owner.model.downloadFromUrl(
+    hasCustomOverrides ? Uri.parse(customRecognizerUrl) : recognizer.sourceUri,
+    id: 'public-web-custom-url-smoke',
+    sha256: hasCustomOverrides
+        ? customRecognizerSha256
+        : recognizer.sourceSha256,
+    revision: 'custom-${entry.revision}',
+    vadUri: hasCustomOverrides ? Uri.parse(customVadUrl) : vad.sourceUri,
+    vadSha256: hasCustomOverrides ? customVadSha256 : vad.sourceSha256,
+    compression: hasCustomOverrides
+        ? ModelCompression.none
+        : recognizer.compression,
+  );
+  _expect(
+    model.sourceKind == ModelSourceKind.customUrl &&
+        model.isInstalled &&
+        !model.isLoaded,
+    'The custom URL install loaded a model implicitly or lost its source kind.',
+  );
+  await owner.model.warmup(model);
+  final loaded = await owner.model.get(model.id);
+  _expect(
+    loaded.isLoaded && loaded.languages.contains('en'),
+    'The custom URL model did not warm with its runtime language metadata.',
+  );
+  final transcript = await owner.transcribe.fromPcm(
+    pcmBytes,
+    model: loaded,
+    language: 'en',
+    sampleRate: 16000,
+    channels: 1,
+    encoding: PcmEncoding.f32le,
+  );
+  _expect(
+    transcript.text.isNotEmpty,
+    'The custom URL model returned empty public transcription.',
+  );
+  await owner.model.unload(loaded);
+  await owner.model.remove(model.id);
 }
 
 _WebSmokeFile _webFileFromBytes(Uint8List bytes, String name) {

@@ -15,7 +15,9 @@ output_dir="$example_dir/build/web/tinyasr-smoke"
 port="${TINYASR_WEB_SMOKE_PORT:-8765}"
 profile_dir="$(mktemp -d /tmp/flutter-tinyasr-chrome.XXXXXX)"
 server_pid=""
+cdn_pid=""
 chrome_pid=""
+custom_cdn_port="${TINYASR_WEB_SMOKE_CDN_PORT:-8766}"
 
 cleanup() {
   if [[ -n "$chrome_pid" ]]; then
@@ -25,6 +27,10 @@ cleanup() {
   if [[ -n "$server_pid" ]]; then
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$cdn_pid" ]]; then
+    kill "$cdn_pid" 2>/dev/null || true
+    wait "$cdn_pid" 2>/dev/null || true
   fi
   for _ in $(seq 1 10); do
     python3 - "$profile_dir" <<'PY'
@@ -93,15 +99,38 @@ run_browser_smoke() {
   local backend="$1"
   local wasm_flag="$2"
   local chrome_profile="$profile_dir/$backend"
+  local custom_recognizer_url=""
+  local custom_recognizer_sha256=""
+  local custom_vad_url=""
+  local custom_vad_sha256=""
+
+  if [[ "${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" == "true" ]]; then
+    custom_recognizer_url="https://127.0.0.1:$custom_cdn_port/recognizer.tzf"
+    custom_recognizer_sha256="35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
+    custom_vad_url="https://127.0.0.1:$custom_cdn_port/silero_vad.onnx"
+    custom_vad_sha256="f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+  fi
 
   if [[ "$wasm_flag" == "wasm" ]]; then
-    (cd "$example_dir" && flutter build web --release --wasm \
+    (cd "$example_dir" && flutter build web --no-pub --release --wasm \
       --target=../integration_test/web/runtime_smoke.dart \
-      --dart-define="WEB_SMOKE_BACKEND=$backend" --pwa-strategy=none)
+      --dart-define="WEB_SMOKE_BACKEND=$backend" \
+      --dart-define="WEB_SMOKE_CUSTOM_URL=${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" \
+      --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_URL=$custom_recognizer_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256=$custom_recognizer_sha256" \
+      --dart-define="WEB_SMOKE_CUSTOM_VAD_URL=$custom_vad_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_VAD_SHA256=$custom_vad_sha256" \
+      --pwa-strategy=none)
   else
-    (cd "$example_dir" && flutter build web --release \
+    (cd "$example_dir" && flutter build web --no-pub --release \
       --target=../integration_test/web/runtime_smoke.dart \
-      --dart-define="WEB_SMOKE_BACKEND=$backend" --pwa-strategy=none)
+      --dart-define="WEB_SMOKE_BACKEND=$backend" \
+      --dart-define="WEB_SMOKE_CUSTOM_URL=${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" \
+      --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_URL=$custom_recognizer_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256=$custom_recognizer_sha256" \
+      --dart-define="WEB_SMOKE_CUSTOM_VAD_URL=$custom_vad_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_VAD_SHA256=$custom_vad_sha256" \
+      --pwa-strategy=none)
   fi
 
   mkdir -p "$output_dir"
@@ -113,6 +142,57 @@ run_browser_smoke() {
   cp "$fixture_pcm" "$output_dir/fleurs_en_f32le.pcm"
   cp "$fixture_dir/fleurs_fa_test.wav" "$output_dir/fleurs_fa_test.wav"
   cp "$fixture_fa_pcm" "$output_dir/fleurs_fa_f32le.pcm"
+
+  if [[ "${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" == "true" && -z "$cdn_pid" ]]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+      -keyout "$profile_dir/custom-cdn.key" \
+      -out "$profile_dir/custom-cdn.crt" \
+      -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+      >/dev/null 2>&1
+    python3 - "$output_dir" "$profile_dir/custom-cdn.crt" \
+      "$profile_dir/custom-cdn.key" "$custom_cdn_port" \
+      >"$profile_dir/custom-cdn.log" 2>&1 <<'PY' &
+import functools
+import http.server
+import ssl
+import sys
+
+directory, certificate, private_key, port = sys.argv[1:]
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
+
+server = http.server.ThreadingHTTPServer(
+    ('127.0.0.1', int(port)),
+    functools.partial(Handler, directory=directory),
+)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(certificate, private_key)
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PY
+    cdn_pid=$!
+    for _ in $(seq 1 50); do
+      if curl -kfsSI "https://127.0.0.1:$custom_cdn_port/recognizer.tzf" \
+        >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.1
+    done
+    if ! curl -kfsSI "https://127.0.0.1:$custom_cdn_port/recognizer.tzf" \
+      >/dev/null 2>&1; then
+      cat "$profile_dir/custom-cdn.log" >&2
+      echo "The controlled HTTPS model CDN did not start." >&2
+      return 1
+    fi
+  fi
 
   if [[ -z "$server_pid" ]]; then
     python3 -m http.server "$port" --bind 127.0.0.1 --directory "$example_dir/build/web" \
@@ -132,7 +212,7 @@ run_browser_smoke() {
   echo "Dart execution backend: $backend"
   mkdir -p "$chrome_profile"
   "$chrome" --headless --disable-gpu --disable-dev-shm-usage \
-    --disable-popup-blocking \
+    --disable-popup-blocking --ignore-certificate-errors \
     --remote-debugging-port=0 --remote-allow-origins=* \
     --user-data-dir="$chrome_profile" "http://127.0.0.1:$port/" \
     >"$chrome_profile/chrome.log" 2>&1 &

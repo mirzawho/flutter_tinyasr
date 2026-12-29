@@ -75,9 +75,82 @@ query parameters or a fragment. Redirect targets must remain HTTPS. In a
 browser, the artifact host must permit the app origin using CORS. Callers must
 not put credentials or signed URLs in logs.
 
-This operation accepts catalog IDs only. Arbitrary custom HTTPS model imports
-through `downloadFromUrl` remain unimplemented and tracked by the BYOM work;
-the catalog mirror option does not accept a replacement model identity.
+This operation accepts catalog IDs only. For a separate, application-owned
+model identity, use the explicit BYOM URL operation below; a mirror does not
+replace a catalog model's pinned identity.
+
+## Bring your own models
+
+Selected files and application assets use the ordinary model namespace:
+
+```dart
+final selected = await asr.model.load(
+  pickedRecognizer,
+  vad: pickedVad,
+  id: 'my-recognizer-r1',
+);
+
+final memoryBacked = await asr.model.load(
+  memoryBackedRecognizerXFile,
+  vad: memoryBackedVadXFile,
+  id: 'memory-recognizer-r1',
+);
+
+final bundled = await asr.model.loadFromAsset(
+  'models/recognizer.tzf',
+  vadAssetKey: 'models/vad.onnx',
+  id: 'bundled-recognizer-r1',
+);
+```
+
+`load` accepts `XFile` implementations that provide a stable byte stream,
+including memory-backed selections. It copies bytes only when the backend
+needs owned staging and never alters the caller's file or buffer. Flutter
+assets are read only by their explicit keys. Both operations prepare the
+recognizer; unload and removal never delete their original source. Supply the
+recognizer and its compatible VAD explicitly. The resolved `cross_file` 0.4.1
+API does not provide an `XFile.fromData` constructor; callers can pass an
+existing platform `XFile` implementation backed by bytes through the same
+`openRead`/`readAsBytes` contract.
+
+For HTTPS sources, the caller pins a model revision and each artifact's source
+SHA-256. The single compression setting applies to every supplied artifact:
+
+```dart
+final model = await asr.model.downloadFromUrl(
+  Uri.https('models.example.org', '/v1/en-fa.tzf.gz'),
+  id: 'org.example.en-fa-r1',
+  sha256: recognizerSourceSha256, // 64 lowercase hex characters
+  revision: 'model-release-1',
+  vadUri: Uri.https('models.example.org', '/v1/vad.onnx.gz'),
+  vadSha256: vadSourceSha256,
+  compression: ModelCompression.gzip,
+  // Optional auxiliaries use the same compression setting:
+  tinylidUri: Uri.https('models.example.org', '/v1/tinylid.bin.gz'),
+  tinylidSha256: tinylidSourceSha256,
+);
+assert(model.isInstalled && !model.isLoaded);
+await asr.model.warmup(model);
+final ready = await asr.model.get(model.id);
+print(ready.languages); // Validated by the runtime after warmup.
+await asr.model.unload(ready);
+await asr.model.remove(ready.id);
+```
+
+Recognizers require a compatible VAD. Optional TinyLID and TinyPar bytes are
+validated, installed and retained with the recognizer; they do not enable
+standalone detection or formatting APIs. Keep a custom ID and revision stable
+for the exact source URLs, hashes and compression. The SDK rejects catalog ID
+collisions and an installed custom ID with conflicting provenance. Query
+parameters may authorize a signed request but are removed from persisted
+artifact provenance and SDK diagnostics.
+
+On Web, each source and redirect response must allow cross-origin reads from
+the application origin. A CORS or network denial is reported as
+`downloadFailed`; a browser quota failure is reported as
+`insufficientStorage`. Configure the model host to return the required CORS
+headers, or use an HTTPS CDN that exposes the artifacts to the app origin.
+Selected files, byte inputs and assets never trigger a model download.
 
 Progress includes download, verification, extraction and installation phases.
 Unknown totals and fractions remain null. Identical artifacts and model-level

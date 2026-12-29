@@ -2,7 +2,9 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
@@ -18,6 +20,108 @@ import 'model_catalog_fixtures.dart';
 
 void main() {
   group('Web catalog store', () {
+    test(
+      'installs a verified custom model pair and persists its provenance',
+      () async {
+        final id = 'custom-web-${DateTime.now().microsecondsSinceEpoch}';
+        final tinypar = Uint8List.fromList([...'TPAR4'.codeUnits, 0, 0, 0, 1]);
+        final responses = <String, Uint8List>{
+          '/recognizer.tzf': fixtureEnglishRecognizer,
+          '/vad.onnx': fixtureVad,
+          '/tinylid.bin': fixtureTinyLid,
+          '/tinypar.bin': tinypar,
+        };
+        var requests = 0;
+        final storage = await BrowserModelStorage.open(
+          preference: BrowserStoragePreference.indexedDbForTesting,
+        );
+        final store = WebModelStore(
+          ownerToken: Object(),
+          storageFactory: () async => storage,
+          catalogFactory: () async =>
+              ModelCatalog.parse(fixtureModelCatalogJson()),
+          workerFactory: () async => throw StateError(
+            'Installing a custom model must not initialize a Web worker.',
+          ),
+          downloader: ModelArtifactDownloader(
+            client: MockClient((request) async {
+              requests++;
+              return http.Response.bytes(responses[request.url.path]!, 200);
+            }),
+            temporaryStorageFactory: () async => storage,
+          ),
+        );
+        var storeDisposed = false;
+
+        try {
+          final recognizerUri = Uri.https(
+            'models.example.test',
+            '/recognizer.tzf',
+            {'signature': 'private-token'},
+          );
+          final vadUri = Uri.https('models.example.test', '/vad.onnx');
+          final tinylidUri = Uri.https('models.example.test', '/tinylid.bin');
+          final tinyparUri = Uri.https('models.example.test', '/tinypar.bin');
+          final installed = await store.downloadFromUrl(
+            recognizerUri,
+            id: id,
+            sha256: sha256.convert(fixtureEnglishRecognizer).toString(),
+            revision: 'web-revision-1',
+            vadUri: vadUri,
+            vadSha256: sha256.convert(fixtureVad).toString(),
+            tinylidUri: tinylidUri,
+            tinylidSha256: sha256.convert(fixtureTinyLid).toString(),
+            tinyparUri: tinyparUri,
+            tinyparSha256: sha256.convert(tinypar).toString(),
+          );
+          expect(installed.sourceKind, ModelSourceKind.customUrl);
+          expect(installed.isInstalled, isTrue);
+          expect(installed.isLoaded, isFalse);
+          expect(installed.artifacts.map((item) => item.name), [
+            'recognizer',
+            'vad',
+            'tinylid',
+            'tinypar',
+          ]);
+          expect(requests, 4);
+
+          await store.dispose();
+          storeDisposed = true;
+          final reopenedStorage = await BrowserModelStorage.open(
+            preference: BrowserStoragePreference.indexedDbForTesting,
+          );
+          final reopenedStore = WebModelStore(
+            ownerToken: Object(),
+            storageFactory: () async => reopenedStorage,
+            catalogFactory: () async =>
+                ModelCatalog.parse(fixtureModelCatalogJson()),
+            workerFactory: () async => throw StateError(
+              'Reading a custom install must not initialize a Web worker.',
+            ),
+          );
+          try {
+            final persisted = await reopenedStore.get(id);
+            expect(persisted.sourceKind, ModelSourceKind.customUrl);
+            expect(persisted.revision, 'web-revision-1');
+            expect(persisted.artifacts.map((item) => item.name), [
+              'recognizer',
+              'vad',
+              'tinylid',
+              'tinypar',
+            ]);
+            expect(persisted.artifacts.first.sourceUri.query, isEmpty);
+            expect(await reopenedStore.isInstalled(id), isTrue);
+            await reopenedStore.remove(id);
+            expect(await reopenedStore.isInstalled(id), isFalse);
+          } finally {
+            await reopenedStore.dispose();
+          }
+        } finally {
+          if (!storeDisposed) await store.dispose();
+        }
+      },
+    );
+
     test('keeps an older installed auxiliary model inspectable after catalog update', () async {
       final modelPrefix = 'auxiliary-${DateTime.now().microsecondsSinceEpoch}-';
       final modelId = '${modelPrefix}tinylid';
