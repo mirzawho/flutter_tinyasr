@@ -7,8 +7,8 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-07d24f687447dfe0';
-const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128 KiB.
+const WORKER_BUILD_ID = 'tinyasr-worker-bdf9068ad51ff36d';
+const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
 const ERROR_BUFFER_BYTES = 2_048;
 
 let instanceId = null;
@@ -169,6 +169,8 @@ async function initialize(message) {
   const required = [
     'memory', 'tinyasr_alloc', 'tinyasr_dealloc', 'tinyasr_version',
     'tinyasr_load', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
+    'tinyasr_clock', 'tinyasr_session_new', 'tinyasr_session_push',
+    'tinyasr_session_finish', 'tinyasr_session_free',
     'tinyasr_file_new', 'tinyasr_file_push',
     'tinyasr_file_finish', 'tinyasr_file_next', 'tinyasr_file_free',
   ];
@@ -277,7 +279,50 @@ function beginRecognition(message) {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
   const operationId = `${instanceId}:${message.id}`;
-  activeOperation = { id: operationId, modelId: message.modelId, pointer: filePointer, processing: false, cancelled: false };
+  activeOperation = { id: operationId, modelId: message.modelId, kind: 'file', pointer: filePointer, processing: false, cancelled: false };
+  return { operationId };
+}
+
+function beginLiveSession(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  const modelPointer = getModel(message.modelId);
+  if (typeof message.language !== 'string' || message.language.length === 0 ||
+      typeof message.lowCpu !== 'boolean') {
+    throw fail('unsupportedLanguage', 'A supported language and explicit live-session options are required.');
+  }
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
+  new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+  let sessionPointer = 0;
+  try {
+    sessionPointer = withCString(message.language, (languagePointer) =>
+      exports.tinyasr_session_new(
+        modelPointer,
+        languagePointer,
+        exports.tinyasr_clock(),
+        0,
+        message.lowCpu ? 1 : 0,
+        errorPointer,
+        ERROR_BUFFER_BYTES,
+      ),
+    );
+    if (!sessionPointer) {
+      const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
+      throw fail('unsupportedLanguage', reason);
+    }
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+  }
+  const operationId = `${instanceId}:${message.id}`;
+  activeOperation = {
+    id: operationId,
+    modelId: message.modelId,
+    kind: 'live',
+    pointer: sessionPointer,
+    processing: false,
+    cancelled: false,
+  };
   return { operationId };
 }
 
@@ -315,10 +360,92 @@ function drainSegments(operation) {
 
 function freeOperation(operation) {
   if (operation && operation.pointer && exports) {
-    exports.tinyasr_file_free(operation.pointer);
+    if (operation.kind === 'live') exports.tinyasr_session_free(operation.pointer);
+    else exports.tinyasr_file_free(operation.pointer);
     operation.pointer = 0;
   }
   if (activeOperation === operation) activeOperation = null;
+}
+
+function decodeSessionEvents(pointer) {
+  if (!pointer) return [];
+  let events;
+  try {
+    events = JSON.parse(readCString(pointer));
+  } catch (_) {
+    throw fail('nativeError', 'TinyASR returned malformed live-session event JSON.');
+  }
+  if (!Array.isArray(events)) {
+    throw fail('nativeError', 'TinyASR returned an invalid live-session event list.');
+  }
+  return events;
+}
+
+async function pushLivePcm(message) {
+  ensureInitialized();
+  const operation = activeOperation;
+  if (!operation || operation.kind !== 'live' || operation.id !== message.operationId) {
+    throw fail('sessionClosed', 'The live recognition session is stale or no longer active.');
+  }
+  if (operation.processing) throw fail('resourceBusy', 'The recognition worker is busy.');
+  const samples = message.samples;
+  if (!(samples instanceof Float32Array) || samples.length === 0 ||
+      samples.length > MAX_PCM_SAMPLES_PER_MESSAGE) {
+    throw fail('bufferOverflow', 'Live PCM must contain between 1 and 32,000 float samples.');
+  }
+  for (const sample of samples) {
+    if (!Number.isFinite(sample) || Math.abs(sample) > 1) {
+      throw fail('invalidAudio', 'Live PCM samples must be finite values in [-1, 1].');
+    }
+  }
+  operation.processing = true;
+  try {
+    const pointer = exports.tinyasr_alloc(samples.byteLength);
+    if (!pointer) throw fail('insufficientStorage', 'TinyASR could not allocate live PCM memory.');
+    let events;
+    try {
+      new Float32Array(exports.memory.buffer, pointer, samples.length).set(samples);
+      const encoded = exports.tinyasr_session_push(operation.pointer, pointer, samples.length);
+      events = decodeSessionEvents(encoded);
+    } finally {
+      exports.tinyasr_dealloc(pointer, samples.byteLength);
+    }
+    operation.processing = false;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (operation.cancelled || activeOperation !== operation) {
+      throw fail('cancelled', 'Recognition was cancelled.');
+    }
+    return { events };
+  } catch (error) {
+    operation.processing = false;
+    if (operation.cancelled || error.code === 'cancelled') freeOperation(operation);
+    throw error;
+  }
+}
+
+async function finishLiveSession(message) {
+  ensureInitialized();
+  const operation = activeOperation;
+  if (!operation || operation.kind !== 'live' || operation.id !== message.operationId) {
+    throw fail('sessionClosed', 'The live recognition session is stale or no longer active.');
+  }
+  if (operation.processing) throw fail('resourceBusy', 'The recognition worker is busy.');
+  operation.processing = true;
+  try {
+    const encoded = exports.tinyasr_session_finish(operation.pointer);
+    const events = decodeSessionEvents(encoded);
+    operation.processing = false;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (operation.cancelled || activeOperation !== operation) {
+      throw fail('cancelled', 'Recognition was cancelled.');
+    }
+    freeOperation(operation);
+    return { events };
+  } catch (error) {
+    operation.processing = false;
+    freeOperation(operation);
+    throw error;
+  }
 }
 
 async function pushPcm(message) {
@@ -418,8 +545,11 @@ async function dispatch(message) {
     case 'initialize': return initialize(message);
     case 'loadModel': return loadModel(message);
     case 'beginRecognition': return beginRecognition(message);
+    case 'beginLiveSession': return beginLiveSession(message);
     case 'pushPcm': return pushPcm(message);
+    case 'pushLivePcm': return pushLivePcm(message);
     case 'finishRecognition': return finishRecognition(message);
+    case 'finishLiveSession': return finishLiveSession(message);
     case 'cancel': return cancelOperation(message);
     case 'unloadModel': return unloadModel(message);
     case 'dispose': return dispose();

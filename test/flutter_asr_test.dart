@@ -128,6 +128,72 @@ void main() {
     await asr.dispose();
   });
 
+  test('public streaming is lazy and remains single-subscription', () async {
+    final transcriber = _FakeTranscriber();
+    late _FakeRuntimeBackend backend;
+    final asr = createWithRuntimeBackendForTesting(
+      (ownerToken) => backend = _FakeRuntimeBackend(transcriber, ownerToken),
+      FlutterASR.new,
+    );
+    final model = createAsrModel(
+      ownerToken: backend.ownerToken,
+      id: 'stream-model',
+      name: 'Stream model',
+      kind: ModelKind.recognizer,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['en'],
+    );
+    final updates = asr.transcribe.stream(
+      const Stream<Uint8List>.empty(),
+      model: model,
+      language: 'en',
+      lowCpu: true,
+    );
+
+    expect(transcriber.streamCalls, 0);
+    final completed = updates.toList();
+    expect(await completed, isEmpty);
+    expect(transcriber.streamCalls, 1);
+    expect(transcriber.lastStreamLowCpu, isTrue);
+    expect(transcriber.lastSource, isA<PcmStreamAudioSource>());
+    expect(() => updates.listen((_) {}), throwsA(isA<StateError>()));
+    await asr.dispose();
+  });
+
+  test(
+    'public transcription pause and resume reach its live backend',
+    () async {
+      final backendSource = StreamController<TranscriptUpdate>();
+      final transcriber = _FakeTranscriber()..liveController = backendSource;
+      late _FakeRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) => backend = _FakeRuntimeBackend(transcriber, ownerToken),
+        FlutterASR.new,
+      );
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'stream-model',
+        name: 'Stream model',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+      );
+      final subscription = asr.transcribe
+          .stream(const Stream<Uint8List>.empty(), model: model, language: 'en')
+          .listen((_) {});
+
+      subscription.pause();
+      expect(backendSource.isPaused, isTrue);
+      subscription.resume();
+      await Future<void>.delayed(Duration.zero);
+      expect(backendSource.isPaused, isFalse);
+
+      await subscription.cancel();
+      await asr.dispose();
+      await backendSource.close();
+    },
+  );
+
   test(
     'dispose is idempotent and later calls fail with engineDisposed',
     () async {
@@ -391,9 +457,12 @@ class _CountingLogSource implements LogSource {
 }
 
 class _FakeTranscriber implements TranscriptionBackend {
+  StreamController<TranscriptUpdate>? liveController;
   AudioSource? lastSource;
   AsrModel? lastModel;
   String? lastLanguage;
+  bool? lastStreamLowCpu;
+  int streamCalls = 0;
 
   @override
   Future<Transcript> transcribe(
@@ -419,5 +488,13 @@ class _FakeTranscriber implements TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
-  }) => const Stream<TranscriptUpdate>.empty();
+    bool lowCpu = false,
+  }) {
+    streamCalls++;
+    lastSource = source;
+    lastModel = model;
+    lastLanguage = language;
+    lastStreamLowCpu = lowCpu;
+    return liveController?.stream ?? const Stream<TranscriptUpdate>.empty();
+  }
 }

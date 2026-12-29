@@ -30,9 +30,11 @@ final class _NativeWorker {
   final SendPort _responses;
   final Map<int, ffi.Pointer<tinyasr.tinyasr_models>> _models = {};
   final Map<int, _NativeRecognition> _recognitions = {};
+  final Map<int, _NativeLiveSession> _liveSessions = {};
   final Set<int> _cancelled = {};
   int _nextModelId = 0;
   int _nextRecognitionId = 0;
+  int _nextLiveSessionId = 0;
   int? _activeRequestId;
 
   void cancel(int id) {
@@ -66,6 +68,10 @@ final class _NativeWorker {
         'pushRecognition' => await _pushRecognition(id, arguments),
         'finishRecognition' => await _finishRecognition(id, arguments),
         'cancelRecognition' => _cancelRecognition(arguments),
+        'beginLiveSession' => await _beginLiveSession(id, arguments),
+        'pushLiveSession' => await _pushLiveSession(id, arguments),
+        'finishLiveSession' => await _finishLiveSession(id, arguments),
+        'cancelLiveSession' => _cancelLiveSession(arguments),
         'unloadModel' => _unloadModel(arguments),
         'shutdown' => _shutdown(),
         _ => throw const AsrException(
@@ -367,6 +373,169 @@ final class _NativeWorker {
     return null;
   }
 
+  Future<int> _beginLiveSession(int requestId, Map arguments) async {
+    _ensureCompatible();
+    if (_recognitions.isNotEmpty || _liveSessions.isNotEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The native worker already has an active recognition session.',
+      );
+    }
+    final modelId = arguments['modelId'];
+    final language = arguments['language'];
+    final lowCpu = arguments['lowCpu'];
+    if (modelId is! int || language is! String || language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit model and recognition language are required.',
+      );
+    }
+    if (lowCpu is! bool) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native worker received an invalid live-session option.',
+      );
+    }
+    final model = _models[modelId];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native worker does not own this model handle.',
+      );
+    }
+
+    final languagePointer = language.toNativeUtf8(allocator: calloc);
+    final errorBuffer = calloc<ffi.Char>(512);
+    ffi.Pointer<tinyasr.tinyasr_session> session = ffi.nullptr;
+    try {
+      session = tinyasr.tinyasr_session_new(
+        model,
+        languagePointer.cast<ffi.Char>(),
+        ffi.nullptr,
+        0,
+        lowCpu ? 1 : 0,
+        errorBuffer,
+        512,
+      );
+    } finally {
+      calloc.free(languagePointer);
+      calloc.free(errorBuffer);
+    }
+    if (session == ffi.nullptr) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'The selected model does not support this language.',
+      );
+    }
+    try {
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      final sessionId = ++_nextLiveSessionId;
+      _liveSessions[sessionId] = _NativeLiveSession(modelId, session);
+      return sessionId;
+    } on Object {
+      tinyasr.tinyasr_session_free(session);
+      rethrow;
+    }
+  }
+
+  Future<List<Object?>> _pushLiveSession(int requestId, Map arguments) async {
+    _ensureCompatible();
+    final sessionId = arguments['sessionId'];
+    final transferred = arguments['pcm'];
+    if (sessionId is! int || transferred is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received invalid live PCM input.',
+      );
+    }
+    final liveSession = _liveSessions[sessionId];
+    if (liveSession == null) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native live session is no longer active.',
+      );
+    }
+    final pcm = transferred.materialize().asFloat32List();
+    if (pcm.isEmpty ||
+        pcm.length > 32000 ||
+        pcm.any((sample) => !sample.isFinite || sample.abs() > 1)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'A live PCM chunk must contain at most 32,000 finite normalized samples.',
+      );
+    }
+    _checkCancelled(requestId);
+    final nativePcm = calloc<ffi.Float>(pcm.length);
+    ffi.Pointer<ffi.Char> encoded = ffi.nullptr;
+    try {
+      nativePcm.asTypedList(pcm.length).setRange(0, pcm.length, pcm);
+      encoded = tinyasr.tinyasr_session_push(
+        liveSession.session,
+        nativePcm,
+        pcm.length,
+      );
+    } finally {
+      calloc.free(nativePcm);
+    }
+    await Future<void>.delayed(Duration.zero);
+    _checkCancelled(requestId);
+    return _decodeEvents(encoded);
+  }
+
+  Future<List<Object?>> _finishLiveSession(int requestId, Map arguments) async {
+    _ensureCompatible();
+    final sessionId = arguments['sessionId'];
+    if (sessionId is! int) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native live session is no longer active.',
+      );
+    }
+    final liveSession = _liveSessions[sessionId];
+    if (liveSession == null) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native live session is no longer active.',
+      );
+    }
+    try {
+      _checkCancelled(requestId);
+      final encoded = tinyasr.tinyasr_session_finish(liveSession.session);
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      return _decodeEvents(encoded);
+    } finally {
+      _freeLiveSession(sessionId);
+    }
+  }
+
+  Object? _cancelLiveSession(Map arguments) {
+    final sessionId = arguments['sessionId'];
+    if (sessionId is! int) return null;
+    _freeLiveSession(sessionId);
+    return null;
+  }
+
+  List<Object?> _decodeEvents(ffi.Pointer<ffi.Char> encoded) {
+    if (encoded == ffi.nullptr) return const [];
+    final decoded = jsonDecode(encoded.cast<Utf8>().toDartString());
+    if (decoded is! List) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'TinyASR returned malformed live transcript events.',
+      );
+    }
+    return decoded.cast<Object?>();
+  }
+
+  void _freeLiveSession(int sessionId) {
+    final liveSession = _liveSessions.remove(sessionId);
+    if (liveSession != null) {
+      tinyasr.tinyasr_session_free(liveSession.session);
+    }
+  }
+
   List<Map<String, Object?>> _drainWords(
     ffi.Pointer<tinyasr.tinyasr_file> file,
   ) {
@@ -475,6 +644,9 @@ final class _NativeWorker {
   }
 
   Object? _shutdown() {
+    for (final sessionId in _liveSessions.keys.toList()) {
+      _freeLiveSession(sessionId);
+    }
     for (final recognitionId in _recognitions.keys.toList()) {
       _freeRecognition(recognitionId);
     }
@@ -523,4 +695,11 @@ final class _NativeRecognition {
 
   final int modelId;
   final ffi.Pointer<tinyasr.tinyasr_file> file;
+}
+
+final class _NativeLiveSession {
+  const _NativeLiveSession(this.modelId, this.session);
+
+  final int modelId;
+  final ffi.Pointer<tinyasr.tinyasr_session> session;
 }

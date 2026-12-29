@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
 import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_events.dart';
 import '../../transcribe/transcription_session.dart';
 import 'native_worker_entrypoint.dart';
 
@@ -22,6 +23,15 @@ final class NativeModelHandle {
 
 final class NativeWorkerRecognitionHandle {
   NativeWorkerRecognitionHandle._(this._ownerToken, this._id, this._modelId);
+
+  final Object _ownerToken;
+  final int _id;
+  final int _modelId;
+  bool _released = false;
+}
+
+final class NativeWorkerLiveSessionHandle {
+  NativeWorkerLiveSessionHandle._(this._ownerToken, this._id, this._modelId);
 
   final Object _ownerToken;
   final int _id;
@@ -70,6 +80,7 @@ final class NativeWorkerClient {
   bool _isolateExited = false;
   Future<void>? _disposeFuture;
   NativeWorkerRecognitionHandle? _activeRecognition;
+  NativeWorkerLiveSessionHandle? _activeLiveSession;
 
   static Future<NativeWorkerClient> start() async {
     final readyPort = ReceivePort();
@@ -243,6 +254,98 @@ final class NativeWorkerClient {
     }
   }
 
+  Future<NativeWorkerLiveSession> beginLiveSession(
+    NativeModelHandle model,
+    String language, {
+    required bool lowCpu,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (_activeRecognition != null || _activeLiveSession != null) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The native worker already has an active recognition session.',
+      );
+    }
+    final value = await _request(
+      'beginLiveSession',
+      arguments: {'modelId': model._id, 'language': language, 'lowCpu': lowCpu},
+      activeModelId: model._id,
+    );
+    if (value is! int || value <= 0) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native worker returned an invalid live-session handle.',
+      );
+    }
+    final handle = NativeWorkerLiveSessionHandle._(
+      _ownerToken,
+      value,
+      model._id,
+    );
+    _activeLiveSession = handle;
+    return NativeWorkerLiveSession._(this, handle);
+  }
+
+  Future<List<TranscriptionEvent>> pushLiveSession(
+    NativeWorkerLiveSessionHandle session,
+    Float32List samples,
+  ) async {
+    _checkLiveSession(session);
+    if (samples.isEmpty || samples.length > 32000) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A live recognition chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    final value = await _request(
+      'pushLiveSession',
+      arguments: {
+        'sessionId': session._id,
+        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+      },
+      activeModelId: session._modelId,
+    );
+    return TranscriptionEvent.parseList(value);
+  }
+
+  Future<List<TranscriptionEvent>> finishLiveSession(
+    NativeWorkerLiveSessionHandle session,
+  ) async {
+    _checkLiveSession(session);
+    try {
+      final value = await _request(
+        'finishLiveSession',
+        arguments: {'sessionId': session._id},
+        activeModelId: session._modelId,
+      );
+      return TranscriptionEvent.parseList(value);
+    } finally {
+      session._released = true;
+      if (identical(_activeLiveSession, session)) _activeLiveSession = null;
+    }
+  }
+
+  Future<void> cancelLiveSession(NativeWorkerLiveSessionHandle session) async {
+    if (session._released || _isDisposed || _isolateExited) return;
+    _checkLiveSession(session, allowClosing: true);
+    try {
+      await _request(
+        'cancelLiveSession',
+        arguments: {'sessionId': session._id},
+        activeModelId: session._modelId,
+      );
+    } finally {
+      session._released = true;
+      if (identical(_activeLiveSession, session)) _activeLiveSession = null;
+    }
+  }
+
   Future<List<TranscriptWord>> pushRecognition(
     NativeWorkerRecognitionHandle recognition,
     Float32List samples, {
@@ -314,7 +417,8 @@ final class NativeWorkerClient {
   Future<void> unloadModel(NativeModelHandle model) async {
     _checkModel(model);
     if (_activeModelId == model._id ||
-        _activeRecognition?._modelId == model._id) {
+        _activeRecognition?._modelId == model._id ||
+        _activeLiveSession?._modelId == model._id) {
       throw const AsrException(
         AsrExceptionCode.modelInUse,
         'The native model is being used by an active operation.',
@@ -360,6 +464,25 @@ final class NativeWorkerClient {
       throw const AsrException(
         AsrExceptionCode.sessionClosed,
         'The native recognition session is no longer active.',
+      );
+    }
+  }
+
+  void _checkLiveSession(
+    NativeWorkerLiveSessionHandle session, {
+    bool allowClosing = false,
+  }) {
+    if (!allowClosing) _ensureOpen();
+    if (!identical(session._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native live session belongs to a different worker.',
+      );
+    }
+    if (session._released || !identical(_activeLiveSession, session)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native live session is no longer active.',
       );
     }
   }
@@ -573,6 +696,24 @@ final class NativeWorkerRecognitionSession implements TranscriptionSession {
 
   @override
   Future<void> cancel() => _worker.cancelRecognition(_handle);
+}
+
+final class NativeWorkerLiveSession implements LiveTranscriptionSession {
+  NativeWorkerLiveSession._(this._worker, this._handle);
+
+  final NativeWorkerClient _worker;
+  final NativeWorkerLiveSessionHandle _handle;
+
+  @override
+  Future<List<TranscriptionEvent>> push(Float32List samples) =>
+      _worker.pushLiveSession(_handle, samples);
+
+  @override
+  Future<List<TranscriptionEvent>> finish() =>
+      _worker.finishLiveSession(_handle);
+
+  @override
+  Future<void> cancel() => _worker.cancelLiveSession(_handle);
 }
 
 Never _throwCancelled() => throw const AsrException(

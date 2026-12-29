@@ -352,6 +352,26 @@ final class WebModelStore extends ModelStore {
     );
   });
 
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    AsrModel model,
+    String language, {
+    required bool lowCpu,
+  }) => _exclusive(() async {
+    final record = await _recordFor(model);
+    final runtime = record.runtime;
+    if (record.activeUses <= 0 || runtime == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The recognizer must be held by an active operation lease.',
+      );
+    }
+    return runtime.worker.startLiveSession(
+      runtime.handle,
+      language,
+      lowCpu: lowCpu,
+    );
+  });
+
   @override
   Future<void> dispose() => _disposeFuture ??= _dispose();
 

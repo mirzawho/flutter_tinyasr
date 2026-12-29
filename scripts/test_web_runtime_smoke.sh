@@ -148,5 +148,19 @@ run_browser_smoke() {
   fi
 }
 
-run_browser_smoke JavaScript js
-run_browser_smoke Dart-Wasm wasm
+case "${TINYASR_WEB_SMOKE_BACKEND:-both}" in
+  both)
+    run_browser_smoke JavaScript js
+    run_browser_smoke Dart-Wasm wasm
+    ;;
+  JavaScript)
+    run_browser_smoke JavaScript js
+    ;;
+  Dart-Wasm)
+    run_browser_smoke Dart-Wasm wasm
+    ;;
+  *)
+    echo "TINYASR_WEB_SMOKE_BACKEND must be both, JavaScript, or Dart-Wasm." >&2
+    exit 2
+    ;;
+esac

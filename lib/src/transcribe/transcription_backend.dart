@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:typed_data';
 
 import '../audio/audio_input_reader.dart';
 import '../audio/audio_source.dart';
+import '../audio/pcm_normalizer.dart';
 import '../cancellation/cancellation_token.dart';
 import '../errors/asr_exception.dart';
 import '../model/asr_model.dart';
 import '../runtime/runtime_backend.dart';
 import 'transcript.dart';
+import 'transcript_text.dart';
 import 'transcription_session.dart';
+import 'transcription_events.dart';
 
 typedef TranscriptionSessionFactory = Future<TranscriptionSession> Function(
   AsrModel model,
@@ -17,9 +22,10 @@ typedef TranscriptionSessionFactory = Future<TranscriptionSession> Function(
 
 /// Shared bounded audio-to-transcript pipeline for native and Web workers.
 final class PcmTranscriptionBackend implements TranscriptionBackend {
-  PcmTranscriptionBackend(this._startSession);
+  PcmTranscriptionBackend(this._startSession, {this.startLiveSession});
 
   final TranscriptionSessionFactory _startSession;
+  final TranscriptionLiveSessionFactory? startLiveSession;
 
   @override
   Future<Transcript> transcribe(
@@ -156,12 +162,14 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
-  }) => Stream<TranscriptUpdate>.error(
-    const AsrException(
-      AsrExceptionCode.runtimeUnavailable,
-      'Streaming recognition is tracked separately and is not implemented yet.',
-    ),
-  );
+    bool lowCpu = false,
+  }) => _LivePcmTranscriptionStream(
+    source: source,
+    model: model,
+    language: language,
+    lowCpu: lowCpu,
+    startSession: startLiveSession,
+  ).stream;
 }
 
 void _reportProgress(
@@ -214,17 +222,7 @@ void _reportCompletedProgress(
 Duration _durationForSamples(int samples) =>
     Duration(microseconds: (samples * 1000000 / 16000).round());
 
-String _joinText(List<TranscriptWord> words) {
-  final text = StringBuffer();
-  var hasText = false;
-  for (final word in words) {
-    if (word.text.isEmpty) continue;
-    if (hasText && !word.join) text.write(' ');
-    text.write(word.text);
-    hasText = true;
-  }
-  return text.toString();
-}
+String _joinText(List<TranscriptWord> words) => joinTranscriptWords(words);
 
 void _throwIfCancelled(CancellationToken? cancellation) {
   if (cancellation?.isCancelled ?? false) {
@@ -233,4 +231,383 @@ void _throwIfCancelled(CancellationToken? cancellation) {
       'Transcription was cancelled.',
     );
   }
+}
+
+final class _LivePcmTranscriptionStream {
+  _LivePcmTranscriptionStream({
+    required this.source,
+    required this.model,
+    required this.language,
+    required this.lowCpu,
+    required this.startSession,
+  });
+
+  final PcmStreamAudioSource source;
+  final AsrModel model;
+  final String language;
+  final bool lowCpu;
+  final TranscriptionLiveSessionFactory? startSession;
+
+  late final StreamController<TranscriptUpdate> _controller =
+      StreamController<TranscriptUpdate>(
+        sync: true,
+        onListen: _onListen,
+        onPause: _onPause,
+        onResume: _onResume,
+        onCancel: _onCancel,
+      );
+
+  Stream<TranscriptUpdate> get stream => _controller.stream;
+
+  PcmNormalizer? _normalizer;
+  PcmInputFormat? _format;
+  LiveTranscriptionSession? _session;
+  StreamSubscription<Uint8List>? _inputSubscription;
+  final ListQueue<_QueuedPcmInput> _pendingInput = ListQueue<_QueuedPcmInput>();
+  final Stopwatch _elapsed = Stopwatch();
+  Iterator<Float32List>? _currentPcmIterator;
+  TranscriptEventReducer? _reducer;
+  Completer<void>? _pumpSettled;
+  Completer<void>? _failureSettled;
+  Object? _pendingFailure;
+  StackTrace? _pendingFailureStack;
+  int _pendingInputSamples = 0;
+  int _processingMicros = 0;
+  int _inferenceMicros = 0;
+  bool _inputDone = false;
+  bool _normalizerFinished = false;
+  bool _inputPaused = false;
+  bool _pumping = false;
+  bool _cancelled = false;
+  bool _terminal = false;
+  bool _sessionFinished = false;
+  bool _failureSettling = false;
+  Future<void>? _startFuture;
+
+  void _onListen() {
+    _elapsed.start();
+    _startFuture = _start();
+    unawaited(_startFuture!);
+  }
+
+  Future<void> _start() async {
+    try {
+      if (model.kind != ModelKind.recognizer) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'Streaming transcription requires a recognizer model.',
+        );
+      }
+      if (language.trim().isEmpty || !model.languages.contains(language)) {
+        throw const AsrException(
+          AsrExceptionCode.unsupportedLanguage,
+          'The selected model does not list the requested language.',
+        );
+      }
+      final factory = startSession;
+      if (factory == null) {
+        throw const AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'Live streaming is unavailable on this runtime.',
+        );
+      }
+      final format = PcmInputFormat(
+        sampleRate: source.sampleRate,
+        channels: source.channels,
+        encoding: source.encoding,
+      );
+      _format = format;
+      _normalizer = PcmNormalizer(format);
+      _reducer = TranscriptEventReducer(language: language);
+      final session = await factory(model, language, lowCpu: lowCpu);
+      _session = session;
+      if (_cancelled) {
+        await session.cancel();
+        return;
+      }
+      _inputSubscription = source.chunks.listen(
+        _onInput,
+        onError: _onInputError,
+        onDone: _onInputDone,
+        cancelOnError: false,
+      );
+      if (_controller.isPaused && !source.chunks.isBroadcast) {
+        _inputPaused = true;
+        _inputSubscription?.pause();
+      }
+    } on Object catch (error, stackTrace) {
+      _fail(error, stackTrace);
+    }
+  }
+
+  void _onInput(Uint8List bytes) {
+    if (_terminal || _cancelled) return;
+    if (!_enqueueInput(bytes)) return;
+    _schedulePump();
+  }
+
+  bool _enqueueInput(Uint8List bytes) {
+    if (bytes.isEmpty) return true;
+    final format = _format;
+    if (format == null) return false;
+    final estimatedSamples =
+        (bytes.length *
+                normalizedPcmSampleRate /
+                (format.sampleRate * format.frameBytes))
+            .ceil() +
+        1;
+    final startsImmediately =
+        !_pumping && _pendingInput.isEmpty && !_controller.isPaused;
+    if (!startsImmediately &&
+        _pendingInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
+      _fail(
+        const AsrException(
+          AsrExceptionCode.bufferOverflow,
+          'Live PCM exceeded the two-second normalized input queue.',
+        ),
+        StackTrace.current,
+      );
+      return false;
+    }
+    final accountedSamples = estimatedSamples > maxNormalizedChunkSamples
+        ? maxNormalizedChunkSamples
+        : estimatedSamples;
+    _pendingInput.addLast(_QueuedPcmInput(bytes, accountedSamples));
+    _pendingInputSamples += accountedSamples;
+    if (_pendingInputSamples >= maxNormalizedChunkSamples &&
+        !source.chunks.isBroadcast) {
+      _pauseInput();
+    }
+    return true;
+  }
+
+  void _onInputError(Object error, StackTrace stackTrace) =>
+      _fail(error, stackTrace);
+
+  void _onInputDone() {
+    if (_terminal || _cancelled) return;
+    _inputDone = true;
+    _schedulePump();
+  }
+
+  void _schedulePump() {
+    if (_pumping || _terminal || _cancelled || _controller.isPaused) return;
+    if (_pendingFailure != null) {
+      unawaited(_settleFailure());
+      return;
+    }
+    if (_pendingInput.isEmpty && _currentPcmIterator == null && !_inputDone) {
+      return;
+    }
+    _pumping = true;
+    _pumpSettled = Completer<void>();
+    unawaited(_pump());
+  }
+
+  Future<void> _pump() async {
+    try {
+      while (!_terminal && !_cancelled && !_controller.isPaused) {
+        if (_pendingFailure != null) return;
+        if (_currentPcmIterator == null) {
+          if (_pendingInput.isNotEmpty) {
+            final queued = _pendingInput.removeFirst();
+            _pendingInputSamples -= queued.accountedSamples;
+            if (_inputPaused &&
+                _pendingInputSamples < maxNormalizedChunkSamples) {
+              _resumeInput();
+            }
+            _currentPcmIterator = _normalizer!.add(queued.bytes).iterator;
+            continue;
+          }
+          if (_inputDone && !_normalizerFinished) {
+            _normalizerFinished = true;
+            _currentPcmIterator = _normalizer!.finish().iterator;
+            continue;
+          }
+          break;
+        }
+        final decode = Stopwatch()..start();
+        final hasSamples = _currentPcmIterator!.moveNext();
+        decode.stop();
+        _processingMicros += decode.elapsedMicroseconds;
+        if (!hasSamples) {
+          _currentPcmIterator = null;
+          continue;
+        }
+        final inference = Stopwatch()..start();
+        final events = await _session!.push(_currentPcmIterator!.current);
+        inference.stop();
+        _inferenceMicros += inference.elapsedMicroseconds;
+        if (_pendingFailure != null || _cancelled) return;
+        for (final event in events) {
+          _controller.add(_reducer!.apply(event));
+        }
+      }
+
+      if (_inputDone &&
+          _pendingInput.isEmpty &&
+          _currentPcmIterator == null &&
+          _normalizerFinished &&
+          !_terminal &&
+          !_cancelled) {
+        final inference = Stopwatch()..start();
+        final events = await _session!.finish();
+        inference.stop();
+        _inferenceMicros += inference.elapsedMicroseconds;
+        if (_pendingFailure != null || _cancelled) return;
+        for (final event in events) {
+          _controller.add(_reducer!.apply(event));
+        }
+        _sessionFinished = true;
+        _elapsed.stop();
+        final audioDuration = _normalizer!.sourceDuration;
+        final processingDuration = Duration(
+          microseconds: _processingMicros + _inferenceMicros,
+        );
+        final elapsedDuration = _elapsed.elapsed;
+        final audioSeconds = audioDuration.inMicroseconds / 1000000;
+        final processingSeconds = processingDuration.inMicroseconds / 1000000;
+        final metrics = TranscriptMetrics(
+          audioDuration: audioDuration,
+          processingDuration: processingDuration,
+          inferenceDuration: Duration(microseconds: _inferenceMicros),
+          elapsedDuration: elapsedDuration,
+          realtimeFactor: audioSeconds > 0 && processingSeconds > 0
+              ? processingSeconds / audioSeconds
+              : null,
+          speedMultiplier: audioSeconds > 0 && processingSeconds > 0
+              ? audioSeconds / processingSeconds
+              : null,
+        );
+        _terminal = true;
+        _controller.add(_reducer!.finish(metrics: metrics));
+        unawaited(_controller.close());
+      }
+    } on Object catch (error, stackTrace) {
+      _fail(error, stackTrace);
+    } finally {
+      _pumping = false;
+      if (!(_pumpSettled?.isCompleted ?? true)) _pumpSettled!.complete();
+      if (_pendingFailure != null && !_cancelled) {
+        unawaited(_settleFailure());
+      } else if (!_terminal && !_cancelled && !_controller.isPaused) {
+        _schedulePump();
+      }
+    }
+  }
+
+  void _pauseInput() {
+    if (_inputPaused || source.chunks.isBroadcast) return;
+    _inputPaused = true;
+    _inputSubscription?.pause();
+  }
+
+  void _resumeInput() {
+    if (!_inputPaused) return;
+    _inputPaused = false;
+    _inputSubscription?.resume();
+  }
+
+  void _onPause() {
+    _pauseInput();
+  }
+
+  void _onResume() {
+    _resumeInput();
+    _schedulePump();
+  }
+
+  void _fail(Object error, StackTrace stackTrace) {
+    if (_terminal || _cancelled || _pendingFailure != null) return;
+    _pendingFailure = error;
+    _pendingFailureStack = stackTrace;
+    _failureSettled = Completer<void>();
+    final cancellation = _inputSubscription?.cancel();
+    if (_pumping) {
+      if (cancellation != null) unawaited(cancellation);
+    } else {
+      unawaited(_settleFailure(cancellation));
+    }
+  }
+
+  Future<void> _settleFailure([Future<void>? inputCancellation]) async {
+    if (_terminal || _cancelled || _pumping || _failureSettling) return;
+    _failureSettling = true;
+    _terminal = true;
+    try {
+      try {
+        await (inputCancellation ?? _inputSubscription?.cancel());
+      } on Object {
+        // Preserve the original input/runtime failure and still free the session.
+      }
+      if (!_sessionFinished) {
+        try {
+          await _session?.cancel();
+        } on Object {
+          // Keep the original stream failure visible.
+        }
+      }
+      _elapsed.stop();
+      final error = _pendingFailure;
+      if (error != null && !_cancelled) {
+        _controller.addError(error, _pendingFailureStack ?? StackTrace.current);
+      }
+      unawaited(_controller.close());
+    } finally {
+      _failureSettling = false;
+      if (!(_failureSettled?.isCompleted ?? true)) _failureSettled!.complete();
+    }
+  }
+
+  Future<void> _onCancel() async {
+    if (_pendingFailure != null) {
+      _cancelled = true;
+      _terminal = true;
+      _elapsed.stop();
+      try {
+        await _inputSubscription?.cancel();
+      } on Object {
+        // Continue waiting for in-flight native work and release its session.
+      }
+      final pumpSettled = _pumpSettled;
+      if (pumpSettled != null && !pumpSettled.isCompleted) {
+        await pumpSettled.future;
+      }
+      final failureSettled = _failureSettled;
+      if (_failureSettling &&
+          failureSettled != null &&
+          !failureSettled.isCompleted) {
+        await failureSettled.future;
+      } else {
+        if (!_sessionFinished) await _session?.cancel();
+        if (failureSettled != null && !failureSettled.isCompleted) {
+          failureSettled.complete();
+        }
+      }
+      return;
+    }
+    if (_terminal) return;
+    _cancelled = true;
+    _terminal = true;
+    _elapsed.stop();
+    final starting = _startFuture;
+    if (starting != null) await starting;
+    try {
+      await _inputSubscription?.cancel();
+    } on Object {
+      // Continue waiting for in-flight native work and release its session.
+    }
+    final pumpSettled = _pumpSettled;
+    if (pumpSettled != null && !pumpSettled.isCompleted) {
+      await pumpSettled.future;
+    }
+    if (!_sessionFinished) await _session?.cancel();
+  }
+}
+
+final class _QueuedPcmInput {
+  const _QueuedPcmInput(this.bytes, this.accountedSamples);
+
+  final Uint8List bytes;
+  final int accountedSamples;
 }

@@ -35,7 +35,7 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 - One public package with `FlutterASR()` and `model`, `transcribe`, `language` and `monitor` namespaces.
 - Explicit model and per-operation language selection. No default recognizer or implicit model download.
 - Compatible bring-your-own models from selected files, memory, Flutter assets and explicitly requested HTTPS sources.
-- File, encoded-byte and raw PCM one-shot transcription. Live streaming (#4), monitoring and structured diagnostics remain planned.
+- File, encoded-byte, raw PCM one-shot and live PCM streaming transcription. Native macOS arm64 and Chrome 159 JavaScript/Wasm inference evidence is recorded separately; monitoring and structured diagnostics remain planned.
 - Private native FFI and Web Worker/Wasm execution boundaries. Applications do not manage Rust, pointers, workers or native sessions.
 - No audio, transcripts or metrics uploaded to a service; no mandatory recorder or telemetry dependency.
 
