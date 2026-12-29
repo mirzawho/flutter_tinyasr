@@ -183,7 +183,10 @@ def _set_bundle_read_only(
     return None
 
 
-def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
+def _assert_bundle_read_only(
+    bundle: pathlib.Path,
+    executable: pathlib.Path,
+) -> None:
     probe = bundle / f".tinyasr-write-probe-{os.getpid()}"
     try:
         probe.write_bytes(b"the release bundle must remain read-only")
@@ -192,18 +195,8 @@ def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
     else:
         probe.unlink(missing_ok=True)
         raise RuntimeError("The relocated Windows release bundle still accepts writes.")
-    binary = next(
-        (
-            file
-            for file in bundle.rglob("*")
-            if file.is_file() and file.suffix.lower() in {".dll", ".exe"}
-        ),
-        None,
-    )
-    if binary is None:
-        raise RuntimeError("The relocated Windows bundle has no executable or DLL to check.")
     try:
-        with binary.open("r+b"):
+        with executable.open("r+b"):
             pass
     except PermissionError:
         return
@@ -391,7 +384,10 @@ def main() -> int:
 
         original_modes = _set_bundle_read_only(moved_bundle, read_only=True)
         try:
-            _assert_bundle_read_only(moved_bundle)
+            _assert_bundle_read_only(
+                moved_bundle,
+                moved_bundle / "consumer.exe",
+            )
             _run_consumer(
                 moved_bundle / "consumer.exe",
                 env=run_env,
