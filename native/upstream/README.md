@@ -54,6 +54,14 @@ At this revision, `Cargo.toml` identifies crate `tinyasr` version `0.1.0`, editi
 
 The complete model/asset license decision is still a release gate. No model file is included in this repository. See the [source decision](../../docs/decisions/0002-pinned-upstream-and-artifact-identity.md) and [distribution specification](../../docs/specs/distribution.md).
 
+## Linux x86_64 candidate
+
+`scripts/build_linux_candidate.sh` is constrained to a native Ubuntu 22.04 x86_64 host with glibc 2.35, Rust/Cargo 1.98.1, GCC 11.4.0 and GNU binutils 2.38. It builds `x86_64-unknown-linux-gnu` with the generic `x86-64` CPU target, links an explicit C API shared object, and refuses another distribution, architecture or toolchain. The recipe validates the locked upstream source and patch, runs the upstream tests, and checks the final ELF machine, all 39 header exports, dynamic dependencies, lack of embedded RPATH/RUNPATH and maximum glibc symbol version. It writes the ignored `native/artifacts/linux-x86_64/libtinyasr.so`, SHA-256 sidecar and target identity JSON. No generated library is committed.
+
+The Flutter code-assets hook accepts that file only for Linux x86_64. It checks the checksum, little-endian ELF64 machine identity, TinyASR revision, API 10 and glibc baseline before registering the same `tinyasr` asset ID used on native platforms. A missing, corrupt or wrong-architecture candidate fails the Linux consumer build with an actionable error. The package does not search the current directory or `LD_LIBRARY_PATH`; Flutter bundles the shared library with the application.
+
+The first hosted execution and relocated clean-consumer result are recorded in the Issue #25 pull request and `docs/testing.md`. Until that native Ubuntu run passes, the recipe and target identity are not a Linux support claim.
+
 ## Custom model compatibility
 
 The upstream header lists supported model formats, but file extensions alone are not compatibility proof. The runtime validates model bytes and metadata during load. A caller-supplied recognizer still needs a compatible `.tzf` format and its required VAD; arbitrary ONNX/PyTorch recognizers are outside this upstream contract. Native and Web artifacts must each match the recorded runtime/API identity, while target-specific linkage, toolchain and browser/native behavior are qualified separately. A failed runtime load remains an explicit incompatibility error.

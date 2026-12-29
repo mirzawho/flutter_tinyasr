@@ -12,7 +12,7 @@ Each platform is first-class. Track evidence independently; a result in one colu
 | iOS | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
 | macOS | Yes | Not verified | Not verified | N/A | N/A | Not verified |
 | Windows | Yes | Not verified | Not verified | N/A | N/A | Not verified |
-| Linux | Yes | Not verified | Not verified | N/A | N/A | Not verified |
+| Linux | Yes | Ubuntu 22.04 x86_64 candidate pipeline prepared; first CI validation pending | Not verified | N/A | N/A | Not verified |
 | Web | Yes | Not verified | Not verified | N/A | Not verified | N/A |
 
 Build means artifact/link success. Runtime/inference is an executed target-runtime smoke or inference path and is not inferred from build success. Emulator/simulator, browser and physical-device runs are recorded in their own columns and remain distinct.

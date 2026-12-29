@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,8 +17,10 @@ import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
 
 void main() {
   final smokeDirectory = Platform.environment['TINYASR_SMOKE_DIR'];
-  final skipReason = !Platform.isMacOS || smokeDirectory == null
-      ? 'Requires the locally provisioned macOS arm64 candidate and smoke fixture.'
+  final supportedHost =
+      Abi.current() == Abi.macosArm64 || Abi.current() == Abi.linuxX64;
+  final skipReason = !supportedHost || smokeDirectory == null
+      ? 'Requires a provisioned macOS arm64 or Linux x86_64 candidate and smoke fixture.'
       : false;
 
   test('pinned native library runs through the worker and settles ownership safely', () async {
@@ -32,7 +35,10 @@ void main() {
     final backend = NativeBootstrapRuntimeBackend(Object());
     final runtime = await backend.getInfo();
     expect(runtime.runtimeAvailable, isFalse);
-    expect(runtime.platform, AsrPlatform.macos);
+    expect(
+      runtime.platform,
+      Platform.isLinux ? AsrPlatform.linux : AsrPlatform.macos,
+    );
     expect(runtime.apiVersion, isNull);
     expect(runtime.reason, contains('does not start a worker'));
     await backend.dispose();
