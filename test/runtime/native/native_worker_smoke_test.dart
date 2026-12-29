@@ -8,7 +8,8 @@ import 'package:cross_file/cross_file.dart';
 import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
+import 'package:flutter_tinyasr/flutter_tinyasr.dart'
+    show FlutterASR, ModelSourceKind;
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/logs/local_asr_log_source.dart';
@@ -362,6 +363,48 @@ void main() {
       );
       expect(persianTranscript.language, 'fa');
 
+      if (Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1') {
+        final catalogModel = await asr.model.get('en-fa');
+        final recognizerArtifact = catalogModel.artifacts.singleWhere(
+          (artifact) => artifact.name == 'recognizer',
+        );
+        final vadArtifact = catalogModel.artifacts.singleWhere(
+          (artifact) => artifact.name == 'vad',
+        );
+        if (recognizerArtifact.compression != vadArtifact.compression) {
+          throw StateError(
+            'The pinned custom smoke pair has mixed compression.',
+          );
+        }
+        final custom = await _withRealHttp(
+          () => asr.model.downloadFromUrl(
+            recognizerArtifact.sourceUri,
+            id: 'public-native-custom-url-smoke',
+            sha256: recognizerArtifact.sourceSha256,
+            revision: 'custom-${catalogModel.revision}',
+            vadUri: vadArtifact.sourceUri,
+            vadSha256: vadArtifact.sourceSha256,
+            compression: recognizerArtifact.compression,
+          ),
+        );
+        expect(custom.sourceKind, ModelSourceKind.customUrl);
+        expect(custom.isInstalled, isTrue);
+        expect(custom.isLoaded, isFalse);
+        await asr.model.warmup(custom);
+        final loadedCustom = await asr.model.get(custom.id);
+        expect(loadedCustom.languages, contains('en'));
+        final customTranscript = await asr.transcribe.fromPcm(
+          pcmBytes,
+          model: loadedCustom,
+          language: 'en',
+          sampleRate: 16000,
+          channels: 1,
+        );
+        expect(customTranscript.text, isNotEmpty);
+        await asr.model.unload(loadedCustom);
+        await asr.model.remove(custom.id);
+      }
+
       final silentTranscript = await asr.transcribe.fromPcm(
         Uint8List(16000 * 4),
         model: model,
@@ -439,7 +482,15 @@ void main() {
           .setMockMethodCallHandler(pathProvider, null);
       await supportDirectory.delete(recursive: true);
     }
-  }, skip: skipReason);
+  },
+  timeout: Timeout(
+    Duration(
+      seconds: Platform.environment['TINYASR_CUSTOM_URL_SMOKE'] == '1'
+          ? 300
+          : 30,
+    ),
+  ),
+  skip: skipReason);
 
   test(
     'native model store manages real selected sources through safe reuse',
@@ -513,6 +564,16 @@ void main() {
     },
     skip: skipReason,
   );
+}
+
+Future<T> _withRealHttp<T>(Future<T> Function() action) async {
+  final previousOverrides = HttpOverrides.current;
+  HttpOverrides.global = null;
+  try {
+    return await action();
+  } finally {
+    HttpOverrides.global = previousOverrides;
+  }
 }
 
 Future<Float32List> _readPcm16Mono16Khz(String path) async {

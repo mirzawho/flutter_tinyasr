@@ -209,7 +209,12 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
       }
       final bytes = artifact.bytes;
       final expected = artifact.sha256.toLowerCase();
-      if (!_validDigest(expected) || await _sha256(bytes) != expected) {
+      if (!_validDigest(expected) ||
+          await _sha256(bytes) != expected ||
+          (artifact.descriptor != null &&
+              (artifact.descriptor!.name != artifact.name ||
+                  artifact.descriptor!.installedSha256 != expected ||
+                  artifact.descriptor!.installedSizeBytes != bytes.length))) {
         throw const AsrException(
           AsrExceptionCode.modelCorrupted,
           'Browser model artifact did not match its declared SHA-256.',
@@ -234,6 +239,7 @@ final class _WebBrowserModelStorage implements BrowserModelStorage {
           name: artifact.name,
           sha256: digest,
           sizeBytes: bytes.length,
+          descriptor: artifact.descriptor,
         ),
     ];
     final stageJson = jsonEncode({

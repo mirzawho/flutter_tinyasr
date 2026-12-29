@@ -15,6 +15,36 @@ import 'package:http/http.dart' as http;
 
 void main() {
   group('Model artifact downloader', () {
+    test('artifact provenance omits signed URL query data', () {
+      final sourceUri = Uri.https('models.example.test', '/model.tzf', {
+        'signature': 'private-token',
+      });
+      final artifact = AsrModelArtifact(
+        name: 'recognizer',
+        sourceUri: sourceUri,
+        compression: ModelCompression.none,
+        sourceSha256: sha256.convert([1, 2, 3]).toString(),
+        sourceSizeBytes: 3,
+        installedSha256: sha256.convert([4, 5, 6]).toString(),
+        installedSizeBytes: 3,
+        format: 'TZF3',
+      );
+
+      final serialized = artifact.toJson();
+      expect(serialized['sourceUri'], 'https://models.example.test/model.tzf');
+      expect(
+        () => AsrModelArtifact.fromJson({
+          ...serialized,
+          'sourceUri': sourceUri.toString(),
+        }),
+        throwsFormatException,
+      );
+      expect(
+        AsrModelArtifact.fromJson(serialized).sourceUri,
+        Uri.https('models.example.test', '/model.tzf'),
+      );
+    });
+
     test(
       'verifies a real pinned VAD catalog artifact',
       () async {
@@ -158,6 +188,121 @@ void main() {
       );
       expect(downloaded.totalBytes, isNull);
       expect(downloaded.fraction, isNull);
+      await downloader.close();
+    });
+
+    test(
+      'validates custom model roles and records observed source metadata',
+      () async {
+        final recognizer = _tzfFixture();
+        final vad = Uint8List.fromList([0x08, 0x01, 0x3a, 0x02, 0x08, 0x00]);
+        final recognizerSource = Uint8List.fromList(gzip.encode(recognizer));
+        final vadSource = Uint8List.fromList(gzip.encode(vad));
+        final recognizerUri = Uri.https(
+          'custom.example.test',
+          '/recognizer.tzf',
+          {'signature': 'private-token'},
+        );
+        final vadUri = Uri.https('custom.example.test', '/vad.onnx.gz');
+        final client = _FunctionClient((request) async {
+          if (request.url.path == '/recognizer.tzf') {
+            expect(request.url.queryParameters['signature'], 'private-token');
+            return _response([recognizerSource]);
+          }
+          expect(request.url, vadUri);
+          return _response([vadSource]);
+        });
+        final downloader = ModelArtifactDownloader(client: client);
+
+        final downloadedRecognizer = await downloader.downloadCustom(
+          recognizerUri,
+          name: 'recognizer',
+          sourceSha256: sha256.convert(recognizerSource).toString(),
+          compression: ModelCompression.gzip,
+        );
+        final downloadedVad = await downloader.downloadCustom(
+          vadUri,
+          name: 'vad',
+          sourceSha256: sha256.convert(vadSource).toString(),
+          compression: ModelCompression.gzip,
+          completedBytes: downloadedRecognizer.sourceSizeBytes,
+        );
+
+        expect(downloadedRecognizer.bytes, recognizer);
+        expect(
+          downloadedRecognizer.descriptor.sourceUri,
+          Uri.https('custom.example.test', '/recognizer.tzf'),
+        );
+        expect(
+          downloadedRecognizer.descriptor.sourceSizeBytes,
+          recognizerSource.length,
+        );
+        expect(
+          downloadedRecognizer.descriptor.compression,
+          ModelCompression.gzip,
+        );
+        expect(downloadedRecognizer.descriptor.format, 'TZF3');
+        expect(
+          downloadedRecognizer.descriptor.installedSha256,
+          sha256.convert(recognizer).toString(),
+        );
+        expect(downloadedVad.bytes, vad);
+        expect(
+          downloadedVad.descriptor.format,
+          'ONNX ModelProto; exact version not encoded',
+        );
+        await downloader.close();
+      },
+    );
+
+    test('rejects custom URL, checksum and model-format failures', () async {
+      final bytes = _tzfFixture();
+      final client = _FunctionClient((_) async => _response([bytes]));
+      final downloader = ModelArtifactDownloader(client: client);
+      final digest = sha256.convert(bytes).toString();
+
+      await expectLater(
+        downloader.downloadCustom(
+          Uri.http('custom.example.test', '/recognizer.tzf'),
+          name: 'recognizer',
+          sourceSha256: digest,
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.invalidModelSource,
+          ),
+        ),
+      );
+      await expectLater(
+        downloader.downloadCustom(
+          Uri.https('custom.example.test', '/recognizer.tzf'),
+          name: 'recognizer',
+          sourceSha256: List.filled(64, '0').join(),
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelCorrupted,
+          ),
+        ),
+      );
+      await expectLater(
+        downloader.downloadCustom(
+          Uri.https('custom.example.test', '/not-vad.onnx'),
+          name: 'vad',
+          sourceSha256: digest,
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelCorrupted,
+          ),
+        ),
+      );
       await downloader.close();
     });
 
