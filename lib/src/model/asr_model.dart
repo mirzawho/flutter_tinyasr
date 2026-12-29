@@ -57,6 +57,11 @@ final class AsrModelArtifact {
     required this.installedSizeBytes,
     required this.format,
     this.version,
+    this.license,
+    this.licenseStatus,
+    this.licenseUri,
+    this.additionalPermissionUri,
+    this.noticeUri,
   });
 
   /// The installation role, such as `recognizer`, `vad`, or `tinylid`.
@@ -74,6 +79,26 @@ final class AsrModelArtifact {
 
   /// A format version declared by artifact metadata, if it has one.
   final String? version;
+
+  /// The catalog's recorded license statement, or null when it is unknown.
+  ///
+  /// Custom BYOM artifacts stay null unless verified information is provided.
+  final String? license;
+
+  /// A concise provenance state for the catalog license evidence.
+  ///
+  /// This describes recorded evidence; it is not a legal clearance or a
+  /// guarantee that the artifact's full history is known.
+  final String? licenseStatus;
+
+  /// An immutable HTTPS URL to the license text, when one is verified.
+  final Uri? licenseUri;
+
+  /// An immutable HTTPS URL to an additional permission, when applicable.
+  final Uri? additionalPermissionUri;
+
+  /// An immutable HTTPS URL to the source notice or model card.
+  final Uri? noticeUri;
 }
 
 final Expando<Object> _modelOwners = Expando<Object>('flutter_tinyasr.owner');

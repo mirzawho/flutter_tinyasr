@@ -50,6 +50,20 @@ void main() {
           catalog['en-fa']!.artifacts.last.artifact.sourceUri.scheme,
           'https',
         );
+        final publicModel = catalog['en-fa']!.toAsrModel(ownerToken: Object());
+        final publicRecognizer = publicModel.artifacts.first;
+        final publicVad = publicModel.artifacts.last;
+        expect(publicRecognizer.license, 'GPL-3.0-or-later');
+        expect(publicRecognizer.licenseUri?.scheme, 'https');
+        expect(publicRecognizer.additionalPermissionUri?.scheme, 'https');
+        expect(publicRecognizer.noticeUri?.scheme, 'https');
+        expect(
+          publicVad.license,
+          contains('exact upstream artifact revision is not recorded'),
+        );
+        expect(publicVad.licenseUri, isNull);
+        expect(publicVad.licenseStatus, contains('unresolved'));
+        expect(publicVad.noticeUri?.scheme, 'https');
       },
     );
 
@@ -57,6 +71,12 @@ void main() {
       final catalog = ModelCatalog.parse(source);
       final recognizer = catalog['en-fa']!.artifacts.first.artifact;
       expect(recognizer.compression, ModelCompression.gzip);
+      expect(recognizer.license, 'GPL-3.0-or-later');
+      expect(recognizer.licenseStatus, contains('repository-declared'));
+      expect(
+        recognizer.additionalPermissionUri?.path,
+        contains('LICENSE-EXCEPTION.md'),
+      );
       expect(recognizer.sourceSizeBytes, 30111631);
       expect(
         recognizer.sourceSha256,
@@ -73,8 +93,8 @@ void main() {
 
     test('rejects invalid source URLs and missing artifact integrity data', () {
       final invalidUrl = source.replaceFirst(
-        'https://huggingface.co/TelegramMessenger/TinyASR/resolve/',
-        'http://huggingface.co/TelegramMessenger/TinyASR/resolve/',
+        'https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/models/en-fa.tzf.gz',
+        'http://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/models/en-fa.tzf.gz',
       );
       expect(
         () => ModelCatalog.parse(invalidUrl),
@@ -88,8 +108,8 @@ void main() {
       );
 
       final signedUrl = source.replaceFirst(
-        'models/en-fa.tzf.gz',
-        'models/en-fa.tzf.gz?token=redacted',
+        'https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/models/en-fa.tzf.gz',
+        'https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/models/en-fa.tzf.gz?token=redacted',
       );
       expect(
         () => ModelCatalog.parse(signedUrl),
@@ -109,6 +129,23 @@ void main() {
       firstArtifact['sourceSha256'] = 'not-a-digest';
       expect(
         () => ModelCatalog.parse(jsonEncode(decoded)),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelCorrupted,
+          ),
+        ),
+      );
+
+      final badLicenseUrl = jsonDecode(source) as Map<String, Object?>;
+      final licenseArtifacts =
+          badLicenseUrl['artifacts']! as Map<String, Object?>;
+      final licensedArtifact =
+          licenseArtifacts['recognizer_en_fa']! as Map<String, Object?>;
+      licensedArtifact['licenseUrl'] = 'https://huggingface.co/TelegramMessenger/TinyASR/LICENSE?token=secret';
+      expect(
+        () => ModelCatalog.parse(jsonEncode(badLicenseUrl)),
         throwsA(
           isA<AsrException>().having(
             (error) => error.code,

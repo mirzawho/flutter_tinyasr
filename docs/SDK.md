@@ -67,4 +67,4 @@ The stable requirements `API-001`, `PLAT-001`, `MODEL-001`, `BYOM-001`, `SDD-001
 
 ## Release and licensing boundaries
 
-No public package release, native/model artifact distribution or pub.dev upload until pinned inputs, reproducibility, upstream notices and corresponding source, license compatibility and release authorization are satisfied. The proposed SDK license is GPL-3.0-or-later pending maintainer confirmation. See [distribution](specs/distribution.md).
+No public package release, native/model artifact distribution or pub.dev upload until pinned inputs, reproducibility, upstream notices and corresponding source, license compatibility and release authorization are satisfied. MIT covers original project-owned material only; TinyASR-derived components and models keep their GPL terms and applicable permissions. See [licensing](../LICENSING.md) and [distribution](specs/distribution.md).

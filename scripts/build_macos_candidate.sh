@@ -19,7 +19,18 @@ if [[ "$target" != "aarch64-apple-darwin" ]]; then
   exit 2
 fi
 
+patch="$repo_root/native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
+patch_applied=0
 python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir"
+patch_applied=1
+restore_patch() {
+  if [[ "$patch_applied" == "1" ]]; then
+    git -C "$source_dir" apply --reverse --check "$patch"
+    git -C "$source_dir" apply --reverse "$patch"
+    patch_applied=0
+  fi
+}
+trap restore_patch EXIT
 cargo test --offline --manifest-path "$source_dir/Cargo.toml" \
   --target "$target" --features c-api
 cargo build --offline --manifest-path "$source_dir/Cargo.toml" \
@@ -44,6 +55,13 @@ for symbol in tinyasr_version tinyasr_load_file tinyasr_free tinyasr_file_new \
   fi
 done
 
+restore_patch
+trap - EXIT
 shasum -a 256 "$artifact" | cut -d ' ' -f1 > "$artifact.sha256"
+python3 "$repo_root/scripts/package_tinyasr_corresponding_source.py" \
+  --source-dir "$source_dir" \
+  --artifact "$artifact" \
+  --target macos-arm64 \
+  --output "$artifact_dir/tinyasr-corresponding-source.zip"
 echo "Built $artifact"
 echo "SHA-256 $(cat "$artifact.sha256")"

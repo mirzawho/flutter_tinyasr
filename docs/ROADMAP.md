@@ -35,4 +35,6 @@ The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify 
 
 The first release candidate includes all six platforms, explicit verified catalog and custom model handling, file/WAV/PCM/live recognition, safe lifecycle, diagnostics, the reference example, distribution evidence and documentation. Later feature increments remain visible and independently tracked. Build, emulator/simulator, browser, inference and physical-device evidence must be reported separately. Do not attach dates, performance targets or support claims without measured evidence.
 
+Component licensing is in place: MIT for original project-owned files, preserved GPL-3.0-or-later terms and applicable permissions for TinyASR-derived code/artifacts/models, and preserved third-party notices. The Web runtime carries a versioned corresponding-source bundle and the package license assets. Native release payloads, complete consumer source, model attribution, and target-specific distribution terms remain gates for #30, #33 and #6. See [LICENSING.md](../LICENSING.md), [the third-party inventory](../THIRD_PARTY_NOTICES.md), and [ADR 0004](decisions/0004-component-scoped-licensing.md).
+
 See issue #12 for requirement-to-issue mapping, explicit dependency links and the accepted product contract.
