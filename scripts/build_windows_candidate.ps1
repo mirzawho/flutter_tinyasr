@@ -40,7 +40,7 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer
 if (-not (Test-Path -LiteralPath $vswhere)) {
   throw 'The pinned Visual Studio installation could not be located with vswhere.'
 }
-$actualVisualStudioInstallVersion = (& $vswhere -version '[17.14,17.15)' -latest -products '*' -requires `
+$actualVisualStudioInstallVersion = (& $vswhere -latest -products '*' -requires `
   Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion).Trim()
 if ($LASTEXITCODE -ne 0 -or $actualVisualStudioInstallVersion -ne $visualStudioInstallVersion) {
   throw "Visual Studio $visualStudioInstallVersion is required; found $actualVisualStudioInstallVersion."
