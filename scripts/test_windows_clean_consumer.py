@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -146,7 +147,12 @@ def _check_candidate_rejections(
         TARGET.write_bytes(target_bytes)
 
 
-def _set_bundle_read_only(bundle: pathlib.Path, *, read_only: bool) -> None:
+def _set_bundle_read_only(
+    bundle: pathlib.Path,
+    *,
+    read_only: bool,
+    original_modes: dict[pathlib.Path, int] | None = None,
+) -> dict[pathlib.Path, int] | None:
     domain = os.environ.get("USERDOMAIN", "")
     account = f"{domain}\\{os.environ['USERNAME']}" if domain else os.environ["USERNAME"]
     if read_only:
@@ -154,17 +160,27 @@ def _set_bundle_read_only(bundle: pathlib.Path, *, read_only: bool) -> None:
             "icacls",
             str(bundle),
             "/deny",
-            f"{account}:(OI)(CI)(W)",
-            "/T",
-            "/C",
+            f"{account}:(W)",
         ]
     else:
-        command = ["icacls", str(bundle), "/remove:d", account, "/T", "/C"]
+        command = ["icacls", str(bundle), "/remove:d", account]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(
             f"Could not update read-only bundle ACLs.\n{result.stdout}\n{result.stderr}"
         )
+    if read_only:
+        modes: dict[pathlib.Path, int] = {}
+        for file in bundle.rglob("*"):
+            if not file.is_file():
+                continue
+            mode = stat.S_IMODE(file.stat().st_mode)
+            modes[file] = mode
+            file.chmod(mode & ~stat.S_IWUSR)
+        return modes
+    for file, mode in (original_modes or {}).items():
+        file.chmod(mode)
+    return None
 
 
 def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
@@ -172,10 +188,26 @@ def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
     try:
         probe.write_bytes(b"the release bundle must remain read-only")
     except PermissionError:
-        return
+        pass
     else:
         probe.unlink(missing_ok=True)
         raise RuntimeError("The relocated Windows release bundle still accepts writes.")
+    binary = next(
+        (
+            file
+            for file in bundle.rglob("*")
+            if file.is_file() and file.suffix.lower() in {".dll", ".exe"}
+        ),
+        None,
+    )
+    if binary is None:
+        raise RuntimeError("The relocated Windows bundle has no executable or DLL to check.")
+    try:
+        with binary.open("r+b"):
+            pass
+    except PermissionError:
+        return
+    raise RuntimeError("A packaged Windows binary still accepts writes.")
 
 
 def _run_consumer(
@@ -357,7 +389,7 @@ def main() -> int:
         )
         print("Relocated Unicode and space path execution passed.", flush=True)
 
-        _set_bundle_read_only(moved_bundle, read_only=True)
+        original_modes = _set_bundle_read_only(moved_bundle, read_only=True)
         try:
             _assert_bundle_read_only(moved_bundle)
             _run_consumer(
@@ -367,7 +399,11 @@ def main() -> int:
                 result_file=result_file,
             )
         finally:
-            _set_bundle_read_only(moved_bundle, read_only=False)
+            _set_bundle_read_only(
+                moved_bundle,
+                read_only=False,
+                original_modes=original_modes,
+            )
 
         bundled_library = moved_bundle / bundled_artifacts[0].relative_to(bundle)
         library_bytes = bundled_library.read_bytes()
