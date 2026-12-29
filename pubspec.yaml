@@ -17,6 +17,8 @@ dependencies:
   ffi: ^2.1.4
   crypto: ^3.0.7
   path_provider: ^2.1.7
+  http: ^1.7.0
+  archive: ^4.8.3
 
 # cross_file supplies portable XFile inputs without dart:io in shared code.
 # web is only imported by the conditional Web runtime boundary. code_assets
@@ -32,6 +34,7 @@ dev_dependencies:
 
 flutter:
   assets:
+    - assets/model_catalog/v1.json
     - web/runtime/assets.json
     - web/runtime/tinyasr.wasm
     - web/workers/tinyasr_worker.js

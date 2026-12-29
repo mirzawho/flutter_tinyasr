@@ -2,7 +2,7 @@
 
 An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
-> **Status: runtime candidate.** Explicit bring-your-own model load, warmup, unload and removal work on the native and Web lifecycle backends. Catalog downloads and public transcription are still unimplemented. Runtime evidence includes macOS arm64, Linux Ubuntu 22.04 x86_64, Windows Server 2022 x86_64 and Chrome on macOS; Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
+> **Status: runtime candidate.** Offline catalog enumeration and verified explicit model downloads are implemented for the native and Web storage backends, alongside bring-your-own model load, warmup, unload and removal. Public transcription remains unimplemented. Catalog download verification currently has controlled native and Chrome/IndexedDB tests plus a real pinned VAD artifact smoke; it does not establish six-platform runtime support. Runtime evidence includes macOS arm64, Linux Ubuntu 22.04 x86_64, Windows Server 2022 x86_64 and Chrome on macOS; Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
 
 ## Developer experience
 
@@ -24,7 +24,7 @@ await asr.model.remove(model.id);
 await asr.dispose();
 ```
 
-`model.loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove` implement the current model lifecycle. `model.all`, catalog downloads and public transcription still return `AsrExceptionCode.runtimeUnavailable`; the transcription sketch remains planned until its task delivers.
+`model.all` reads the pinned catalog without network access, and `model.download` explicitly verifies and installs a selected catalog entry without loading it. The model lifecycle also supports `loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove`. Public transcription remains planned until its task delivers.
 
 ## Platform scope
 
@@ -42,6 +42,7 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 ## Project documents
 
 - [SDK contract](docs/SDK.md)
+- [Model catalog and downloads](docs/model-catalog.md)
 - [Versioned capability specifications](docs/specs/README.md)
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Agent contribution instructions](AGENTS.md)

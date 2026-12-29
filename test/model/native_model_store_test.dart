@@ -13,6 +13,7 @@ import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   CrossFileIO.registerWith();
 
   group('Native model lifecycle', () {

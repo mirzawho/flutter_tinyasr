@@ -197,12 +197,14 @@ final class AsrModelNamespace {
 
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
     final model = await _store.download(
       id,
+      sourceBaseUri: sourceBaseUri,
       onProgress: onProgress,
       cancellation: cancellation,
     );

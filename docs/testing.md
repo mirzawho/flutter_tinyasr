@@ -48,6 +48,15 @@ The workflow runs the format, analysis and Web commands in named Ubuntu 24.04 st
 
 On macOS without the optional native fixture, local `flutter test` skips the two opt-in native worker tests. On Linux, build the candidate and provision the fixture first; the hosted full-suite run then executes those cases instead of skipping them.
 
+## Model catalog and download validation (Issue #2)
+
+On 2026-12-29, `python3 scripts/check_upstream_lock.py --source-dir /tmp/tinyasr-issue17-source-verify` validated TinyASR commit `39021c5372df3d311c9968583c60331e03ab097b`, C API 10, all 17 locked source checksums and the one local patch. `python3 scripts/test_upstream_lock.py` passed 23 tests. The pinned model repository `checkpoints/manifest.json` was fetched from revision `fd84d0d9d53869464859e521b7e783ddae89f056`; its SHA-256 matched the catalog. All five catalog artifacts represented in that manifest matched their `runtime_sha256`; the VAD is separately pinned and verified from its real artifact response. The four pinned model configuration files matched their catalog metadata hashes.
+
+`flutter analyze` reported no issues. `flutter test --reporter expanded` passed 65 tests and skipped four: two native runtime cases without a provisioned native candidate, the optional fixture-backed VAD test and the network smoke unless explicitly enabled. With the provisioned local macOS arm64 candidate fixture, `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke flutter test --reporter expanded` passed 67 tests and skipped those two optional VAD tests. `flutter test --platform chrome test/model/web_catalog_download_test.dart` passed five Chrome tests using IndexedDB storage, including stale auxiliary revision inspection, partial-install repair, distinct mirror handling, revision replacement, shared VAD reuse, eviction detection and simulated quota failure. The exact pinned VAD was downloaded over HTTPS with
+`TINYASR_CATALOG_NETWORK_SMOKE=1 flutter test --reporter expanded --plain-name 'downloads one pinned VAD artifact from its HTTPS source' test/model/model_artifact_downloader_test.dart`; its compressed and installed identities matched and the SDK temporary file was removed. The ordinary suite does not fetch model artifacts.
+
+From `example/`, both `flutter build web` and `flutter build web --wasm` passed. These are compile checks only; Chrome tests establish the browser persistence behavior, not live browser CORS for every app origin or public inference. Network model downloads require the artifact host's CORS policy. The downloader persists incoming chunks, then reads a complete compressed artifact into memory before bounded decompression and install; large-model peak memory remains a known implementation limit.
+
 ## Evidence recorded for platform work
 
 For every platform build or runtime result, record:

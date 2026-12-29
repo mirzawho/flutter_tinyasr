@@ -138,4 +138,4 @@ final class DownloadProgress {
 
 typedef DownloadProgressCallback = void Function(DownloadProgress progress);
 
-enum ModelCompression { none }
+enum ModelCompression { none, gzip }

@@ -16,6 +16,7 @@ import 'package:flutter_tinyasr/src/runtime/native/native_worker.dart';
 import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final smokeDirectory = Platform.environment['TINYASR_SMOKE_DIR'];
   final supportedHost =
       Abi.current() == Abi.macosArm64 ||

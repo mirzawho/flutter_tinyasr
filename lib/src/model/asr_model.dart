@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../transcribe/transcript.dart' show ModelCompression;
+
 enum ModelKind { recognizer, languageIdentification, paragraphFormatting }
 
 enum ModelSourceKind { catalog, selectedFile, asset, customUrl }
@@ -17,9 +19,11 @@ final class AsrModel {
     this.sha256,
     this.downloadSizeBytes,
     this.installedSizeBytes,
+    List<AsrModelArtifact> artifacts = const [],
     this.isInstalled = false,
     this.isLoaded = false,
-  }) : languages = List.unmodifiable(languages);
+  }) : languages = List.unmodifiable(languages),
+       artifacts = List.unmodifiable(artifacts);
 
   final String id;
   final String name;
@@ -31,8 +35,45 @@ final class AsrModel {
   final String? sha256;
   final int? downloadSizeBytes;
   final int? installedSizeBytes;
+  final List<AsrModelArtifact> artifacts;
   final bool isInstalled;
   final bool isLoaded;
+}
+
+/// A pinned artifact needed to install a catalog or explicitly downloaded model.
+///
+/// [sourceSha256] identifies the bytes returned by [sourceUri], before any
+/// decompression. [installedSha256] and [installedSizeBytes] identify the
+/// verified bytes stored by the SDK.
+@immutable
+final class AsrModelArtifact {
+  const AsrModelArtifact({
+    required this.name,
+    required this.sourceUri,
+    required this.compression,
+    required this.sourceSha256,
+    required this.sourceSizeBytes,
+    required this.installedSha256,
+    required this.installedSizeBytes,
+    required this.format,
+    this.version,
+  });
+
+  /// The installation role, such as `recognizer`, `vad`, or `tinylid`.
+  final String name;
+
+  /// An immutable HTTPS artifact URL.
+  final Uri sourceUri;
+
+  final ModelCompression compression;
+  final String sourceSha256;
+  final int sourceSizeBytes;
+  final String installedSha256;
+  final int installedSizeBytes;
+  final String format;
+
+  /// A format version declared by artifact metadata, if it has one.
+  final String? version;
 }
 
 final Expando<Object> _modelOwners = Expando<Object>('flutter_tinyasr.owner');
@@ -49,6 +90,7 @@ AsrModel createAsrModel({
   String? sha256,
   int? downloadSizeBytes,
   int? installedSizeBytes,
+  List<AsrModelArtifact> artifacts = const [],
   bool isInstalled = false,
   bool isLoaded = false,
 }) {
@@ -63,6 +105,7 @@ AsrModel createAsrModel({
     sha256: sha256,
     downloadSizeBytes: downloadSizeBytes,
     installedSizeBytes: installedSizeBytes,
+    artifacts: artifacts,
     isInstalled: isInstalled,
     isLoaded: isLoaded,
   );

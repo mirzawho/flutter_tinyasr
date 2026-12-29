@@ -9,10 +9,17 @@ import 'package:flutter/services.dart';
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
 import '../../model/asr_model.dart';
+import '../../model/catalog/model_catalog.dart';
+import '../../model/download/model_artifact_downloader.dart';
+import '../../model/download/shared_model_operation.dart';
 import '../../model/storage/native_model_storage.dart';
 import '../runtime_backend.dart';
 import '../../transcribe/transcript.dart'
-    show DownloadProgressCallback, ModelCompression;
+    show
+        DownloadPhase,
+        DownloadProgress,
+        DownloadProgressCallback,
+        ModelCompression;
 import 'native_worker.dart';
 
 abstract interface class NativeModelRuntime {
@@ -38,14 +45,25 @@ final class NativeModelStore extends ModelStore {
     required Object ownerToken,
     required NativeModelRuntime runtime,
     required Future<NativeModelStorage> Function() storageFactory,
+    Future<ModelCatalog> Function()? catalogFactory,
+    ModelArtifactDownloader? downloader,
   }) : _ownerToken = ownerToken,
        _runtime = runtime,
-       _storageFactory = storageFactory;
+       _storageFactory = storageFactory,
+       _catalogFactory = catalogFactory ?? loadBundledModelCatalog {
+    _downloader =
+        downloader ??
+        ModelArtifactDownloader(temporaryStorageFactory: _storage);
+  }
 
   final Object _ownerToken;
   final NativeModelRuntime _runtime;
   final Future<NativeModelStorage> Function() _storageFactory;
+  final Future<ModelCatalog> Function() _catalogFactory;
+  late final ModelArtifactDownloader _downloader;
   final Map<String, _NativeModelRecord> _records = {};
+  final Map<String, SharedModelOperation<AsrModel>> _catalogDownloads = {};
+  Future<ModelCatalog>? _catalogFuture;
   Future<NativeModelStorage>? _storageFuture;
   Completer<void>? _operationSettled;
   Completer<void>? _activeUsesSettled;
@@ -55,35 +73,100 @@ final class NativeModelStore extends ModelStore {
   bool _disposed = false;
 
   @override
-  Future<List<AsrModel>> all() async {
-    _ensureActive();
-    return _notImplemented();
-  }
+  Future<List<AsrModel>> all() => _exclusive(() async {
+    final catalog = await _catalog();
+    final storage = await _storage();
+    final models = <AsrModel>[];
+    for (final entry in catalog.models) {
+      final manifest = await storage.manifest(entry.id);
+      if (manifest == null || !_matchesCatalogEntry(manifest, entry)) {
+        models.add(entry.toAsrModel(ownerToken: _ownerToken));
+      } else {
+        models.add(
+          _snapshot(_recordFromManifest(manifest, catalogEntry: entry)),
+        );
+      }
+    }
+    return List.unmodifiable(models);
+  });
 
   @override
   Future<AsrModel> get(String id) async {
     return _exclusive(() async {
       final registered = _records[id];
-      if (registered != null) return _snapshot(registered);
+      final entry = (await _catalog())[id];
+      if (registered != null) {
+        if (entry != null &&
+            registered.model.sourceKind != ModelSourceKind.catalog) {
+          throw const AsrException(
+            AsrExceptionCode.modelIncompatible,
+            'A registered model id conflicts with the pinned catalog.',
+          );
+        }
+        if (registered.model.sourceKind != ModelSourceKind.catalog) {
+          return _snapshot(registered);
+        }
+        if (entry != null && entry.revision != registered.model.revision) {
+          return entry.toAsrModel(ownerToken: _ownerToken);
+        }
+        final current = await (await _storage()).manifest(id);
+        if (current?.revision == registered.model.revision &&
+            (entry == null || _matchesCatalogEntry(current!, entry))) {
+          return _snapshot(registered);
+        }
+        if (entry != null) return entry.toAsrModel(ownerToken: _ownerToken);
+        throw const AsrException(
+          AsrExceptionCode.modelNotInstalled,
+          'The catalog model revision is no longer installed.',
+        );
+      }
       final manifest = await (await _storage()).manifest(id);
       if (manifest == null) {
+        if (entry != null) return entry.toAsrModel(ownerToken: _ownerToken);
         throw const AsrException(
           AsrExceptionCode.modelNotInstalled,
           'The model is not registered or installed.',
         );
       }
-      return _snapshot(_recordFromManifest(manifest));
+      if (entry != null && !_matchesCatalogEntry(manifest, entry)) {
+        return entry.toAsrModel(ownerToken: _ownerToken);
+      }
+      return _snapshot(_recordFromManifest(manifest, catalogEntry: entry));
     });
   }
 
   @override
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    return _notImplemented();
+    _throwIfCancelled(cancellation);
+    final operationKey = jsonEncode([id, sourceBaseUri?.toString()]);
+    var operation = _catalogDownloads[operationKey];
+    if (operation == null) {
+      operation = SharedModelOperation<AsrModel>(
+        (sharedCancellation, reportProgress) => _downloadCatalogModel(
+          id,
+          sourceBaseUri: sourceBaseUri,
+          cancellation: sharedCancellation,
+          reportProgress: reportProgress,
+        ),
+      );
+      _catalogDownloads[operationKey] = operation;
+      operation.start();
+      final started = operation;
+      unawaited(
+        started.future.then<void>(
+          (_) => _removeDownloadIfCurrent(operationKey, started),
+          onError: (Object _, StackTrace __) =>
+              _removeDownloadIfCurrent(operationKey, started),
+        ),
+      );
+    }
+    return operation.wait(cancellation: cancellation, onProgress: onProgress);
   }
 
   @override
@@ -161,16 +244,31 @@ final class NativeModelStore extends ModelStore {
   @override
   Future<List<AsrModel>> installed() async {
     return _exclusive(() async {
+      final catalog = await _catalog();
       final manifests = await (await _storage()).installed();
-      return List.unmodifiable(
-        manifests.map((manifest) => _snapshot(_recordFromManifest(manifest))),
-      );
+      final installed = <AsrModel>[];
+      for (final manifest in manifests) {
+        final entry = catalog[manifest.id];
+        if (entry != null &&
+            manifest.revision == entry.revision &&
+            !_matchesCatalogEntry(manifest, entry)) {
+          continue;
+        }
+        installed.add(
+          _snapshot(_recordFromManifest(manifest, catalogEntry: entry)),
+        );
+      }
+      return List.unmodifiable(installed);
     });
   }
 
   @override
-  Future<bool> isInstalled(String id) =>
-      _exclusive(() async => (await _storage()).isInstalled(id));
+  Future<bool> isInstalled(String id) => _exclusive(() async {
+    final catalogEntry = (await _catalog())[id];
+    final manifest = await (await _storage()).manifest(id);
+    return manifest != null &&
+        (catalogEntry == null || _matchesCatalogEntry(manifest, catalogEntry));
+  });
 
   @override
   Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) =>
@@ -248,6 +346,19 @@ final class NativeModelStore extends ModelStore {
   Future<void> _dispose() async {
     if (_disposed) return;
     _disposing = true;
+    final downloads = _catalogDownloads.values.toList();
+    for (final download in downloads) {
+      download.cancel();
+    }
+    await Future.wait<void>(
+      downloads.map(
+        (download) => download.future.then<void>(
+          (_) {},
+          onError: (Object _, StackTrace __) {},
+        ),
+      ),
+    );
+    _catalogDownloads.clear();
     final operation = _operationSettled;
     if (operation != null) await operation.future;
     while (_activeUses > 0) {
@@ -282,6 +393,7 @@ final class NativeModelStore extends ModelStore {
         firstFailure ??= error;
       }
     }
+    await _downloader.close();
     _disposed = true;
     if (firstFailure != null) throw firstFailure;
   }
@@ -319,6 +431,12 @@ final class NativeModelStore extends ModelStore {
         throw const AsrException(
           AsrExceptionCode.invalidModelSource,
           'A model id must contain between 1 and 256 characters.',
+        );
+      }
+      if ((await _catalog())[modelId] != null) {
+        throw const AsrException(
+          AsrExceptionCode.invalidModelSource,
+          'A selected model id cannot replace a pinned catalog entry.',
         );
       }
       final existing = _records[modelId];
@@ -567,7 +685,136 @@ final class NativeModelStore extends ModelStore {
     );
   }
 
-  _NativeModelRecord _recordFromManifest(NativeModelManifest manifest) {
+  Future<ModelCatalog> _catalog() => _catalogFuture ??= _catalogFactory();
+
+  Future<AsrModel> _downloadCatalogModel(
+    String id, {
+    required Uri? sourceBaseUri,
+    required CancellationToken cancellation,
+    required DownloadProgressCallback reportProgress,
+  }) async {
+    final catalogEntry = (await _catalog())[id];
+    if (catalogEntry == null) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'The requested id is not present in the pinned offline model catalog.',
+      );
+    }
+    _throwIfCancelled(cancellation);
+    final storage = await _storage();
+    final installed = await _exclusiveAfterCurrent(() => storage.manifest(id));
+    if (installed != null && installed.sourceKind != ModelSourceKind.catalog) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The catalog id is already used by another managed model source.',
+      );
+    }
+    if (installed != null && _matchesCatalogEntry(installed, catalogEntry)) {
+      return _exclusiveAfterCurrent(() async {
+        return _snapshot(
+          _recordFromManifest(installed, catalogEntry: catalogEntry),
+        );
+      });
+    }
+
+    final downloads =
+        <(ModelCatalogArtifactBinding, DownloadedModelArtifact)>[];
+    var completedBytes = 0;
+    for (final binding in catalogEntry.artifacts) {
+      _throwIfCancelled(cancellation);
+      final downloaded = await _downloader.download(
+        binding.artifact,
+        sourceBaseUri: sourceBaseUri,
+        cancellation: cancellation,
+        onProgress: reportProgress,
+        completedBytes: completedBytes,
+        totalBytes: catalogEntry.downloadSizeBytes,
+      );
+      completedBytes += downloaded.sourceSizeBytes;
+      downloads.add((binding, downloaded));
+    }
+
+    return _exclusiveAfterCurrent(() async {
+      _throwIfCancelled(cancellation);
+      final current = await storage.manifest(id);
+      if (current != null && _matchesCatalogEntry(current, catalogEntry)) {
+        return _snapshot(
+          _recordFromManifest(current, catalogEntry: catalogEntry),
+        );
+      }
+      final previousRecord = _records[id];
+      if (previousRecord != null &&
+          previousRecord.model.revision != catalogEntry.revision &&
+          (previousRecord.loaded != null || previousRecord.activeUses > 0)) {
+        throw const AsrException(
+          AsrExceptionCode.modelInUse,
+          'Unload and release the installed model before replacing its revision.',
+        );
+      }
+      reportProgress(
+        DownloadProgress(
+          phase: DownloadPhase.installing,
+          downloadedBytes: completedBytes,
+          totalBytes: catalogEntry.downloadSizeBytes,
+          fraction: 1,
+        ),
+      );
+      final manifest = await storage.install(
+        NativeManagedModelInstallation(
+          id: catalogEntry.id,
+          sourceKind: ModelSourceKind.catalog,
+          kind: catalogEntry.kind,
+          revision: catalogEntry.revision,
+          runtimeCompatibility: catalogEntry.runtimeCompatibility,
+          languages: catalogEntry.languages,
+          artifacts: [
+            for (final (binding, downloaded) in downloads)
+              NativeModelArtifactInput(
+                name: binding.installName,
+                sha256: downloaded.installedSha256,
+                bytes: downloaded.bytes,
+              ),
+          ],
+        ),
+        cancellation: cancellation,
+      );
+      return _snapshot(
+        _recordFromManifest(manifest, catalogEntry: catalogEntry),
+      );
+    });
+  }
+
+  Future<T> _exclusiveAfterCurrent<T>(Future<T> Function() operation) async {
+    while (_operationSettled != null) {
+      final settled = _operationSettled!;
+      await settled.future;
+      _ensureActive();
+    }
+    return _exclusive(operation);
+  }
+
+  void _removeDownloadIfCurrent(
+    String key,
+    SharedModelOperation<AsrModel> operation,
+  ) {
+    if (identical(_catalogDownloads[key], operation)) {
+      _catalogDownloads.remove(key);
+    }
+  }
+
+  _NativeModelRecord _recordFromManifest(
+    NativeModelManifest manifest, {
+    ModelCatalogEntry? catalogEntry,
+  }) {
+    if (catalogEntry != null && catalogEntry.revision != manifest.revision) {
+      catalogEntry = null;
+    } else if (catalogEntry != null &&
+        !_matchesCatalogEntry(manifest, catalogEntry)) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'The installed catalog artifacts do not match their pinned manifest.',
+      );
+    }
     final existing = _records[manifest.id];
     final fingerprint = sha256
         .convert(
@@ -579,40 +826,55 @@ final class NativeModelStore extends ModelStore {
     if (existing != null) {
       if (existing.model.revision != manifest.revision ||
           existing.model.sourceKind != manifest.sourceKind) {
-        throw const AsrException(
-          AsrExceptionCode.modelIncompatible,
-          'A registered model id conflicts with its managed installation.',
-        );
+        if (existing.loaded != null || existing.activeUses > 0) {
+          throw const AsrException(
+            AsrExceptionCode.modelIncompatible,
+            'A registered model id conflicts with its managed installation.',
+          );
+        }
+        _records.remove(manifest.id);
+      } else {
+        return existing;
       }
-      return existing;
     }
+    final catalogModel = catalogEntry?.toAsrModel(
+      ownerToken: _ownerToken,
+      isInstalled: true,
+    );
+    final primaryArtifact =
+        manifest.artifacts
+            .where(
+              (artifact) =>
+                  artifact.name == 'recognizer' ||
+                  artifact.name == 'tinylid' ||
+                  artifact.name == 'tinypar',
+            )
+            .firstOrNull ??
+        manifest.artifacts.firstOrNull;
+    final installedSize = manifest.artifacts.fold<int>(
+      0,
+      (sum, artifact) => sum + artifact.sizeBytes,
+    );
+    final modelLanguages = catalogEntry?.languages ?? manifest.languages;
     final record = _NativeModelRecord(
       model: createAsrModel(
         ownerToken: _ownerToken,
         id: manifest.id,
-        name: manifest.id,
-        kind: manifest.kind,
+        name: catalogModel?.name ?? manifest.id,
+        kind: catalogEntry?.kind ?? manifest.kind,
         sourceKind: manifest.sourceKind,
-        languages: manifest.languages,
+        languages: modelLanguages,
         runtimeCompatibility: manifest.runtimeCompatibility,
         revision: manifest.revision,
-        sha256: manifest.artifacts
-            .where((artifact) => artifact.name == 'recognizer')
-            .firstOrNull
-            ?.sha256,
-        downloadSizeBytes: manifest.artifacts.fold<int>(
-          0,
-          (sum, artifact) => sum + artifact.sizeBytes,
-        ),
-        installedSizeBytes: manifest.artifacts.fold<int>(
-          0,
-          (sum, artifact) => sum + artifact.sizeBytes,
-        ),
+        sha256: primaryArtifact?.sha256,
+        downloadSizeBytes: catalogEntry?.downloadSizeBytes ?? installedSize,
+        installedSizeBytes: installedSize,
+        artifacts: catalogModel?.artifacts ?? const [],
         isInstalled: true,
       ),
       fingerprint: fingerprint,
       source: const _ManagedNativeModelSource(),
-      languages: manifest.languages,
+      languages: modelLanguages,
     );
     _records[manifest.id] = record;
     return record;
@@ -636,6 +898,20 @@ final class NativeModelStore extends ModelStore {
           'The model handle no longer matches its registered identity.',
         );
       }
+      if (record.model.sourceKind == ModelSourceKind.catalog) {
+        final manifest = await (await _storage()).manifest(model.id);
+        final entry = (await _catalog())[model.id];
+        if (manifest == null ||
+            manifest.revision != model.revision ||
+            (entry != null &&
+                entry.revision == model.revision &&
+                !_matchesCatalogEntry(manifest, entry))) {
+          throw const AsrException(
+            AsrExceptionCode.modelNotInstalled,
+            'The catalog model revision is no longer installed.',
+          );
+        }
+      }
       return record;
     }
     final manifest = await (await _storage()).manifest(model.id);
@@ -645,7 +921,18 @@ final class NativeModelStore extends ModelStore {
         'The model is not registered or its managed installation is missing.',
       );
     }
-    return _recordFromManifest(manifest);
+    final catalogEntry = model.sourceKind == ModelSourceKind.catalog
+        ? (await _catalog())[model.id]
+        : null;
+    if (catalogEntry != null &&
+        catalogEntry.revision == manifest.revision &&
+        !_matchesCatalogEntry(manifest, catalogEntry)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotInstalled,
+        'The pinned catalog installation is incomplete or has been replaced.',
+      );
+    }
+    return _recordFromManifest(manifest, catalogEntry: catalogEntry);
   }
 
   AsrModel _snapshot(_NativeModelRecord record) => createAsrModel(
@@ -660,6 +947,7 @@ final class NativeModelStore extends ModelStore {
     sha256: record.model.sha256,
     downloadSizeBytes: record.model.downloadSizeBytes,
     installedSizeBytes: record.model.installedSizeBytes,
+    artifacts: record.model.artifacts,
     isInstalled: record.model.isInstalled,
     isLoaded: record.loaded != null,
   );
@@ -805,8 +1093,38 @@ String _assetName(String key) {
 
 Never _notImplemented() => throw const AsrException(
   AsrExceptionCode.runtimeUnavailable,
-  'The native model catalog and downloader are not implemented yet.',
+  'Custom URL model downloads are not available in this backend yet.',
 );
+
+bool _matchesCatalogEntry(
+  NativeModelManifest manifest,
+  ModelCatalogEntry entry,
+) {
+  if (manifest.id != entry.id ||
+      manifest.sourceKind != ModelSourceKind.catalog ||
+      manifest.kind != entry.kind ||
+      manifest.revision != entry.revision ||
+      manifest.runtimeCompatibility != entry.runtimeCompatibility ||
+      manifest.languages.length != entry.languages.length ||
+      manifest.artifacts.length != entry.artifacts.length) {
+    return false;
+  }
+  for (var index = 0; index < entry.languages.length; index++) {
+    if (manifest.languages[index] != entry.languages[index]) return false;
+  }
+  final artifacts = {
+    for (final artifact in manifest.artifacts) artifact.name: artifact,
+  };
+  for (final binding in entry.artifacts) {
+    final artifact = artifacts[binding.installName];
+    if (artifact == null ||
+        artifact.sha256 != binding.artifact.installedSha256 ||
+        artifact.sizeBytes != binding.artifact.installedSizeBytes) {
+      return false;
+    }
+  }
+  return true;
+}
 
 void _throwIfCancelled(CancellationToken? cancellation) {
   if (cancellation?.isCancelled ?? false) {
