@@ -2,7 +2,7 @@
 
 An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
-> **Status: runtime candidate.** Offline catalog enumeration and verified explicit model downloads are implemented for the native and Web storage backends, alongside bring-your-own model load, warmup, unload and removal. Public transcription remains unimplemented. Catalog download verification currently has controlled native and Chrome/IndexedDB tests plus a real pinned VAD artifact smoke; it does not establish six-platform runtime support. Runtime evidence includes macOS arm64, Linux Ubuntu 22.04 x86_64, Windows Server 2022 x86_64 and Chrome on macOS; Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
+> **Status: runtime candidate.** Offline catalog enumeration and verified explicit model downloads are implemented for the native and Web storage backends, alongside bring-your-own model load, warmup, unload and removal. One-shot file, native path, encoded-byte and raw-PCM transcription is implemented and has candidate evidence on macOS arm64 plus Chrome on macOS arm64 with Dart JavaScript and Dart Wasm. This does not establish six-platform runtime support. Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
 
 ## Developer experience
 
@@ -24,7 +24,7 @@ await asr.model.remove(model.id);
 await asr.dispose();
 ```
 
-`model.all` reads the pinned catalog without network access, and `model.download` explicitly verifies and installs a selected catalog entry without loading it. The model lifecycle also supports `loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove`. Public transcription remains planned until its task delivers.
+`model.all` reads the pinned catalog without network access, and `model.download` explicitly verifies and installs a selected catalog entry without loading it. The model lifecycle also supports `loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove`. See the [Issue #3 validation record](docs/testing.md#public-transcription-validation-issue-3) for exact one-shot recognition evidence and limits.
 
 ## Platform scope
 
@@ -35,7 +35,7 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 - One public package with `FlutterASR()` and `model`, `transcribe`, `language` and `monitor` namespaces.
 - Explicit model and per-operation language selection. No default recognizer or implicit model download.
 - Compatible bring-your-own models from selected files, memory, Flutter assets and explicitly requested HTTPS sources.
-- File, encoded-byte, raw PCM and streaming transcription; local runtime capability, monitoring and structured diagnostics.
+- File, encoded-byte and raw PCM one-shot transcription. Live streaming (#4), monitoring and structured diagnostics remain planned.
 - Private native FFI and Web Worker/Wasm execution boundaries. Applications do not manage Rust, pointers, workers or native sessions.
 - No audio, transcripts or metrics uploaded to a service; no mandatory recorder or telemetry dependency.
 

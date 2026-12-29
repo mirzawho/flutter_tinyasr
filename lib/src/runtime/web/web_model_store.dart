@@ -19,6 +19,7 @@ import '../../transcribe/transcript.dart'
         DownloadProgress,
         DownloadProgressCallback,
         ModelCompression;
+import '../../transcribe/transcription_session.dart';
 import 'web_worker_client.dart';
 
 /// Web model lifecycle backed by package-pinned worker/Wasm assets.
@@ -162,18 +163,14 @@ final class WebModelStore extends ModelStore {
     CancellationToken? cancellation,
   }) => _exclusive(() async {
     _throwIfCancelled(cancellation);
+    late final Uint8List recognizerBytes;
+    late final Uint8List vadBytes;
+    late final String name;
     try {
-      final recognizerBytes = await file.readAsBytes();
+      recognizerBytes = await file.readAsBytes();
       _throwIfCancelled(cancellation);
-      final vadBytes = await vad.readAsBytes();
-      return await _registerExternal(
-        recognizerBytes,
-        vadBytes,
-        name: await file.name() ?? 'recognizer',
-        sourceKind: ModelSourceKind.selectedFile,
-        id: id,
-        cancellation: cancellation,
-      );
+      vadBytes = await vad.readAsBytes();
+      name = await file.name() ?? 'recognizer';
     } on AsrException {
       rethrow;
     } on Object catch (error, stackTrace) {
@@ -186,6 +183,14 @@ final class WebModelStore extends ModelStore {
         stackTrace,
       );
     }
+    return _registerExternal(
+      recognizerBytes,
+      vadBytes,
+      name: name,
+      sourceKind: ModelSourceKind.selectedFile,
+      id: id,
+      cancellation: cancellation,
+    );
   });
 
   @override
@@ -323,6 +328,29 @@ final class WebModelStore extends ModelStore {
           }
         });
       });
+
+  /// Starts a private worker recognition session while the caller holds a
+  /// model-use lease.
+  Future<TranscriptionSession> beginRecognition(
+    AsrModel model,
+    String language, {
+    CancellationToken? cancellation,
+  }) => _exclusive(() async {
+    _throwIfCancelled(cancellation);
+    final record = await _recordFor(model);
+    final runtime = record.runtime;
+    if (record.activeUses <= 0 || runtime == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The recognizer must be held by an active operation lease.',
+      );
+    }
+    return runtime.worker.startRecognition(
+      runtime.handle,
+      language,
+      cancellation: cancellation,
+    );
+  });
 
   @override
   Future<void> dispose() => _disposeFuture ??= _dispose();

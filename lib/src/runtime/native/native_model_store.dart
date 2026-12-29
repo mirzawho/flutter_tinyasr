@@ -20,6 +20,7 @@ import '../../transcribe/transcript.dart'
         DownloadProgress,
         DownloadProgressCallback,
         ModelCompression;
+import '../../transcribe/transcription_session.dart';
 import 'native_worker.dart';
 
 abstract interface class NativeModelRuntime {
@@ -30,6 +31,12 @@ abstract interface class NativeModelRuntime {
   });
 
   Future<void> unload(NativeRuntimeModel model);
+
+  Future<TranscriptionSession> beginRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    CancellationToken? cancellation,
+  });
 }
 
 final class NativeRuntimeModel {
@@ -339,6 +346,28 @@ final class NativeModelStore extends ModelStore {
           }
         });
       });
+
+  /// Starts a private recognition session while the caller holds a use lease.
+  Future<TranscriptionSession> beginRecognition(
+    AsrModel model,
+    String language, {
+    CancellationToken? cancellation,
+  }) => _exclusive(() async {
+    _throwIfCancelled(cancellation);
+    final record = await _recordFor(model);
+    final loaded = record.loaded;
+    if (record.activeUses <= 0 || loaded == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The recognizer must be held by an active operation lease.',
+      );
+    }
+    return _runtime.beginRecognition(
+      loaded,
+      language,
+      cancellation: cancellation,
+    );
+  });
 
   @override
   Future<void> dispose() => _disposeFuture ??= _dispose();
@@ -1022,6 +1051,26 @@ final class NativeWorkerModelRuntime implements NativeModelRuntime {
       );
     }
     await (await _worker()).unloadModel(handle);
+  }
+
+  @override
+  Future<TranscriptionSession> beginRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    CancellationToken? cancellation,
+  }) async {
+    final handle = model.handle;
+    if (handle is! NativeModelHandle) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native runtime received an invalid model handle.',
+      );
+    }
+    return (await _worker()).beginRecognition(
+      handle,
+      language,
+      cancellation: cancellation,
+    );
   }
 }
 

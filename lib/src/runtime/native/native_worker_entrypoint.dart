@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:isolate';
 
@@ -28,8 +29,10 @@ final class _NativeWorker {
 
   final SendPort _responses;
   final Map<int, ffi.Pointer<tinyasr.tinyasr_models>> _models = {};
+  final Map<int, _NativeRecognition> _recognitions = {};
   final Set<int> _cancelled = {};
   int _nextModelId = 0;
+  int _nextRecognitionId = 0;
   int? _activeRequestId;
 
   void cancel(int id) {
@@ -59,6 +62,10 @@ final class _NativeWorker {
         'loadModel' => await _loadModel(id, arguments),
         'modelLanguages' => _modelLanguages(arguments),
         'transcribePcm' => await _transcribePcm(id, arguments),
+        'beginRecognition' => await _beginRecognition(id, arguments),
+        'pushRecognition' => await _pushRecognition(id, arguments),
+        'finishRecognition' => await _finishRecognition(id, arguments),
+        'cancelRecognition' => _cancelRecognition(arguments),
         'unloadModel' => _unloadModel(arguments),
         'shutdown' => _shutdown(),
         _ => throw const AsrException(
@@ -223,6 +230,183 @@ final class _NativeWorker {
     }
   }
 
+  Future<int> _beginRecognition(int requestId, Map arguments) async {
+    _ensureCompatible();
+    if (_recognitions.isNotEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The native worker already has an active recognition session.',
+      );
+    }
+    final modelId = arguments['modelId'];
+    final language = arguments['language'];
+    if (modelId is! int || language is! String || language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit model and recognition language are required.',
+      );
+    }
+    final model = _models[modelId];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native worker does not own this model handle.',
+      );
+    }
+
+    final languagePointer = language.toNativeUtf8(allocator: calloc);
+    final errorBuffer = calloc<ffi.Char>(512);
+    ffi.Pointer<tinyasr.tinyasr_file> file = ffi.nullptr;
+    try {
+      file = tinyasr.tinyasr_file_new(
+        model,
+        languagePointer.cast<ffi.Char>(),
+        1,
+        errorBuffer,
+        512,
+      );
+    } finally {
+      calloc.free(languagePointer);
+      calloc.free(errorBuffer);
+    }
+    if (file == ffi.nullptr) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'The selected model does not support this language.',
+      );
+    }
+
+    try {
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      final recognitionId = ++_nextRecognitionId;
+      _recognitions[recognitionId] = _NativeRecognition(modelId, file);
+      return recognitionId;
+    } on Object {
+      tinyasr.tinyasr_file_free(file);
+      rethrow;
+    }
+  }
+
+  Future<List<Map<String, Object?>>> _pushRecognition(
+    int requestId,
+    Map arguments,
+  ) async {
+    _ensureCompatible();
+    final recognitionId = arguments['recognitionId'];
+    final transferred = arguments['pcm'];
+    if (recognitionId is! int || transferred is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received invalid recognition input.',
+      );
+    }
+    final recognition = _recognitions[recognitionId];
+    if (recognition == null) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native recognition session is no longer active.',
+      );
+    }
+    final pcm = transferred.materialize().asFloat32List();
+    if (pcm.isEmpty ||
+        pcm.length > 32000 ||
+        pcm.any((sample) => !sample.isFinite || sample.abs() > 1)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'A native chunk must contain at most 32,000 finite normalized samples.',
+      );
+    }
+    _checkCancelled(requestId);
+    final nativePcm = calloc<ffi.Float>(pcm.length);
+    try {
+      nativePcm.asTypedList(pcm.length).setRange(0, pcm.length, pcm);
+      tinyasr.tinyasr_file_push(recognition.file, nativePcm, pcm.length);
+    } finally {
+      calloc.free(nativePcm);
+    }
+    await Future<void>.delayed(Duration.zero);
+    _checkCancelled(requestId);
+    return _drainWords(recognition.file);
+  }
+
+  Future<List<Map<String, Object?>>> _finishRecognition(
+    int requestId,
+    Map arguments,
+  ) async {
+    _ensureCompatible();
+    final recognitionId = arguments['recognitionId'];
+    if (recognitionId is! int) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native recognition session is no longer active.',
+      );
+    }
+    final recognition = _recognitions[recognitionId];
+    if (recognition == null) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native recognition session is no longer active.',
+      );
+    }
+    try {
+      _checkCancelled(requestId);
+      tinyasr.tinyasr_file_finish(recognition.file);
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      return _drainWords(recognition.file);
+    } finally {
+      _freeRecognition(recognitionId);
+    }
+  }
+
+  Object? _cancelRecognition(Map arguments) {
+    final recognitionId = arguments['recognitionId'];
+    if (recognitionId is! int) return null;
+    _freeRecognition(recognitionId);
+    return null;
+  }
+
+  List<Map<String, Object?>> _drainWords(
+    ffi.Pointer<tinyasr.tinyasr_file> file,
+  ) {
+    final words = <Map<String, Object?>>[];
+    while (true) {
+      final result = tinyasr.tinyasr_file_next(file);
+      if (result == ffi.nullptr) return words;
+      final encoded = result.cast<Utf8>().toDartString();
+      final decoded = jsonDecode(encoded);
+      if (decoded is! List) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'TinyASR returned malformed transcript data.',
+        );
+      }
+      for (final item in decoded) {
+        if (item is! Map ||
+            item['text'] is! String ||
+            item['start'] is! num ||
+            item['end'] is! num) {
+          throw const AsrException(
+            AsrExceptionCode.nativeError,
+            'TinyASR returned an invalid transcript word.',
+          );
+        }
+        words.add({
+          'text': item['text'],
+          'start': item['start'],
+          'end': item['end'],
+          'join': item['join'] == true,
+        });
+      }
+    }
+  }
+
+  void _freeRecognition(int recognitionId) {
+    final recognition = _recognitions.remove(recognitionId);
+    if (recognition != null) tinyasr.tinyasr_file_free(recognition.file);
+  }
+
   List<String> _modelLanguages(Map arguments) {
     _ensureCompatible();
     final modelId = arguments['modelId'];
@@ -291,6 +475,9 @@ final class _NativeWorker {
   }
 
   Object? _shutdown() {
+    for (final recognitionId in _recognitions.keys.toList()) {
+      _freeRecognition(recognitionId);
+    }
     for (final model in _models.values) {
       tinyasr.tinyasr_free(model);
     }
@@ -329,4 +516,11 @@ final class _NativeWorker {
       'message': error.message,
     });
   }
+}
+
+final class _NativeRecognition {
+  const _NativeRecognition(this.modelId, this.file);
+
+  final int modelId;
+  final ffi.Pointer<tinyasr.tinyasr_file> file;
 }

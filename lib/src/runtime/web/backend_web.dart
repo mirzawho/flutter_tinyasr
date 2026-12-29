@@ -1,9 +1,6 @@
-import '../../audio/audio_source.dart';
-import '../../errors/asr_exception.dart';
-import '../../model/asr_model.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
-import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_backend.dart';
 import 'web_model_store.dart';
 import 'web_worker_client.dart';
 
@@ -20,7 +17,6 @@ RuntimeBackend createRuntimeBackend(Object ownerToken) {
       reason: _unavailableReason(capabilities),
     ),
     ownerToken: ownerToken,
-    transcriber: _WebBootstrapTranscriptionBackend(),
   );
   return _WebRuntimeBackend(
     fallback,
@@ -45,6 +41,9 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   final UnavailableRuntimeBackend _fallback;
   final WebModelStore _modelStore;
   final WebRuntimeCapabilities _capabilities;
+  late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
+    _modelStore.beginRecognition,
+  );
   Future<RuntimeInfo>? _infoFuture;
   Future<void>? _disposeFuture;
 
@@ -55,7 +54,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   ModelStore get modelStore => _modelStore;
 
   @override
-  TranscriptionBackend get transcriber => _fallback.transcriber;
+  TranscriptionBackend get transcriber => _transcriber;
 
   @override
   LanguageBackend get languages => _fallback.languages;
@@ -103,37 +102,4 @@ final class _WebRuntimeBackend implements RuntimeBackend {
     }
     if (firstFailure != null) throw firstFailure;
   }
-}
-
-final class _WebBootstrapTranscriptionBackend implements TranscriptionBackend {
-  @override
-  Future<Transcript> transcribe(
-    AudioSource source, {
-    required AsrModel model,
-    required String language,
-    TranscriptionOptions options = const TranscriptionOptions(),
-  }) async {
-    if (source is PathAudioSource) {
-      throw const AsrException(
-        AsrExceptionCode.unsupportedPlatform,
-        'Transcription from a native file path is unavailable on Web.',
-      );
-    }
-    throw const AsrException(
-      AsrExceptionCode.runtimeUnavailable,
-      'The Web TinyASR runtime is not packaged yet.',
-    );
-  }
-
-  @override
-  Stream<TranscriptUpdate> stream(
-    PcmStreamAudioSource source, {
-    required AsrModel model,
-    required String language,
-  }) => Stream<TranscriptUpdate>.error(
-    const AsrException(
-      AsrExceptionCode.runtimeUnavailable,
-      'The Web TinyASR runtime is not packaged yet.',
-    ),
-  );
 }

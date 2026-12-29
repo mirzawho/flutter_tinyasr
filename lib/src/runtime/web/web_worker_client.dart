@@ -7,6 +7,8 @@ import 'package:web/web.dart' as web;
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_session.dart';
 import 'web_runtime_assets.dart';
 
 const int _protocolVersion = 1;
@@ -52,11 +54,13 @@ final class WebWorkerSegment {
     required this.text,
     required this.start,
     required this.end,
+    this.join = false,
   });
 
   final String text;
   final double start;
   final double end;
+  final bool join;
 }
 
 /// Private static-JS-interop client for the TinyASR classic Web Worker.
@@ -290,7 +294,7 @@ final class WebWorkerClient {
         unawaited(
           cancellation.whenCancelled.then((_) {
             if (!stoppedWatching && !recognition!._released) {
-              unawaited(_cancelRecognition(recognition));
+              _cancelRecognitionInBackground(recognition);
             }
           }),
         );
@@ -337,6 +341,142 @@ final class WebWorkerClient {
     }
   }
 
+  Future<WebWorkerTranscriptionSession> startRecognition(
+    WebWorkerModelHandle model,
+    String language, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    try {
+      if (_activeRecognition != null) {
+        throw const AsrException(
+          AsrExceptionCode.resourceBusy,
+          'The Web worker already has an active recognition session.',
+        );
+      }
+      final begin = await _send(
+        'beginRecognition',
+        arguments: {'modelId': model._id.toJS, 'language': language.toJS},
+      );
+      final recognition = WebWorkerRecognitionHandle._(
+        _ownerToken,
+        _string(_map(begin)['operationId']),
+        model._id,
+      );
+      _activeRecognition = recognition;
+      if (cancellation?.isCancelled ?? false) {
+        await _cancelRecognition(recognition);
+        _throwCancelled();
+      }
+      return WebWorkerTranscriptionSession._(this, recognition);
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<WebWorkerSegment>> pushRecognition(
+    WebWorkerRecognitionHandle recognition,
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (samples.isEmpty || samples.length > _maxPcmSamples) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A Web recognition chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    var stoppedWatching = false;
+    try {
+      if (cancellation != null) {
+        unawaited(
+          cancellation.whenCancelled.then((_) {
+            if (!stoppedWatching && !recognition._released) {
+              _cancelRecognitionInBackground(recognition);
+            }
+          }),
+        );
+      }
+      final ownedChunk = Float32List.fromList(samples);
+      final result = await _send(
+        'pushPcm',
+        arguments: {
+          'operationId': recognition._id.toJS,
+          'samples': ownedChunk.toJS,
+        },
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      return _segments(_map(result)['segments']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      stoppedWatching = true;
+      _leaveCommand();
+    }
+  }
+
+  Future<List<WebWorkerSegment>> finishRecognition(
+    WebWorkerRecognitionHandle recognition, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    var stoppedWatching = false;
+    try {
+      if (cancellation != null) {
+        unawaited(
+          cancellation.whenCancelled.then((_) {
+            if (!stoppedWatching && !recognition._released) {
+              _cancelRecognitionInBackground(recognition);
+            }
+          }),
+        );
+      }
+      final result = await _send(
+        'finishRecognition',
+        arguments: {'operationId': recognition._id.toJS},
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final segments = _segments(_map(result)['segments']);
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+      return segments;
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      stoppedWatching = true;
+      _leaveCommand();
+    }
+  }
+
+  Future<void> cancelRecognition(WebWorkerRecognitionHandle recognition) =>
+      _cancelRecognition(recognition);
+
   Future<void> unloadModel(WebWorkerModelHandle model) async {
     _checkModel(model);
     if (_activeRecognition?._modelId == model._id) {
@@ -370,6 +510,13 @@ final class WebWorkerClient {
       recognition._released = true;
       if (identical(_activeRecognition, recognition)) _activeRecognition = null;
     }
+  }
+
+  void _cancelRecognitionInBackground(WebWorkerRecognitionHandle recognition) {
+    unawaited(
+      _cancelRecognition(recognition)
+          .then<void>((_) {}, onError: (Object _, StackTrace __) {}),
+    );
   }
 
   Future<void> dispose() => _disposeFuture ??= _dispose();
@@ -664,10 +811,23 @@ final class WebWorkerClient {
               'The TinyASR Web Worker returned an invalid transcript segment.',
             );
           }
+          final start = (item['start'] as num).toDouble();
+          final end = (item['end'] as num).toDouble();
+          if (!start.isFinite ||
+              !end.isFinite ||
+              start < 0 ||
+              end < start ||
+              (item['join'] != null && item['join'] is! bool)) {
+            throw const AsrException(
+              AsrExceptionCode.runtimeUnavailable,
+              'The TinyASR Web Worker returned invalid transcript metadata.',
+            );
+          }
           return WebWorkerSegment(
             text: item['text'] as String,
-            start: (item['start'] as num).toDouble(),
-            end: (item['end'] as num).toDouble(),
+            start: start,
+            end: end,
+            join: item['join'] == true,
           );
         })
         .toList(growable: false);
@@ -675,6 +835,48 @@ final class WebWorkerClient {
 
   static String _newInstanceId() =>
       'flutter-tinyasr-${DateTime.now().microsecondsSinceEpoch}-${_instanceSequence++}';
+}
+
+final class WebWorkerTranscriptionSession implements TranscriptionSession {
+  WebWorkerTranscriptionSession._(this._worker, this._recognition);
+
+  final WebWorkerClient _worker;
+  final WebWorkerRecognitionHandle _recognition;
+
+  @override
+  Future<List<TranscriptWord>> push(
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) async => _transcriptWords(
+    await _worker.pushRecognition(
+      _recognition,
+      samples,
+      cancellation: cancellation,
+    ),
+  );
+
+  @override
+  Future<List<TranscriptWord>> finish({
+    CancellationToken? cancellation,
+  }) async => _transcriptWords(
+    await _worker.finishRecognition(_recognition, cancellation: cancellation),
+  );
+
+  @override
+  Future<void> cancel() => _worker.cancelRecognition(_recognition);
+
+  static List<TranscriptWord> _transcriptWords(
+    List<WebWorkerSegment> segments,
+  ) => segments
+      .map(
+        (segment) => TranscriptWord(
+          text: segment.text,
+          start: Duration(microseconds: (segment.start * 1000000).round()),
+          end: Duration(microseconds: (segment.end * 1000000).round()),
+          join: segment.join,
+        ),
+      )
+      .toList(growable: false);
 }
 
 int _instanceSequence = 0;

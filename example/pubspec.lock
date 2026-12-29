@@ -106,7 +106,7 @@ packages:
     source: hosted
     version: "1.0.0"
   cross_file_platform_interface:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: cross_file_platform_interface
       sha256: "315d738a0a96324fcb528f457f2df0c1cf7e67f12dbc8dad02ce37643c7db093"
@@ -114,7 +114,7 @@ packages:
     source: hosted
     version: "1.2.0"
   cross_file_web:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: cross_file_web
       sha256: d71791db6d587e7c4312831618fa30847ecf8415108c25fef1396bae27edc698

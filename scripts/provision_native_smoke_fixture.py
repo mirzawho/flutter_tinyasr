@@ -9,6 +9,7 @@ import hashlib
 import pathlib
 import subprocess
 import sys
+import tarfile
 import urllib.request
 
 
@@ -31,6 +32,14 @@ FIXTURE_SHA256 = "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc777
 FIXTURE_URL = (
     "https://huggingface.co/datasets/podscripter-project/test-fixtures/resolve/"
     "6e1c1eced6e68bb35b1f1d89c56478229201a2f7/en/" + FIXTURE_NAME
+)
+FLEURS_COMMIT = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
+PERSIAN_FIXTURE_NAME = "fleurs_fa_test.wav"
+PERSIAN_FIXTURE_MEMBER = "test/10039392309700583023.wav"
+PERSIAN_FIXTURE_SHA256 = "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
+PERSIAN_FIXTURE_ARCHIVE_URL = (
+    "https://huggingface.co/datasets/google/fleurs/resolve/"
+    f"{FLEURS_COMMIT}/data/fa_ir/audio/test.tar.gz"
 )
 
 
@@ -92,8 +101,43 @@ def main() -> int:
         with urllib.request.urlopen(request, timeout=60) as response:
             write_verified(fixture_path, response.read(), FIXTURE_SHA256)
 
-    print(f"Provisioned pinned TinyASR API 10 models and {FIXTURE_NAME} in {output}")
-    print("The speech fixture is from Google FLEURS and is licensed CC-BY 4.0.")
+    persian_fixture_path = output / PERSIAN_FIXTURE_NAME
+    if persian_fixture_path.exists():
+        if sha256(persian_fixture_path.read_bytes()) != PERSIAN_FIXTURE_SHA256:
+            raise FileExistsError(
+                f"Refusing to replace different file: {persian_fixture_path}"
+            )
+    else:
+        request = urllib.request.Request(
+            PERSIAN_FIXTURE_ARCHIVE_URL,
+            headers={"User-Agent": "flutter-tinyasr-native-smoke/1"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            with tarfile.open(fileobj=response, mode="r|gz") as archive:
+                for member in archive:
+                    if member.name != PERSIAN_FIXTURE_MEMBER or not member.isfile():
+                        continue
+                    source_file = archive.extractfile(member)
+                    if source_file is None:
+                        raise ValueError(
+                            "Pinned FLEURS Persian sample could not be extracted."
+                        )
+                    write_verified(
+                        persian_fixture_path,
+                        source_file.read(),
+                        PERSIAN_FIXTURE_SHA256,
+                    )
+                    break
+                else:
+                    raise ValueError(
+                        "Pinned FLEURS Persian sample was not found in its test archive."
+                    )
+
+    print(
+        "Provisioned pinned TinyASR API 10 models and English/Persian FLEURS "
+        f"fixtures in {output}"
+    )
+    print("Both speech fixtures are from Google FLEURS and licensed CC-BY 4.0.")
     return 0
 
 
