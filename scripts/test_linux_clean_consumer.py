@@ -287,14 +287,17 @@ def main() -> int:
                 env=run_env,
                 timeout=190,
             )
+            missing_library_diagnostic = (
+                missing_library_run.stdout + "\n" + missing_library_run.stderr
+            )
             if (
                 missing_library_run.returncode == 0
-                or "failed (runtimeUnavailable)" not in missing_library_run.stderr
+                or "failed (runtimeUnavailable)" not in missing_library_diagnostic
             ):
                 raise RuntimeError(
                     "The moved consumer did not report a clear runtimeUnavailable "
                     "failure when its bundled Linux library was absent.\n"
-                    + missing_library_run.stderr[-3000:]
+                    + missing_library_diagnostic[-3000:]
                 )
             print("Missing bundled library rejection passed.", flush=True)
         finally:
