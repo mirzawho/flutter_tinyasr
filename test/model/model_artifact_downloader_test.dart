@@ -501,5 +501,10 @@ extension on AsrModelArtifact {
         installedSizeBytes: installedSizeBytes,
         format: format,
         version: version,
+        license: license,
+        licenseStatus: licenseStatus,
+        licenseUri: licenseUri,
+        additionalPermissionUri: additionalPermissionUri,
+        noticeUri: noticeUri,
       );
 }

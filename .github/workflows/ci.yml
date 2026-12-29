@@ -72,6 +72,13 @@ jobs:
         id: web_assets
         run: python3 scripts/check_web_assets.py
 
+      - name: Validate component license and source inventories
+        id: licensing
+        run: |
+          dart pub deps --json > "$RUNNER_TEMP/flutter-tinyasr-pub-deps.json"
+          python3 scripts/check_license_inventory.py --pub-deps-json "$RUNNER_TEMP/flutter-tinyasr-pub-deps.json"
+          python3 scripts/test_package_tinyasr_corresponding_source.py
+
       - name: Build independent Web consumer at root and subpath
         id: web_consumer
         run: python3 scripts/test_clean_web_consumer.py --build-only
@@ -114,6 +121,7 @@ jobs:
           PACKAGE_ANALYSIS: ${{ steps.package_analysis.outcome }}
           UPSTREAM_LOCK: ${{ steps.upstream_lock.outcome }}
           WEB_ASSETS: ${{ steps.web_assets.outcome }}
+          LICENSING: ${{ steps.licensing.outcome }}
           WEB_CONSUMER: ${{ steps.web_consumer.outcome }}
           EXAMPLE_DEPENDENCIES: ${{ steps.example_dependencies.outcome }}
           EXAMPLE_ANALYSIS: ${{ steps.example_analysis.outcome }}
@@ -128,9 +136,9 @@ jobs:
             printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
             printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
-            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nConsumer harness analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nLicensing/source inventory: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nConsumer harness analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
               "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$UPSTREAM_LOCK" \
-              "$WEB_ASSETS" "$WEB_CONSUMER" \
+              "$WEB_ASSETS" "$LICENSING" "$WEB_CONSUMER" \
               "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" \
               "$CONSUMER_HARNESS_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
           } > ci-evidence/summary.txt

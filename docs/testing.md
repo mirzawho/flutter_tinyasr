@@ -167,10 +167,10 @@ the pinned English fixture into 14 segments with API 10 and one thread, with no
 uncaught browser exceptions, no cross-origin isolation and no service worker.
 The host returned `application/wasm`; the smoke also exercised missing worker
 and Wasm responses, invalid MIME, stale worker identity and checksum mismatch.
-The `dart pub publish --dry-run` package inventory includes the worker, Wasm,
-manifest and upstream license/notice, but pub validation correctly rejects
-publication because the package's root SDK `LICENSE` is still awaiting the
-maintainer's license decision. Nothing was published.
+At that earlier checkpoint, the isolated publish dry-run was not a current
+publishability result: the component-license decision had not yet been made.
+Issue #54 later records the accepted component scope and current isolated
+package-inventory results. Nothing was published.
 
 ## Browser model-storage acceptance smoke
 
@@ -211,3 +211,15 @@ The JavaScript backend passed in the combined run and again in a JavaScript-only
 The script checked fresh pinned source `39021c5372df3d311c9968583c60331e03ab097b`, API 10, all 17 locked source checksums and the one local patch, then passed 32 upstream Rust tests and two doctests. Its Wasm candidate SHA-256 was `3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df`; `python3 scripts/check_web_assets.py`, worker JavaScript syntax, shell syntax and `git diff --check` passed. These runtime results apply to the recorded macOS arm64 host and Chrome 159 only; Android/iOS device, other native OSes, other browsers and physical-device behavior remain unverified.
 
 Manual integration uses a recorder-owned PCM stream, explicit model and language, and the correct sample rate/channel/encoding. Render each `TranscriptUpdate.text` as the current snapshot, allow normal source completion to deliver one final update, then repeat and cancel the subscription. The SDK cancels only its input subscription and recognition session; the application remains responsible for microphone permission and recorder shutdown.
+
+## Component licensing and source inventory (Issue #54)
+
+On 2026-12-29, the current candidate passed `dart format --set-exit-if-changed lib test integration_test example/lib example/test example/tool`, `flutter analyze`, and `flutter test`: 91 tests passed and 5 were skipped because the default run did not provision native/model fixtures or enable the network smoke. With `/private/tmp/flutter_tinyasr_native_smoke` provisioned, `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke flutter test test/runtime/native/native_worker_smoke_test.dart --reporter expanded` passed all 3 native worker and inference tests on macOS arm64.
+
+`dart pub deps --json` matched all 71 license records in `docs/licensing/pub-dependencies.json`. `python3 scripts/check_license_inventory.py --pub-deps-json <file>` verified the actual hosted package and Flutter SDK license text hashes, required package assets, the pinned GPL text, exact App Store permission text, and the intentionally unresolved Silero VAD source revision. `python3 scripts/test_package_tinyasr_corresponding_source.py` passed seven negative cases for wrong artifact identity, missing patch, missing upstream source, missing notice, unreviewed archive paths, an unreviewed bundle member, and an injected model payload.
+
+The Web runtime is pinned to TinyASR `39021c5372df3d311c9968583c60331e03ab097b`, API 10, all 17 locked source checksums, and one local patch. Its current Wasm SHA-256 is `ee053e4e67892b424eca208377b517556e097df60901add1bb4caa2728232b76`; the corresponding-source ZIP SHA-256 is `644c8aecd7ffc309213121fd94c66b1f2fde740e7343f780cc9f0ded7773d80b` (277,407 bytes). `python3 scripts/check_web_assets.py` verifies the artifact/source binding and full runtime/build source inventory. The matching upstream build ran 32 Rust tests and 2 doctests. `python3 scripts/test_clean_web_consumer.py --build-only` built the exact package at `/` and `/nested/` with normal JavaScript and Dart Wasm; each output contained the license/notice files and the source ZIP whose checksum matched its Wasm manifest. This was a build and asset check, not a browser inference run.
+
+The available ignored macOS arm64 candidate SHA-256 is `83af2f8834c3efc441d67d1ea2342513177f04e0952e7886b67b4823d61016ba`. Its source ZIP SHA-256 is `9ffa0967defaea76cc5419f8d66b32654cb64111ea244bef49d48a03b70de6a8` (275,833 bytes); the clean macOS consumer validates the full bundle and passed with Cargo absent from its `PATH`. The real native smoke above exercised the candidate. macOS, Linux and Windows candidate build recipes now create the matching target bundle beside each library; this host did not run the Linux or Windows build scripts. This does not qualify iOS, Android, other architectures, signed release outputs, or the missing exact upstream source revision for the VAD ONNX artifact.
+
+The isolated `dart pub publish --dry-run --ignore-warnings` candidate inventory completed successfully without changing repository `publish_to: none` or publishing. Pub reports three non-fatal package-layout recommendations: declare a homepage/repository field, use singular `doc/`, and add a `CHANGELOG.md`. The existing plural `docs/` directory remains the project documentation source; no release is authorized by this check.

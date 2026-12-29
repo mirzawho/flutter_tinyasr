@@ -9,6 +9,7 @@ import 'errors/asr_exception.dart';
 import 'language/asr_language.dart';
 import 'logs/asr_log_event.dart';
 import 'logs/local_asr_log_source.dart';
+import 'licensing/license_registry.dart';
 import 'model/asr_model.dart';
 import 'monitor/asr_snapshot.dart';
 import 'runtime/backend_stub.dart'
@@ -27,6 +28,7 @@ typedef _ModelGuard = void Function(AsrModel model);
 
 final class FlutterASR {
   FlutterASR() : _ownerToken = Object() {
+    registerFlutterTinyAsrLicenses();
     _logSource = LocalAsrLogSource();
     _diagnostics = AsrDiagnostics(_logSource);
     _backend = createRuntimeBackend(

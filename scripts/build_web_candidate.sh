@@ -10,6 +10,7 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 source_dir="$(cd "$1" && pwd)"
 target="wasm32-unknown-unknown"
 expected_rust_version="1.98.1"
+expected_rustc_commit="48a229ceaefd4985c50990b14116b6d856af0985"
 
 for tool in rustc cargo; do
   version="$("$tool" --version | awk '{print $2}')"
@@ -18,6 +19,12 @@ for tool in rustc cargo; do
     exit 2
   fi
 done
+
+rustc_commit="$(rustc -Vv | awk -F': ' '$1 == "commit-hash" { print $2 }')"
+if [[ "$rustc_commit" != "$expected_rustc_commit" ]]; then
+  echo "Expected rustc commit $expected_rustc_commit, found $rustc_commit." >&2
+  exit 2
+fi
 
 if ! rustup target list --installed | rg -Fqx "$target"; then
   echo "Install the target for Rust $expected_rust_version first: rustup target add $target" >&2

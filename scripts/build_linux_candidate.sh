@@ -197,6 +197,13 @@ with open(path, "w", encoding="utf-8") as output:
     json.dump(metadata, output, indent=2)
     output.write("\n")
 PY
+restore_patch
+trap - EXIT
+python3 "$repo_root/scripts/package_tinyasr_corresponding_source.py" \
+  --source-dir "$source_dir" \
+  --artifact "$artifact" \
+  --target linux-x86_64 \
+  --output "$artifact_dir/tinyasr-corresponding-source.zip"
 
 echo "Built $artifact ($target, Ubuntu 22.04, glibc $minimum_glibc)"
 echo "TinyASR API 10, SHA-256 $sha256"

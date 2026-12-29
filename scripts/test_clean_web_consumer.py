@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import http.server
 import io
+import json
 import os
 import pathlib
 import signal
@@ -17,6 +18,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import zipfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -48,8 +50,16 @@ def remove_temporary_tree(path: pathlib.Path) -> None:
 
 
 def export_candidate_package(target: pathlib.Path) -> None:
+    if subprocess.run(["git", "diff", "--quiet"], cwd=ROOT).returncode != 0:
+        raise RuntimeError("stage all candidate changes before exporting the clean-consumer package")
+    untracked = subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=ROOT
+    )
+    if untracked:
+        raise RuntimeError("stage all candidate files before exporting the clean-consumer package")
+    tree = subprocess.check_output(["git", "write-tree"], cwd=ROOT, text=True).strip()
     archive = subprocess.run(
-        ["git", "archive", "--format=tar", "HEAD"],
+        ["git", "archive", "--format=tar", tree],
         cwd=ROOT,
         check=True,
         stdout=subprocess.PIPE,
@@ -168,14 +178,47 @@ def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, bac
     )
     run(command, cwd=consumer)
     output = consumer / "build/web"
-    package_assets = output / "assets/packages/flutter_tinyasr/web"
+    package_root = output / "assets/packages/flutter_tinyasr"
+    package_assets = package_root / "web"
     for relative in (
         "runtime/assets.json",
         "runtime/tinyasr.wasm",
+        "runtime/TINYASR-LICENSE.txt",
+        "runtime/NOTICE.md",
+        "runtime/tinyasr-corresponding-source.zip",
         "workers/tinyasr_worker.js",
     ):
         if not (package_assets / relative).is_file():
             raise RuntimeError(f"clean consumer build omitted package asset: {relative}")
+    package_notices = (
+        "LICENSE",
+        "LICENSING.md",
+        "THIRD_PARTY_NOTICES.md",
+        "LICENSES/GPL-3.0-or-later.txt",
+        "LICENSES/TinyASR-App-Store-Exception.md",
+        "LICENSES/SILERO-VAD-MIT.txt",
+        "LICENSES/FLUTTER-BSD-3-CLAUSE.txt",
+        "docs/licensing/pub-dependencies.json",
+        "native/upstream/README.md",
+        "native/upstream/NOTICE.md",
+        "native/upstream/tinyasr.lock.json",
+        "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+        "scripts/apply_upstream_patches.py",
+        "scripts/check_upstream_lock.py",
+        "scripts/build_web_candidate.sh",
+        "scripts/package_tinyasr_corresponding_source.py",
+    )
+    for relative in package_notices:
+        if not (package_root / relative).is_file():
+            raise RuntimeError(f"clean consumer build omitted license/source notice: {relative}")
+    manifest = json.loads((package_assets / "runtime/assets.json").read_text(encoding="utf-8"))
+    source_bundle = package_assets / "runtime/tinyasr-corresponding-source.zip"
+    if hashlib.sha256(source_bundle.read_bytes()).hexdigest() != manifest["correspondingSource"]["sha256"]:
+        raise RuntimeError("clean consumer source bundle SHA-256 differs from its package manifest")
+    with zipfile.ZipFile(source_bundle) as bundle:
+        source_manifest = json.loads(bundle.read("source-manifest.json"))
+    if source_manifest["artifact"]["sha256"] != manifest["wasm"]["sha256"]:
+        raise RuntimeError("clean consumer source bundle is not bound to its Web runtime")
     if not (output / "canvaskit").is_dir():
         raise RuntimeError("clean consumer build omitted its local Flutter renderer assets")
     target = served if base == "/" else served / base.strip("/")

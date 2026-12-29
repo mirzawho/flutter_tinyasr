@@ -17,6 +17,22 @@ revision `fd84d0d9d53869464859e521b7e783ddae89f056`. It also records the pinned
 checkpoint manifest hash and artifact license identifiers. The source lock and
 the catalog data are committed; model binaries are not.
 
+Each artifact exposes its license statement, provenance status, and verified
+license/notice links through `AsrModelArtifact`. Custom BYOM artifacts leave
+these fields null. The pinned model revision contains the model card, GPL text,
+App Store permission, and a checkpoint manifest. That manifest identifies
+checkpoint files and marks some weights as dequantized, but it does not
+establish an original training checkpoint for every runtime artifact. The
+upstream README attributes training primarily to YODAS v3 (CC BY 3.0) and
+points to per-source attribution; a model distributor must preserve applicable
+model-card and dataset attribution rather than relying on the catalog hash.
+
+The VAD record pins the exact downloaded bytes and preserves Silero's MIT
+attribution. Its ONNX format does not encode an exact Silero release, and the
+pinned model-repository files do not record the upstream Silero source commit.
+The catalog marks that provenance unresolved; it does not present the license
+attribution as complete source clearance.
+
 Each artifact records two identities:
 
 - `sourceSha256` and `sourceSizeBytes` cover the exact transferred response

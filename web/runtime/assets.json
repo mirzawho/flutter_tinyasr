@@ -1,17 +1,50 @@
 {
   "apiVersion": 10,
   "build": {
+    "cargoVersion": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "llvmVersion": "22.1.8",
     "profile": "release",
     "recipe": "scripts/build_web_candidate.sh",
-    "recipeSha256": "68d234dfa07ffe3c85d5619227d1c31126fb607ffc9e81b92c83d2a560d2a8d2",
+    "recipeSha256": "06070588b084074af605ec7181f233239d3a3ca8794fe58e278f587b4a4c6812",
+    "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
+    "rustcCommitDate": "2026-09-01",
+    "rustcHost": "aarch64-apple-darwin",
     "rustflags": "-C target-feature=+simd128 with source-path remapping",
     "target": "wasm32-unknown-unknown",
     "toolchain": "rustc/cargo 1.98.1"
   },
+  "correspondingSource": {
+    "archive": "web/runtime/tinyasr-corresponding-source.zip",
+    "artifactSha256": "ee053e4e67892b424eca208377b517556e097df60901add1bb4caa2728232b76",
+    "cApiVersion": 10,
+    "patchInventory": [
+      {
+        "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+        "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+      }
+    ],
+    "sha256": "644c8aecd7ffc309213121fd94c66b1f2fde740e7343f780cc9f0ded7773d80b",
+    "sizeBytes": 277407,
+    "upstreamCommit": "39021c5372df3d311c9968583c60331e03ab097b"
+  },
   "notices": [
+    "LICENSE",
+    "LICENSING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES/GPL-3.0-or-later.txt",
+    "LICENSES/TinyASR-App-Store-Exception.md",
+    "LICENSES/SILERO-VAD-MIT.txt",
+    "LICENSES/FLUTTER-BSD-3-CLAUSE.txt",
+    "docs/licensing/pub-dependencies.json",
     "web/runtime/NOTICE.md",
     "web/runtime/TINYASR-LICENSE.txt",
     "native/upstream/tinyasr.lock.json",
+    "native/upstream/NOTICE.md",
+    "native/upstream/README.md",
+    "scripts/apply_upstream_patches.py",
+    "scripts/check_upstream_lock.py",
+    "scripts/build_web_candidate.sh",
+    "scripts/package_tinyasr_corresponding_source.py",
     "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
   ],
   "protocolVersion": 1,
@@ -118,8 +151,8 @@
   "wasm": {
     "contentType": "application/wasm",
     "packageAsset": "packages/flutter_tinyasr/web/runtime/tinyasr.wasm",
-    "sha256": "3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df",
-    "sizeBytes": 878214,
+    "sha256": "ee053e4e67892b424eca208377b517556e097df60901add1bb4caa2728232b76",
+    "sizeBytes": 877668,
     "urlPath": "assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
   },
   "worker": {

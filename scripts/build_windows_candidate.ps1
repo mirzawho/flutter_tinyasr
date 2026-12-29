@@ -234,6 +234,15 @@ $metadata = [ordered]@{
   (($metadata | ConvertTo-Json -Depth 4) + "`n"),
   [Text.UTF8Encoding]::new($false)
 )
+$sourceBundle = Join-Path $artifactDir 'tinyasr-corresponding-source.zip'
+& python (Join-Path $repoRoot 'scripts/package_tinyasr_corresponding_source.py') `
+  --source-dir $sourceDir `
+  --artifact $artifact `
+  --target windows-x64 `
+  --output $sourceBundle
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not package the Windows candidate corresponding source.'
+}
 
 Write-Output "Built $artifact ($target, $($os.Caption), build $($os.BuildNumber))"
 Write-Output "Rust $rustVersion, Visual Studio $actualVisualStudioInstallVersion, MSVC $actualMsvcToolset, Windows SDK $actualWindowsSdkVersion"
