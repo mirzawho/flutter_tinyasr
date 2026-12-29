@@ -50,11 +50,8 @@ def remove_temporary_tree(path: pathlib.Path) -> None:
 
 
 def export_candidate_package(target: pathlib.Path) -> None:
-    untracked = subprocess.check_output(
-        ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=ROOT
-    )
-    if untracked:
-        raise RuntimeError("stage all candidate files before exporting the clean-consumer package")
+    # Export exactly the Git index. Dependency resolution may generate local
+    # files, but those must not change the package under test.
     tree = subprocess.check_output(["git", "write-tree"], cwd=ROOT, text=True).strip()
     archive = subprocess.run(
         ["git", "archive", "--format=tar", tree],
