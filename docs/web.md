@@ -30,9 +30,9 @@ IndexedDB staging and quota-failure paths have controlled Chrome tests. Browser
 fetches to model hosts require that host to allow the app origin with CORS.
 Explicit `warmup()` performs package identity and runtime checks. Public
 one-shot transcription uses this worker for file, encoded-byte and raw-PCM
-inputs. Its candidate public API path passed on Chrome 159 on macOS arm64 with
-Dart JavaScript and Dart Wasm; streaming and language identification remain
-unimplemented, and this result does not establish support in other browsers or
+inputs. Its one-shot and live PCM public API paths passed on Chrome 159 on
+macOS arm64 with Dart JavaScript and Dart Wasm. Language identification remains
+unimplemented, and these results do not establish support in other browsers or
 platforms.
 
 `WebRuntimeAssets` reads the package manifest through Flutter's asset bundle,

@@ -106,8 +106,14 @@ final class FlutterASR {
     }
   }
 
-  Stream<T> _guardStream<T>(Stream<T> Function() sourceFactory) =>
-      Stream<T>.multi((controller) {
+  Stream<T> _guardStream<T>(Stream<T> Function() sourceFactory) {
+    StreamSubscription<T>? subscription;
+    Future<void> Function()? cancelSource;
+    var sourceCompleted = false;
+    late final StreamController<T> controller;
+
+    controller = StreamController<T>(
+      onListen: () {
         if (_isDisposing) {
           controller.addError(
             const AsrException(
@@ -128,18 +134,6 @@ final class FlutterASR {
           return;
         }
 
-        StreamSubscription<T>? subscription;
-        var paused = false;
-        controller.onPause = () {
-          paused = true;
-          subscription?.pause();
-        };
-        controller.onResume = () {
-          paused = false;
-          subscription?.resume();
-        };
-        var sourceCompleted = false;
-        Future<void> Function()? cancelSource;
         final currentSubscription = source.listen(
           (value) {
             if (!_isDisposing) controller.add(value);
@@ -155,7 +149,6 @@ final class FlutterASR {
           },
         );
         subscription = currentSubscription;
-        if (paused) currentSubscription.pause();
 
         Future<void> cancel() async {
           _streamCancellations.remove(cancel);
@@ -165,11 +158,17 @@ final class FlutterASR {
 
         cancelSource = cancel;
         if (!sourceCompleted) _streamCancellations.add(cancel);
-        controller.onCancel = () async {
-          _streamCancellations.remove(cancel);
-          await currentSubscription.cancel();
-        };
-      }, isBroadcast: false);
+      },
+      onPause: () => subscription?.pause(),
+      onResume: () => subscription?.resume(),
+      onCancel: () async {
+        final cancel = cancelSource;
+        if (cancel != null) _streamCancellations.remove(cancel);
+        await subscription?.cancel();
+      },
+    );
+    return controller.stream;
+  }
 }
 
 final class AsrModelNamespace {
@@ -349,6 +348,8 @@ final class TranscriptionNamespace {
       await subscription?.cancel();
       await releaseLease();
     };
+    controller.onPause = () => subscription?.pause();
+    controller.onResume = () => subscription?.resume();
 
     unawaited(() async {
       try {
@@ -375,6 +376,7 @@ final class TranscriptionNamespace {
           },
           cancelOnError: false,
         );
+        if (controller.isPaused) subscription?.pause();
         if (cancelled) await subscription?.cancel();
       } on Object catch (error, stackTrace) {
         await releaseLease();
@@ -467,6 +469,14 @@ final class TranscriptionNamespace {
     );
   }
 
+  /// Recognizes caller-supplied raw PCM as it arrives.
+  ///
+  /// Work starts on the first subscription. The application owns audio capture
+  /// and microphone permissions; cancel the returned subscription to stop the
+  /// SDK's input subscription and live recognition session. Each update's
+  /// [TranscriptUpdate.text] is a complete snapshot. Pausable inputs are
+  /// backpressured where possible; an unthrottleable producer may fail with
+  /// [AsrExceptionCode.bufferOverflow].
   Stream<TranscriptUpdate> stream(
     Stream<Uint8List> pcm, {
     required AsrModel model,
@@ -474,6 +484,7 @@ final class TranscriptionNamespace {
     int sampleRate = 16000,
     int channels = 1,
     PcmEncoding encoding = PcmEncoding.s16le,
+    bool lowCpu = false,
   }) {
     _ensureModelOwned(model);
     return _guardStream(
@@ -488,6 +499,7 @@ final class TranscriptionNamespace {
           ),
           model: model,
           language: language,
+          lowCpu: lowCpu,
         ),
       ),
     );

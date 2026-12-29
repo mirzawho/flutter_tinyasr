@@ -372,7 +372,27 @@ Future<void> _runPublicModelLifecycleSmoke(
         channels: 1,
         encoding: PcmEncoding.f32le,
       );
+      _status('running', 'Running English live PCM inference.');
+      final liveUpdates = await owner.transcribe
+          .stream(
+            Stream<Uint8List>.value(pcmBytes),
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            encoding: PcmEncoding.f32le,
+            lowCpu: true,
+          )
+          .toList();
       _expect(fromFile.text.isNotEmpty, 'Public Web transcription was empty.');
+      _expect(
+        liveUpdates.isNotEmpty &&
+            liveUpdates.where((update) => update.isFinal).length == 1 &&
+            liveUpdates.last.isFinal &&
+            liveUpdates.last.text.isNotEmpty &&
+            liveUpdates.last.language == 'en',
+        'Live Web PCM streaming did not emit one nonempty final update.',
+      );
       _expect(
         fromBytes.text == fromFile.text && fromPcm.text == fromFile.text,
         'Equivalent file, encoded-byte and PCM inputs returned different text.',
@@ -448,6 +468,7 @@ Future<void> _runPublicModelLifecycleSmoke(
       }
 
       final silence = Uint8List(16000 * 4);
+      _status('running', 'Running live PCM silence finalization.');
       final silentTranscript = await owner.transcribe.fromPcm(
         silence,
         model: model,
@@ -459,6 +480,21 @@ Future<void> _runPublicModelLifecycleSmoke(
       _expect(
         silentTranscript.text.isEmpty && silentTranscript.hasSpeech == null,
         'The Web backend treated empty recognition as proven silence or failed the silence input.',
+      );
+      final silentLiveUpdates = await owner.transcribe
+          .stream(
+            Stream<Uint8List>.value(silence),
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            encoding: PcmEncoding.f32le,
+          )
+          .toList();
+      _expect(
+        silentLiveUpdates.where((update) => update.isFinal).length == 1 &&
+            silentLiveUpdates.last.text.isEmpty,
+        'Live Web silence input did not complete with one empty final snapshot.',
       );
       await _expectCode(
         () => owner.transcribe.fromPath(

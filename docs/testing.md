@@ -187,3 +187,27 @@ On 2026-12-29, `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke flut
 From `example/`, `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home flutter build apk --debug` built `build/app/outputs/flutter-apk/app-debug.apk` with JDK 17.0.20. `flutter build ios --simulator --debug` built `build/ios/iphonesimulator/Runner.app` with Xcode 27.3. These are build checks only and do not establish native artifact availability, inference, emulator/simulator behavior or physical-device support.
 
 The clean-consumer run also exercised `FlutterASR.model` through the public Web backend in all four release configurations: JavaScript and Dart Wasm at `/` and `/nested/`. `runtime.info()` did not fetch runtime assets or start a worker. Explicit asset load returned English language metadata, rejected a foreign instance's handle, unloaded idempotently and reloaded through warmup. Removal while loaded returned `modelInUse`; after unload and removal, the caller's asset remained available. The private worker then recognized the pinned fixture into 14 segments in each backend. This is browser evidence for the public model lifecycle and private inference. Public transcription is separately validated for Issue #3 below; this clean-consumer run does not include that public API path. It applies to Chrome 159.0.8154.113 on macOS 27.3.1 arm64, not Safari, Firefox, another OS or physical devices. `scripts/test_web_runtime_smoke.sh` remains a separate candidate run for public transcription, the private worker and browser-storage checks.
+
+## Live PCM streaming validation (Issue #4)
+
+The focused unit coverage exercises a cold, single-subscription public stream; lazy session startup; irregular PCM frame boundaries; partial replacement, commit, EOU and final replacement; empty event output; exact single-final behavior; malformed input; non-pausable broadcast overflow; pause/resume; cancellation during an in-flight call; and source errors. The model-use lease remains held for the complete stream and is released on completion, error or cancellation. The native and browser implementations use the pinned TinyASR session API, and each recognition push is at most 32,000 normalized float samples.
+
+On 2026-12-29, `flutter analyze` reported no issues and the full root command `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke flutter test --reporter expanded` passed 88 tests with two optional tests skipped. `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke flutter test --reporter expanded test/runtime/native/native_worker_smoke_test.dart` passed all three native smoke tests on macOS 27.3.1 arm64, including actual English FLEURS live inference and an empty final for one second of zero PCM. No microphone or recorder dependency was used.
+
+Both browser backends passed actual public live inference in Chrome 159.0.8154.113 on macOS 27.3.1 arm64, including the English speech fixture and one second of zero PCM:
+
+```sh
+UPSTREAM_DIR=/tmp/tinyasr-issue17-source-verify
+TINYASR_WEB_SMOKE_BACKEND=JavaScript \
+TINYASR_WEB_SMOKE_FIXTURE_DIR=/private/tmp/flutter_tinyasr_native_smoke \
+  bash scripts/test_web_runtime_smoke.sh "$UPSTREAM_DIR"
+TINYASR_WEB_SMOKE_BACKEND=Dart-Wasm \
+TINYASR_WEB_SMOKE_FIXTURE_DIR=/private/tmp/flutter_tinyasr_native_smoke \
+  bash scripts/test_web_runtime_smoke.sh "$UPSTREAM_DIR"
+```
+
+The JavaScript backend passed in the combined run and again in a JavaScript-only rerun; the combined run's Wasm phase reached its 180-second browser-smoke timeout without a browser exception. A Wasm-only rerun then passed, with API 10, one effective thread, 14 English segments, Wasm memory from 1,179,648 to 86,048,768 bytes, and no COOP/COEP or service worker. The rerunnable backend selector is `TINYASR_WEB_SMOKE_BACKEND=both|JavaScript|Dart-Wasm`; the default runs both.
+
+The script checked fresh pinned source `39021c5372df3d311c9968583c60331e03ab097b`, API 10, all 17 locked source checksums and the one local patch, then passed 32 upstream Rust tests and two doctests. Its Wasm candidate SHA-256 was `3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df`; `python3 scripts/check_web_assets.py`, worker JavaScript syntax, shell syntax and `git diff --check` passed. These runtime results apply to the recorded macOS arm64 host and Chrome 159 only; Android/iOS device, other native OSes, other browsers and physical-device behavior remain unverified.
+
+Manual integration uses a recorder-owned PCM stream, explicit model and language, and the correct sample rate/channel/encoding. Render each `TranscriptUpdate.text` as the current snapshot, allow normal source completion to deliver one final update, then repeat and cancel the subscription. The SDK cancels only its input subscription and recognition session; the application remains responsible for microphone permission and recorder shutdown.

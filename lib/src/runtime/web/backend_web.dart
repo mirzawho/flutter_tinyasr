@@ -43,6 +43,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   final WebRuntimeCapabilities _capabilities;
   late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
     _modelStore.beginRecognition,
+    startLiveSession: _modelStore.beginLiveRecognition,
   );
   Future<RuntimeInfo>? _infoFuture;
   Future<void>? _disposeFuture;

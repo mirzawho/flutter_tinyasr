@@ -1,6 +1,6 @@
 # Audio and transcription specification
 
-**Status:** approved core contract; the incremental input reader and WAV/PCM normalization slice is implemented by issue #20. One-shot file, native path, encoded-byte and raw-PCM recognition is implemented by issue #3, with native evidence on macOS arm64 and browser evidence in Chrome 159 on macOS arm64 using Dart JavaScript and Dart Wasm. Streaming and compressed formats remain tracked by issues #4 and #7; other platform runtime evidence is pending.
+**Status:** approved core contract; incremental WAV/PCM normalization and one-shot recognition are implemented by issues #20 and #3. Lazy native and browser live PCM recognition, event reduction, bounded buffering and cancellation are implemented by issue #4. The native smoke passed on macOS arm64; browser smoke passed in Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. Compressed formats remain tracked by issue #7; runtime evidence for other platforms is pending.
 
 **Specification version:** 1.0 (design contract).
 
@@ -46,7 +46,7 @@ Do not add per-word confidence unless the pinned runtime provides it. Preserve t
 - Normal input completion drains buffered input, flushes native state and emits exactly one `isFinal == true` update.
 - Subscription cancellation cancels the input and job, releases resources safely and does not promise a final update.
 - Input errors propagate; a failed/cancelled stream has no successful final. No event is emitted after terminal completion.
-- Pause upstream when the worker cannot accept data. The normalized queue is capped at two seconds/128 KiB. A source that outruns that cap after pause fails with `bufferOverflow` and is cancelled.
+- Pause upstream when the worker cannot accept data. The normalized SDK-owned queue is capped at two seconds/32,000 samples (128,000 bytes). A source that outruns that cap after pause fails with `bufferOverflow` and is cancelled. Subscription pause is a request to the source; bytes already buffered by a recorder or another producer remain caller-owned and are outside the SDK queue bound. Broadcast sources cannot be paused, so they fail at the same finite cap instead of dropping audio.
 
 ## Formatting and result utility increments
 

@@ -89,6 +89,7 @@ abstract interface class TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
+    bool lowCpu = false,
   });
 }
 
@@ -250,6 +251,7 @@ final class _UnavailableTranscriptionBackend implements TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
+    bool lowCpu = false,
   }) => _unavailableStream();
 }
 

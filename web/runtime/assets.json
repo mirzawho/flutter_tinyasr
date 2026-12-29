@@ -124,12 +124,12 @@
   },
   "worker": {
     "apiVersion": 10,
-    "buildId": "tinyasr-worker-07d24f687447dfe0",
+    "buildId": "tinyasr-worker-bdf9068ad51ff36d",
     "packageAsset": "packages/flutter_tinyasr/web/workers/tinyasr_worker.js",
     "protocolVersion": 1,
-    "sha256": "80c0c993e3bbcd4760a0371df5231424e89dcda40df8190b35e1e608dd336424",
-    "sizeBytes": 16849,
+    "sha256": "a326145207d91defc5567bb0254a35781fdf94a256ab2cf131bcd31648c5ea82",
+    "sizeBytes": 21817,
     "urlPath": "assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
   },
-  "workerBuildId": "tinyasr-worker-07d24f687447dfe0"
+  "workerBuildId": "tinyasr-worker-bdf9068ad51ff36d"
 }

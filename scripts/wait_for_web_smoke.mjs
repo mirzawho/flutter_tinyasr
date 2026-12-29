@@ -6,6 +6,7 @@ const deadline = Date.now() + 180_000;
 const pending = new Map();
 const exceptions = [];
 let sequence = 0;
+let lastPageState = null;
 
 async function findPage() {
   while (Date.now() < deadline) {
@@ -60,6 +61,7 @@ async function main() {
       returnByValue: true,
     });
     const pageState = result.result.value;
+    lastPageState = pageState;
     if (pageState.status === 'pass' || pageState.status === 'fail') {
       const status = pageState.status === 'pass' && exceptions.length > 0
         ? 'fail'
@@ -70,7 +72,12 @@ async function main() {
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  console.log(JSON.stringify({ backend, status: 'timeout', exceptions }, null, 2));
+  console.log(JSON.stringify({
+    backend,
+    status: 'timeout',
+    progress: lastPageState?.body ?? null,
+    exceptions,
+  }, null, 2));
   socket.close();
   return 1;
 }

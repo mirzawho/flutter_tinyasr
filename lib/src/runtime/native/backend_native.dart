@@ -42,6 +42,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   late final NativeModelStore _modelStore;
   late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
     _modelStore.beginRecognition,
+    startLiveSession: _modelStore.beginLiveRecognition,
   );
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;

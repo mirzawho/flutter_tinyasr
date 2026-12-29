@@ -393,6 +393,13 @@ final class _NoLoadRuntime implements NativeModelRuntime {
   Future<void> unload(NativeRuntimeModel model) async {}
 
   @override
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    required bool lowCpu,
+  }) => throw UnimplementedError();
+
+  @override
   Future<TranscriptionSession> beginRecognition(
     NativeRuntimeModel model,
     String language, {

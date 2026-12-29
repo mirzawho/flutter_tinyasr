@@ -304,11 +304,27 @@ void main() {
         sampleRate: 16000,
         channels: 1,
       );
+      final liveUpdates = await asr.transcribe
+          .stream(
+            Stream<Uint8List>.value(pcmBytes),
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            encoding: PcmEncoding.s16le,
+            lowCpu: true,
+          )
+          .toList();
 
       expect(fromFile.text, isNotEmpty);
       expect(fromPath.text, fromFile.text);
       expect(fromBytes.text, fromFile.text);
       expect(fromPcm.text, fromFile.text);
+      expect(liveUpdates, isNotEmpty);
+      expect(liveUpdates.where((update) => update.isFinal), hasLength(1));
+      expect(liveUpdates.last.isFinal, isTrue);
+      expect(liveUpdates.last.text, isNotEmpty);
+      expect(liveUpdates.last.language, 'en');
       expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
       expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));
       expect(_wordIdentity(fromPcm.words), _wordIdentity(fromFile.words));
@@ -342,6 +358,18 @@ void main() {
       );
       expect(silentTranscript.text, isEmpty);
       expect(silentTranscript.hasSpeech, isNull);
+      final silentLiveUpdates = await asr.transcribe
+          .stream(
+            Stream<Uint8List>.value(Uint8List(16000 * 2)),
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            encoding: PcmEncoding.s16le,
+          )
+          .toList();
+      expect(silentLiveUpdates.where((update) => update.isFinal), hasLength(1));
+      expect(silentLiveUpdates.last.text, isEmpty);
 
       final foreign = FlutterASR();
       try {

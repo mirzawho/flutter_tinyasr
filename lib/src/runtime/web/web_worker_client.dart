@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
 import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_events.dart';
 import '../../transcribe/transcription_session.dart';
 import 'web_runtime_assets.dart';
 
@@ -381,6 +382,112 @@ final class WebWorkerClient {
       _leaveCommand();
     }
   }
+
+  Future<WebWorkerLiveSession> startLiveSession(
+    WebWorkerModelHandle model,
+    String language, {
+    required bool lowCpu,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (_activeRecognition != null) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The Web worker already has an active recognition session.',
+      );
+    }
+    _enterCommand();
+    try {
+      final begin = await _send(
+        'beginLiveSession',
+        arguments: {
+          'modelId': model._id.toJS,
+          'language': language.toJS,
+          'lowCpu': lowCpu.toJS,
+        },
+      );
+      final recognition = WebWorkerRecognitionHandle._(
+        _ownerToken,
+        _string(_map(begin)['operationId']),
+        model._id,
+      );
+      _activeRecognition = recognition;
+      return WebWorkerLiveSession._(this, recognition);
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<TranscriptionEvent>> pushLiveSession(
+    WebWorkerRecognitionHandle recognition,
+    Float32List samples,
+  ) async {
+    _checkRecognition(recognition);
+    if (samples.isEmpty || samples.length > _maxPcmSamples) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A Web live PCM chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    _enterCommand();
+    try {
+      final ownedChunk = Float32List.fromList(samples);
+      final value = await _send(
+        'pushLivePcm',
+        arguments: {
+          'operationId': recognition._id.toJS,
+          'samples': ownedChunk.toJS,
+        },
+      );
+      return TranscriptionEvent.parseList(_map(value)['events']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<TranscriptionEvent>> finishLiveSession(
+    WebWorkerRecognitionHandle recognition,
+  ) async {
+    _checkRecognition(recognition);
+    _enterCommand();
+    try {
+      final value = await _send(
+        'finishLiveSession',
+        arguments: {'operationId': recognition._id.toJS},
+      );
+      return TranscriptionEvent.parseList(_map(value)['events']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+      _leaveCommand();
+    }
+  }
+
+  Future<void> cancelLiveSession(WebWorkerRecognitionHandle recognition) =>
+      _cancelRecognition(recognition);
 
   Future<List<WebWorkerSegment>> pushRecognition(
     WebWorkerRecognitionHandle recognition,
@@ -877,6 +984,24 @@ final class WebWorkerTranscriptionSession implements TranscriptionSession {
         ),
       )
       .toList(growable: false);
+}
+
+final class WebWorkerLiveSession implements LiveTranscriptionSession {
+  WebWorkerLiveSession._(this._worker, this._recognition);
+
+  final WebWorkerClient _worker;
+  final WebWorkerRecognitionHandle _recognition;
+
+  @override
+  Future<List<TranscriptionEvent>> push(Float32List samples) =>
+      _worker.pushLiveSession(_recognition, samples);
+
+  @override
+  Future<List<TranscriptionEvent>> finish() =>
+      _worker.finishLiveSession(_recognition);
+
+  @override
+  Future<void> cancel() => _worker.cancelLiveSession(_recognition);
 }
 
 int _instanceSequence = 0;

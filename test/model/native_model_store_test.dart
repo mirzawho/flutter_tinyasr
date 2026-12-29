@@ -438,6 +438,13 @@ final class _FakeNativeRuntime implements NativeModelRuntime {
   }
 
   @override
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    required bool lowCpu,
+  }) => throw UnimplementedError();
+
+  @override
   Future<TranscriptionSession> beginRecognition(
     NativeRuntimeModel model,
     String language, {

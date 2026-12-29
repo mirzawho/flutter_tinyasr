@@ -37,6 +37,12 @@ abstract interface class NativeModelRuntime {
     String language, {
     CancellationToken? cancellation,
   });
+
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    required bool lowCpu,
+  });
 }
 
 final class NativeRuntimeModel {
@@ -367,6 +373,22 @@ final class NativeModelStore extends ModelStore {
       language,
       cancellation: cancellation,
     );
+  });
+
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    AsrModel model,
+    String language, {
+    required bool lowCpu,
+  }) => _exclusive(() async {
+    final record = await _recordFor(model);
+    final loaded = record.loaded;
+    if (record.activeUses <= 0 || loaded == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The recognizer must be held by an active operation lease.',
+      );
+    }
+    return _runtime.beginLiveRecognition(loaded, language, lowCpu: lowCpu);
   });
 
   @override
@@ -1071,6 +1093,22 @@ final class NativeWorkerModelRuntime implements NativeModelRuntime {
       language,
       cancellation: cancellation,
     );
+  }
+
+  @override
+  Future<LiveTranscriptionSession> beginLiveRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    required bool lowCpu,
+  }) async {
+    final handle = model.handle;
+    if (handle is! NativeModelHandle) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native runtime received an invalid model handle.',
+      );
+    }
+    return (await _worker()).beginLiveSession(handle, language, lowCpu: lowCpu);
   }
 }
 
