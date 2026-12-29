@@ -7,7 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-14db8cc6ccdc8bf0';
+const WORKER_BUILD_ID = 'tinyasr-worker-07d24f687447dfe0';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128 KiB.
 const ERROR_BUFFER_BYTES = 2_048;
 
@@ -297,10 +297,17 @@ function drainSegments(operation) {
     if (!Array.isArray(batch)) throw fail('nativeError', 'TinyASR returned an invalid segment batch.');
     for (const segment of batch) {
       if (!segment || typeof segment.text !== 'string' ||
-          typeof segment.start !== 'number' || typeof segment.end !== 'number') {
+          typeof segment.start !== 'number' || typeof segment.end !== 'number' ||
+          !Number.isFinite(segment.start) || !Number.isFinite(segment.end) ||
+          segment.start < 0 || segment.end < segment.start) {
         throw fail('nativeError', 'TinyASR returned an invalid segment.');
       }
-      segments.push({ text: segment.text, start: segment.start, end: segment.end });
+      segments.push({
+        text: segment.text,
+        start: segment.start,
+        end: segment.end,
+        join: segment.join === true,
+      });
     }
   }
   return segments;

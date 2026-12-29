@@ -11,6 +11,7 @@ import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
 import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcription_session.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -435,4 +436,11 @@ final class _FakeNativeRuntime implements NativeModelRuntime {
   Future<void> unload(NativeRuntimeModel model) async {
     unloadCalls++;
   }
+
+  @override
+  Future<TranscriptionSession> beginRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    CancellationToken? cancellation,
+  }) async => throw StateError('Model lifecycle tests do not recognize audio.');
 }

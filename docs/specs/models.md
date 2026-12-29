@@ -1,6 +1,6 @@
 # Model management specification
 
-**Status:** approved contract; offline catalog enumeration and verified explicit catalog downloads, plus BYOM registration and model lifecycle, are implemented for native and Web backends. Public transcription remains unimplemented, and platform evidence is recorded separately. Model files are downloaded only after an explicit call and are not bundled in this repository.
+**Status:** approved contract; offline catalog enumeration and verified explicit catalog downloads, plus BYOM registration and model lifecycle, are implemented for native and Web backends. One-shot public transcription is implemented on native macOS arm64 and Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. Other platform runtime evidence is recorded separately. Model files are downloaded only after an explicit call and are not bundled in this repository.
 
 **Specification version:** 1.0 (design contract).
 

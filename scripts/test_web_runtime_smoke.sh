@@ -48,7 +48,8 @@ PY
 trap cleanup EXIT
 
 for path in "$fixture_dir/recognizer.tzf" "$fixture_dir/silero_vad.onnx" \
-  "$fixture_dir/fleurs_en_test_3529855487992513201.wav"; do
+  "$fixture_dir/fleurs_en_test_3529855487992513201.wav" \
+  "$fixture_dir/fleurs_fa_test.wav"; do
   if [[ ! -f "$path" ]]; then
     echo "Missing locally provisioned smoke input: $path" >&2
     exit 2
@@ -76,12 +77,17 @@ verify_sha() {
 verify_sha "$fixture_dir/recognizer.tzf" "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
 verify_sha "$fixture_dir/silero_vad.onnx" "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
 verify_sha "$fixture_dir/fleurs_en_test_3529855487992513201.wav" "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+verify_sha "$fixture_dir/fleurs_fa_test.wav" "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
 
 bash "$repo_root/scripts/build_web_candidate.sh" "$source_dir"
 fixture_pcm="$profile_dir/fleurs_en_f32le.pcm"
+fixture_fa_pcm="$profile_dir/fleurs_fa_f32le.pcm"
 ffmpeg -v error -y -i "$fixture_dir/fleurs_en_test_3529855487992513201.wav" \
   -f f32le -acodec pcm_f32le -ac 1 -ar 16000 \
   "$fixture_pcm"
+ffmpeg -v error -y -i "$fixture_dir/fleurs_fa_test.wav" \
+  -f f32le -acodec pcm_f32le -ac 1 -ar 16000 \
+  "$fixture_fa_pcm"
 
 run_browser_smoke() {
   local backend="$1"
@@ -105,6 +111,8 @@ run_browser_smoke() {
   cp "$fixture_dir/recognizer.tzf" "$output_dir/recognizer.tzf"
   cp "$fixture_dir/silero_vad.onnx" "$output_dir/silero_vad.onnx"
   cp "$fixture_pcm" "$output_dir/fleurs_en_f32le.pcm"
+  cp "$fixture_dir/fleurs_fa_test.wav" "$output_dir/fleurs_fa_test.wav"
+  cp "$fixture_fa_pcm" "$output_dir/fleurs_fa_f32le.pcm"
 
   if [[ -z "$server_pid" ]]; then
     python3 -m http.server "$port" --bind 127.0.0.1 --directory "$example_dir/build/web" \

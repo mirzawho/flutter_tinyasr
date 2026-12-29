@@ -1,6 +1,6 @@
 # Public API specification
 
-**Status:** approved contract; shared API signatures, offline catalog lookup and verified explicit catalog downloads are implemented for native and Web backends. Public transcription remains planned, and catalog tests do not imply broader platform runtime support. Inference evidence is limited to local macOS arm64 and private Chrome Web candidate proofs.
+**Status:** approved contract; shared API signatures, offline catalog lookup, verified explicit catalog downloads and one-shot public transcription are implemented. The transcription candidate passed a local macOS arm64 native run and Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. Other platform runtime claims remain unverified.
 
 **Specification version:** 1.0 (design contract).
 
@@ -26,11 +26,11 @@ final transcript = await asr.transcribe.fromFile(
 await asr.dispose();
 ```
 
-This is planned. The one public class is `FlutterASR()`. It exposes `model`, `transcribe`, `language`, `monitor`, `runtime` and optional `logs` namespaces. Namespace methods return ordinary typed Dart values, `Future`s or `Stream`s. No public method accepts or returns an FFI pointer, native session, worker or JS object. There is no constructor language, `downloadFor()`, implicit download or default model.
+The one public class is `FlutterASR()`. It exposes `model`, `transcribe`, `language`, `monitor`, `runtime` and optional `logs` namespaces. Namespace methods return ordinary typed Dart values, `Future`s or `Stream`s. No public method accepts or returns an FFI pointer, native session, worker or JS object. There is no constructor language, `downloadFor()`, implicit download or default model. One-shot transcription is implemented; live PCM streaming remains tracked by issue #4.
 
 Input, output and model metadata objects are immutable snapshots. A model handle is bound to the `FlutterASR` instance that created or resolved it; passing a handle to another instance fails with a typed ownership error.
 
-## Canonical planned signatures
+## Canonical API signatures
 
 ```dart
 final class FlutterASR {
@@ -64,14 +64,16 @@ runtime.info()
 logs.stream()
 ```
 
-`TranscriptionOptions` contains optional `TranscriptionProgressCallback? onProgress` and `CancellationToken? cancellation`. It cannot change model/language implicitly or expose a native object. Beam/context/TinyPar options remain in their feature issue (#9) until delivered. `DownloadProgressCallback` receives a typed `DownloadProgress`. `CancellationToken` is caller-owned and may be cancelled once; it is not reused as a model default. `downloadFromUrl` is an explicit install operation; it does not warm the model. `ModelCompression` identifies a supported wire encoding and is validated before install.
+`TranscriptionOptions` contains optional `TranscriptionWordsCallback? onWords`, `TranscriptionProgressCallback? onProgress` and `CancellationToken? cancellation`. `onWords` receives each non-empty immutable batch in source order, including words drained during final flush. It cannot change model/language implicitly or expose a native object. Beam/context/TinyPar options remain in their feature issue (#9) until delivered. `DownloadProgressCallback` receives a typed `DownloadProgress`. `CancellationToken` is caller-owned and may be cancelled once; it is not reused as a model default. `downloadFromUrl` is an explicit install operation; it does not warm the model. `ModelCompression` identifies a supported wire encoding and is validated before install.
 
 ```dart
 typedef DownloadProgressCallback = void Function(DownloadProgress progress);
+typedef TranscriptionWordsCallback = void Function(List<TranscriptWord> words);
 typedef TranscriptionProgressCallback = void Function(TranscriptionProgress progress);
 
 final class TranscriptionOptions {
-  const TranscriptionOptions({this.onProgress, this.cancellation});
+  const TranscriptionOptions({this.onWords, this.onProgress, this.cancellation});
+  final TranscriptionWordsCallback? onWords;
   final TranscriptionProgressCallback? onProgress;
   final CancellationToken? cancellation;
 }
@@ -79,7 +81,7 @@ final class TranscriptionOptions {
 
 ## Operation contracts
 
-`XFile` means `package:cross_file` and permits a selected file or memory-backed file without importing `dart:io` into shared API code. `fromPath` is native-only. Model and transcription APIs remain planned; only the private native worker/API probe has a local macOS arm64 host proof recorded in [ADR 0003](../decisions/0003-private-native-worker-package-ffi.md).
+`XFile` means `package:cross_file` and permits a selected file or memory-backed file without importing `dart:io` into shared API code. `fromPath` is native-only. The public file, path, encoded-byte and PCM recognition paths have local macOS arm64 evidence; file, bytes and PCM also passed in Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. This candidate evidence does not establish support on other platforms.
 
 | Operation | Inputs → return | Errors, side effects, ownership and cancellation | Availability |
 | --- | --- | --- | --- |
@@ -95,10 +97,10 @@ final class TranscriptionOptions {
 | `model.warmup(AsrModel model, {CancellationToken? cancellation})` | instance-owned recognizer → `Future<void>` | Idempotently load runtime dependencies; no download. `modelNotInstalled`, `modelCorrupted`, `modelIncompatible`, `insufficientStorage`, `engineDisposed`. | All targets planned. |
 | `model.unload(AsrModel model)` | instance-owned model → `Future<void>` | Release runtime handle after work settles; keep managed disk installation and caller originals. Fails `modelInUse` while an operation is active. `engineDisposed`, `nativeError`. | All targets planned. |
 | `model.remove(String id)` | installed/registered id → `Future<void>` | Remove only SDK-managed bytes or unregister caller-owned files. Reject active/loaded handles with `modelInUse`; no original file or app asset is deleted. `modelInUse`, `modelNotInstalled`, `engineDisposed`. | All targets planned. |
-| `transcribe.fromFile(XFile file, {required AsrModel model, required String language, TranscriptionOptions options = const TranscriptionOptions()})` | encoded file selection → `Future<Transcript>` | Decode supported input incrementally. Never upload or modify source. Cooperative cancellation and progress callback; no model download. Errors are defined in the [audio specification](audio-transcription.md). | All six targets planned. |
-| `transcribe.fromPath(String path, {required AsrModel model, required String language, TranscriptionOptions options = const TranscriptionOptions()})` | native path → `Future<Transcript>` | Native-only convenience; same semantics as `fromFile`. Web returns `unsupportedPlatform`. Caller owns file. | Android, iOS, macOS, Windows, Linux planned. |
-| `transcribe.fromBytes(Uint8List encodedAudio, {required AsrModel model, required String language, AudioFormat? format, TranscriptionOptions options = const TranscriptionOptions()})` | encoded container bytes → `Future<Transcript>` | Bytes are encoded audio, not PCM. Input remains caller-owned; SDK may copy while work is active. Cooperative cancellation. | All six targets planned. |
-| `transcribe.fromPcm(Uint8List pcm, {required AsrModel model, required String language, required int sampleRate, required int channels, PcmEncoding encoding = PcmEncoding.s16le, TranscriptionOptions options = const TranscriptionOptions()})` | raw interleaved PCM frames → `Future<Transcript>` | Validate frame alignment and numeric values; do not treat as encoded audio. Cooperative cancellation. | All six targets planned. |
+| `transcribe.fromFile(XFile file, {required AsrModel model, required String language, TranscriptionOptions options = const TranscriptionOptions()})` | encoded file selection → `Future<Transcript>` | Decode supported input incrementally. Never upload or modify source. Cooperative cancellation, incremental word/progress callbacks and no model download. Errors are defined in the [audio specification](audio-transcription.md). | macOS arm64 and Chrome 159 on macOS arm64 (Dart JavaScript and Dart Wasm) verified; other targets unverified. |
+| `transcribe.fromPath(String path, {required AsrModel model, required String language, TranscriptionOptions options = const TranscriptionOptions()})` | native path → `Future<Transcript>` | Native-only convenience; same semantics as `fromFile`. Web returns `unsupportedPlatform`. Caller owns file. | macOS arm64 verified; Android, iOS, Windows and Linux runtime evidence pending. |
+| `transcribe.fromBytes(Uint8List encodedAudio, {required AsrModel model, required String language, AudioFormat? format, TranscriptionOptions options = const TranscriptionOptions()})` | encoded container bytes → `Future<Transcript>` | Bytes are encoded audio, not PCM. Input remains caller-owned; SDK may copy while work is active. Cooperative cancellation. | macOS arm64 and Chrome 159 on macOS arm64 (Dart JavaScript and Dart Wasm) verified; other targets unverified. |
+| `transcribe.fromPcm(Uint8List pcm, {required AsrModel model, required String language, required int sampleRate, required int channels, PcmEncoding encoding = PcmEncoding.s16le, TranscriptionOptions options = const TranscriptionOptions()})` | raw interleaved PCM frames → `Future<Transcript>` | Validate frame alignment and numeric values; do not treat as encoded audio. Cooperative cancellation. | macOS arm64 and Chrome 159 on macOS arm64 (Dart JavaScript and Dart Wasm) verified; other targets unverified. |
 | `transcribe.stream(Stream<Uint8List> pcm, {required AsrModel model, required String language, int sampleRate = 16000, int channels = 1, PcmEncoding encoding = PcmEncoding.s16le})` | single-subscription `Stream<Uint8List>` of raw PCM → `Stream<TranscriptUpdate>` | Lazy on listen; cancellation cancels input and job. Backpressure and overflow follow [runtime](runtime.md). Each partial is a replaceable snapshot; successful completion emits one final. | All six targets planned. |
 | `language.all({AsrModel? model})` | optional instance model → `Future<List<AsrLanguageInfo>>` | Return catalog metadata or codes actually reported by the selected model. No implicit LID load. `modelIncompatible`, `engineDisposed`. | All targets planned. |
 | `language.detect(XFile file, {required AsrModel model, List<String>? candidates, CancellationToken? cancellation})` | encoded file, explicit TinyLID model and optional candidates → `Future<LanguageDetection>` | Explicit bounded detection; no ASR model substitution and no remote call. `unsupportedLanguage`, `languageUndetermined`, input errors, `engineDisposed`. | All targets planned after #8. |
@@ -140,7 +142,7 @@ Downloads, external file/asset registration, warmup, language detection and one-
 - **API-11:** monitoring/log cancellation stops sampling; diagnostics contain no audio, transcript or source path.
 - **API-12:** language detection requires an explicit compatible TinyLID model, validates candidates and never falls back to a default language.
 - **SDD-01:** every stable requirement maps to an owning issue and acceptance scenario.
-- **SDD-02:** all design examples are visibly marked planned until an implementation issue delivers them.
+- **SDD-02:** undelivered design examples are visibly marked planned; delivered examples state their actual platform evidence.
 - **SDD-03:** spec and local Markdown links resolve within the repository.
 
 ## Design boundary

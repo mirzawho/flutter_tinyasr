@@ -1,6 +1,6 @@
 # Runtime and lifecycle specification
 
-**Status:** approved behavioral contract; native and Web model lifecycle backends now support explicit BYOM load, warmup, unload and removal. The private native worker has macOS arm64 evidence, and the packaged Web worker has Chrome clean-consumer evidence at root and subpath. Catalog downloads, public transcription and other platform proofs remain planned.
+**Status:** approved behavioral contract; native and Web model lifecycle backends support explicit BYOM load, warmup, unload and removal. Catalog downloads and one-shot public transcription are implemented. The private native worker and public transcription path have macOS arm64 evidence; the packaged Web worker has Chrome clean-consumer evidence at root and subpath, and public transcription passed in Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. Streaming and other platform proofs remain planned.
 
 **Specification version:** 1.0 (design contract).
 

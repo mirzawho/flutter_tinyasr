@@ -13,7 +13,7 @@ Use Flutter's `code_assets` build hook with a bundled dynamic library for the fi
 
 One worker isolate owns the FFI pointers, models and file handles. The parent sees only owner-bound integer model identities. The worker admits one request at a time and rejects another call instead of buffering it. It copies each borrowed JSON result before another C API call. PCM is transferred as typed data and copied into worker-owned native memory for each 4,000-sample push, then freed after that call returns. Cancellation is checked between native calls; disposal cancels active work, waits for it to settle, then frees models and exits. Model unload during its active operation fails with `modelInUse`.
 
-`runtime.info()` lazily starts the worker and checks the actual C API version before reporting availability. A missing artifact or symbol and an incompatible version produce an unavailable status. The public model and transcription namespaces still report unavailable in this SDK stage; the private host harness proves the native seam without introducing a public handle API.
+`runtime.info()` lazily starts the worker and checks the actual C API version before reporting availability. A missing artifact or symbol and an incompatible version produce an unavailable status. At the time of this ADR, the public model and transcription namespaces still reported unavailable; issue #19 later exposed the model lifecycle and issue #3 added one-shot transcription without introducing a public handle API.
 
 ## Upstream patch
 

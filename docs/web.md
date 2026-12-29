@@ -29,8 +29,11 @@ chunks to temporary IndexedDB records before atomically installing artifacts.
 IndexedDB staging and quota-failure paths have controlled Chrome tests. Browser
 fetches to model hosts require that host to allow the app origin with CORS.
 Explicit `warmup()` performs package identity and runtime checks. Public
-transcription and language identification remain unimplemented; private worker
-inference smokes do not establish public transcription support.
+one-shot transcription uses this worker for file, encoded-byte and raw-PCM
+inputs. Its candidate public API path passed on Chrome 159 on macOS arm64 with
+Dart JavaScript and Dart Wasm; streaming and language identification remain
+unimplemented, and this result does not establish support in other browsers or
+platforms.
 
 `WebRuntimeAssets` reads the package manifest through Flutter's asset bundle,
 resolves browser URLs from `document.baseURI`, and adds each SHA-256 as a
@@ -101,5 +104,5 @@ identity, Wasm checksum mismatch and runtime lifecycle behavior.
 The public Web model lifecycle and private worker inference evidence applies
 only to the exact Chrome/macOS/toolchain combination recorded in
 `docs/testing.md`. It does not establish Safari, Firefox, mobile browser, other
-operating systems or device compatibility. Public transcription remains
-unimplemented.
+operating systems or device compatibility. The Issue #3 public transcription
+smoke is documented separately in `docs/testing.md`.

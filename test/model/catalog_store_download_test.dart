@@ -10,6 +10,7 @@ import 'package:flutter_tinyasr/src/model/catalog/model_catalog.dart';
 import 'package:flutter_tinyasr/src/model/download/model_artifact_downloader.dart';
 import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcription_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -390,4 +391,12 @@ final class _NoLoadRuntime implements NativeModelRuntime {
 
   @override
   Future<void> unload(NativeRuntimeModel model) async {}
+
+  @override
+  Future<TranscriptionSession> beginRecognition(
+    NativeRuntimeModel model,
+    String language, {
+    CancellationToken? cancellation,
+  }) async =>
+      throw StateError('Catalog download tests do not recognize audio.');
 }

@@ -4,6 +4,7 @@ import '../../errors/asr_exception.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../model/storage/native_model_storage.dart';
+import '../../transcribe/transcription_backend.dart';
 import 'native_model_store.dart';
 import 'native_worker.dart';
 
@@ -39,6 +40,9 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
 
   final UnavailableRuntimeBackend _fallback;
   late final NativeModelStore _modelStore;
+  late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
+    _modelStore.beginRecognition,
+  );
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;
   int? _runtimeApiVersion;
@@ -52,7 +56,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   ModelStore get modelStore => _modelStore;
 
   @override
-  TranscriptionBackend get transcriber => _fallback.transcriber;
+  TranscriptionBackend get transcriber => _transcriber;
 
   @override
   LanguageBackend get languages => _fallback.languages;
@@ -85,7 +89,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       apiVersion: apiVersion,
       runtimeVersion: 'TinyASR C API $apiVersion',
       reason: apiVersion == tinyAsrApiVersion
-          ? 'The native API and model lifecycle are ready; transcription services remain unavailable in this SDK stage.'
+          ? 'The native API, model lifecycle and one-shot transcription path are available; platform coverage is recorded separately.'
           : 'The installed TinyASR library API is incompatible.',
     );
   }

@@ -113,10 +113,18 @@ typedef TranscriptionProgressCallback = void Function(
   TranscriptionProgress progress,
 );
 
+typedef TranscriptionWordsCallback = void Function(List<TranscriptWord> words);
+
 @immutable
 final class TranscriptionOptions {
-  const TranscriptionOptions({this.onProgress, this.cancellation});
+  const TranscriptionOptions({
+    this.onWords,
+    this.onProgress,
+    this.cancellation,
+  });
 
+  /// Receives each non-empty batch of newly available words in source order.
+  final TranscriptionWordsCallback? onWords;
   final TranscriptionProgressCallback? onProgress;
   final CancellationToken? cancellation;
 }

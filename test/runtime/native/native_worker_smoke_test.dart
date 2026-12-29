@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:cross_file/cross_file.dart';
 import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
@@ -14,9 +16,11 @@ import 'package:flutter_tinyasr/src/runtime/native/backend_native.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_worker.dart';
 import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcript.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  CrossFileIO.registerWith();
   final smokeDirectory = Platform.environment['TINYASR_SMOKE_DIR'];
   final supportedHost =
       Abi.current() == Abi.macosArm64 ||
@@ -158,12 +162,36 @@ void main() {
                 );
           });
           expect(hasRecognizedText, isTrue);
+
+          final recognition = await worker.beginRecognition(model, 'en');
+          await expectLater(
+            worker.unloadModel(model),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelInUse,
+              ),
+            ),
+          );
+          final streamedWords = <TranscriptWord>[];
+          for (var start = 0; start < pcm.length; start += 32000) {
+            final end = (start + 32000).clamp(0, pcm.length);
+            streamedWords.addAll(
+              await recognition.push(Float32List.sublistView(pcm, start, end)),
+            );
+          }
+          streamedWords.addAll(await recognition.finish());
+          expect(streamedWords, isNotEmpty);
+          expect(
+            streamedWords.any((word) => word.text.trim().isNotEmpty),
+            isTrue,
+          );
         } else {
           final cancellation = CancellationToken();
-          final active = worker.transcribePcm(
-            model,
-            'en',
-            pcm,
+          final recognition = await worker.beginRecognition(model, 'en');
+          final active = recognition.push(
+            Float32List.sublistView(pcm, 0, 32000),
             cancellation: cancellation,
           );
           final cancelledResult = expectLater(
@@ -178,6 +206,7 @@ void main() {
           );
           cancellation.cancel();
           await cancelledResult;
+          await recognition.cancel();
         }
 
         await worker.unloadModel(model);
@@ -194,20 +223,16 @@ void main() {
       }
 
       final model = await worker.loadModel(recognizer, vad);
-      final active = worker.transcribePcm(model, 'en', pcm);
-      final cancelledResult = expectLater(
-        active,
-        throwsA(
-          isA<AsrException>().having(
-            (error) => error.code,
-            'code',
-            AsrExceptionCode.cancelled,
-          ),
-        ),
-      );
+      final recognition = await worker.beginRecognition(model, 'en');
+      final active = recognition.push(Float32List.sublistView(pcm, 0, 32000));
       final dispose = worker.dispose();
+      try {
+        await active;
+      } on AsrException catch (error) {
+        expect(error.code, AsrExceptionCode.cancelled);
+      }
       await expectLater(
-        worker.transcribePcm(model, 'en', pcm),
+        worker.beginRecognition(model, 'en'),
         throwsA(
           isA<AsrException>().having(
             (error) => error.code,
@@ -216,11 +241,161 @@ void main() {
           ),
         ),
       );
-      await cancelledResult;
       await dispose;
     } finally {
       await foreignWorker.dispose();
       await worker.dispose();
+    }
+  }, skip: skipReason);
+
+  test('public transcription recognizes selected file, path, encoded bytes and PCM', () async {
+    final directory = Directory(smokeDirectory!);
+    final recognizer =
+        '${directory.path}${Platform.pathSeparator}recognizer.tzf';
+    final vad = '${directory.path}${Platform.pathSeparator}silero_vad.onnx';
+    final wav =
+        '${directory.path}${Platform.pathSeparator}fleurs_en_test_3529855487992513201.wav';
+    final persianWav =
+        '${directory.path}${Platform.pathSeparator}fleurs_fa_test.wav';
+    final wavBytes = await File(wav).readAsBytes();
+    final persianWavBytes = await File(persianWav).readAsBytes();
+    final pcmBytes = await _readPcm16Mono16KhzBytes(wav);
+    final supportDirectory = await Directory.systemTemp.createTemp(
+      'tinyasr-transcription-support-',
+    );
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProvider, (call) async {
+          return supportDirectory.path;
+        });
+    final asr = FlutterASR();
+    try {
+      final model = await asr.model.load(
+        XFile.fileSystem(path: recognizer),
+        vad: XFile.fileSystem(path: vad),
+        id: 'public-native-transcription-smoke',
+      );
+      expect(model.languages, containsAll(['en', 'fa']));
+      final progress = <TranscriptionProgress>[];
+      final wordBatches = <List<TranscriptWord>>[];
+      final fromFile = await asr.transcribe.fromFile(
+        XFile.fileSystem(path: wav),
+        model: model,
+        language: 'en',
+        options: TranscriptionOptions(
+          onWords: wordBatches.add,
+          onProgress: progress.add,
+        ),
+      );
+      final fromPath = await asr.transcribe.fromPath(
+        wav,
+        model: model,
+        language: 'en',
+      );
+      final fromBytes = await asr.transcribe.fromBytes(
+        wavBytes,
+        model: model,
+        language: 'en',
+      );
+      final fromPcm = await asr.transcribe.fromPcm(
+        pcmBytes,
+        model: model,
+        language: 'en',
+        sampleRate: 16000,
+        channels: 1,
+      );
+
+      expect(fromFile.text, isNotEmpty);
+      expect(fromPath.text, fromFile.text);
+      expect(fromBytes.text, fromFile.text);
+      expect(fromPcm.text, fromFile.text);
+      expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
+      expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));
+      expect(_wordIdentity(fromPcm.words), _wordIdentity(fromFile.words));
+      expect(
+        _wordIdentity(wordBatches.expand((batch) => batch).toList()),
+        _wordIdentity(fromFile.words),
+      );
+      expect(progress, isNotEmpty);
+      expect(progress.last.fraction, 1);
+      expect(fromFile.hasSpeech, isNull);
+
+      final persianTranscript = await asr.transcribe.fromBytes(
+        persianWavBytes,
+        model: model,
+        language: 'fa',
+      );
+      expect(persianTranscript.text, isNotEmpty);
+      expect(
+        RegExp(r'[\u0600-\u06FF]').hasMatch(persianTranscript.text),
+        isTrue,
+      );
+      expect(persianTranscript.language, 'fa');
+
+      final silentTranscript = await asr.transcribe.fromPcm(
+        Uint8List(16000 * 4),
+        model: model,
+        language: 'en',
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      );
+      expect(silentTranscript.text, isEmpty);
+      expect(silentTranscript.hasSpeech, isNull);
+
+      final foreign = FlutterASR();
+      try {
+        expect(
+          () => foreign.transcribe.fromBytes(
+            wavBytes,
+            model: model,
+            language: 'en',
+          ),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.modelNotOwned,
+            ),
+          ),
+        );
+      } finally {
+        await foreign.dispose();
+      }
+
+      final unsupported = CancellationToken()..cancel();
+      await expectLater(
+        asr.transcribe.fromPcm(
+          pcmBytes,
+          model: model,
+          language: 'en',
+          sampleRate: 16000,
+          channels: 1,
+          options: TranscriptionOptions(cancellation: unsupported),
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.cancelled,
+          ),
+        ),
+      );
+      await expectLater(
+        asr.transcribe.fromBytes(wavBytes, model: model, language: 'zz'),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.unsupportedLanguage,
+          ),
+        ),
+      );
+    } finally {
+      await asr.dispose();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, null);
+      await supportDirectory.delete(recursive: true);
     }
   }, skip: skipReason);
 
@@ -351,3 +526,57 @@ Future<Float32List> _readPcm16Mono16Khz(String path) async {
       samples.getInt16(i, Endian.little) / 32768,
   ]);
 }
+
+Future<Uint8List> _readPcm16Mono16KhzBytes(String path) async {
+  final bytes = await File(path).readAsBytes();
+  final data = ByteData.sublistView(bytes);
+  if (bytes.length < 44 ||
+      String.fromCharCodes(bytes.sublist(0, 4)) != 'RIFF' ||
+      String.fromCharCodes(bytes.sublist(8, 12)) != 'WAVE') {
+    throw const FormatException('The smoke fixture is not a RIFF/WAVE file.');
+  }
+  var format = 0;
+  var channels = 0;
+  var sampleRate = 0;
+  var bitsPerSample = 0;
+  var sampleBytes = Uint8List(0);
+  var offset = 12;
+  while (offset + 8 <= bytes.length) {
+    final chunkName = String.fromCharCodes(bytes.sublist(offset, offset + 4));
+    final chunkLength = data.getUint32(offset + 4, Endian.little);
+    final chunkStart = offset + 8;
+    final chunkEnd = chunkStart + chunkLength;
+    if (chunkEnd > bytes.length) {
+      throw const FormatException(
+        'The smoke fixture has a truncated WAV chunk.',
+      );
+    }
+    if (chunkName == 'fmt ' && chunkLength >= 16) {
+      format = data.getUint16(chunkStart, Endian.little);
+      channels = data.getUint16(chunkStart + 2, Endian.little);
+      sampleRate = data.getUint32(chunkStart + 4, Endian.little);
+      bitsPerSample = data.getUint16(chunkStart + 14, Endian.little);
+    } else if (chunkName == 'data') {
+      sampleBytes = Uint8List.sublistView(bytes, chunkStart, chunkEnd);
+    }
+    offset = chunkEnd + (chunkLength.isOdd ? 1 : 0);
+  }
+  if (format != 1 ||
+      channels != 1 ||
+      sampleRate != 16000 ||
+      bitsPerSample != 16) {
+    throw const FormatException(
+      'The smoke fixture must be mono 16 kHz PCM16 WAV.',
+    );
+  }
+  if (sampleBytes.isEmpty || sampleBytes.length.isOdd) {
+    throw const FormatException(
+      'The smoke fixture has no complete PCM frames.',
+    );
+  }
+  return sampleBytes;
+}
+
+List<(String, Duration, Duration, bool)> _wordIdentity(
+  List<TranscriptWord> words,
+) => words.map((word) => (word.text, word.start, word.end, word.join)).toList();

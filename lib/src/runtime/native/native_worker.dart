@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_session.dart';
 import 'native_worker_entrypoint.dart';
 
 const int tinyAsrApiVersion = 10;
@@ -15,6 +17,15 @@ final class NativeModelHandle {
 
   final Object _ownerToken;
   final int _id;
+  bool _released = false;
+}
+
+final class NativeWorkerRecognitionHandle {
+  NativeWorkerRecognitionHandle._(this._ownerToken, this._id, this._modelId);
+
+  final Object _ownerToken;
+  final int _id;
+  final int _modelId;
   bool _released = false;
 }
 
@@ -58,6 +69,7 @@ final class NativeWorkerClient {
   bool _expectExit = false;
   bool _isolateExited = false;
   Future<void>? _disposeFuture;
+  NativeWorkerRecognitionHandle? _activeRecognition;
 
   static Future<NativeWorkerClient> start() async {
     final readyPort = ReceivePort();
@@ -182,9 +194,127 @@ final class NativeWorkerClient {
     }
   }
 
+  Future<NativeWorkerRecognitionSession> beginRecognition(
+    NativeModelHandle model,
+    String language, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (_activeRecognition != null) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The native worker already has an active recognition session.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    final request = _request(
+      'beginRecognition',
+      arguments: {'modelId': model._id, 'language': language},
+      activeModelId: model._id,
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      final value = await request;
+      if (value is! int || value <= 0) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned an invalid recognition handle.',
+        );
+      }
+      final handle = NativeWorkerRecognitionHandle._(
+        _ownerToken,
+        value,
+        model._id,
+      );
+      _activeRecognition = handle;
+      if (cancellation?.isCancelled ?? false) {
+        await cancelRecognition(handle);
+        _throwCancelled();
+      }
+      return NativeWorkerRecognitionSession._(this, handle);
+    } finally {
+      stopWatching();
+    }
+  }
+
+  Future<List<TranscriptWord>> pushRecognition(
+    NativeWorkerRecognitionHandle recognition,
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (samples.isEmpty || samples.length > 32000) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A native recognition chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    final request = _request(
+      'pushRecognition',
+      arguments: {
+        'recognitionId': recognition._id,
+        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+      },
+      activeModelId: recognition._modelId,
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      return _parseSegments(await request);
+    } finally {
+      stopWatching();
+    }
+  }
+
+  Future<List<TranscriptWord>> finishRecognition(
+    NativeWorkerRecognitionHandle recognition, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    final request = _request(
+      'finishRecognition',
+      arguments: {'recognitionId': recognition._id},
+      activeModelId: recognition._modelId,
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      final words = _parseSegments(await request);
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+      return words;
+    } finally {
+      stopWatching();
+    }
+  }
+
+  Future<void> cancelRecognition(
+    NativeWorkerRecognitionHandle recognition,
+  ) async {
+    if (recognition._released || _isDisposed || _isolateExited) return;
+    _checkRecognition(recognition, allowClosing: true);
+    try {
+      await _request(
+        'cancelRecognition',
+        arguments: {'recognitionId': recognition._id},
+        activeModelId: recognition._modelId,
+      );
+    } finally {
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+    }
+  }
+
   Future<void> unloadModel(NativeModelHandle model) async {
     _checkModel(model);
-    if (_activeModelId == model._id) {
+    if (_activeModelId == model._id ||
+        _activeRecognition?._modelId == model._id) {
       throw const AsrException(
         AsrExceptionCode.modelInUse,
         'The native model is being used by an active operation.',
@@ -213,6 +343,76 @@ final class NativeWorkerClient {
         'The native model handle is no longer active.',
       );
     }
+  }
+
+  void _checkRecognition(
+    NativeWorkerRecognitionHandle recognition, {
+    bool allowClosing = false,
+  }) {
+    if (!allowClosing) _ensureOpen();
+    if (!identical(recognition._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native recognition session belongs to a different worker.',
+      );
+    }
+    if (recognition._released || !identical(_activeRecognition, recognition)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The native recognition session is no longer active.',
+      );
+    }
+  }
+
+  void _ensureOpen() {
+    if (_isClosing || _isDisposed) {
+      throw const AsrException(
+        AsrExceptionCode.engineDisposed,
+        'The native worker is disposing or disposed.',
+      );
+    }
+    if (_isolateExited) {
+      throw const AsrException(
+        AsrExceptionCode.runtimeUnavailable,
+        'The native worker is no longer running.',
+      );
+    }
+  }
+
+  static List<TranscriptWord> _parseSegments(Object? value) {
+    if (value is! List<Object?>) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native worker returned invalid transcript segments.',
+      );
+    }
+    return value
+        .map((segment) {
+          if (segment is! Map<Object?, Object?> ||
+              segment['text'] is! String ||
+              segment['start'] is! num ||
+              segment['end'] is! num) {
+            throw const AsrException(
+              AsrExceptionCode.nativeError,
+              'The native worker returned an invalid transcript word.',
+            );
+          }
+          final start = (segment['start'] as num).toDouble();
+          final end = (segment['end'] as num).toDouble();
+          if (!start.isFinite || !end.isFinite || start < 0 || end < start) {
+            throw const AsrException(
+              AsrExceptionCode.nativeError,
+              'The native worker returned invalid transcript timestamps.',
+            );
+          }
+          return TranscriptWord(
+            text: segment['text'] as String,
+            start: Duration(microseconds: (start * 1000000).round()),
+            end: Duration(microseconds: (end * 1000000).round()),
+            join: segment['join'] == true,
+          );
+        })
+        .toList(growable: false);
   }
 
   void Function() _watchCancellation(CancellationToken? cancellation) {
@@ -353,6 +553,26 @@ final class NativeWorkerClient {
       _exitPort.close();
     }
   }
+}
+
+final class NativeWorkerRecognitionSession implements TranscriptionSession {
+  NativeWorkerRecognitionSession._(this._worker, this._handle);
+
+  final NativeWorkerClient _worker;
+  final NativeWorkerRecognitionHandle _handle;
+
+  @override
+  Future<List<TranscriptWord>> push(
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) => _worker.pushRecognition(_handle, samples, cancellation: cancellation);
+
+  @override
+  Future<List<TranscriptWord>> finish({CancellationToken? cancellation}) =>
+      _worker.finishRecognition(_handle, cancellation: cancellation);
+
+  @override
+  Future<void> cancel() => _worker.cancelRecognition(_handle);
 }
 
 Never _throwCancelled() => throw const AsrException(

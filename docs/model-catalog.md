@@ -111,4 +111,5 @@ actual pinned compressed VAD artifact and checks both source and installed
 hashes. See [testing](testing.md) for exact commands and host/toolchain details.
 
 These checks do not claim model runtime support on every target, actual browser
-quota exhaustion, physical-device behavior or public transcription support.
+quota exhaustion, physical-device behavior or coverage of every platform's
+public transcription path.
