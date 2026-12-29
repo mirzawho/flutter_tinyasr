@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
+import 'package:flutter_tinyasr/src/logs/local_asr_log_source.dart';
 import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/native/backend_native.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
@@ -44,7 +45,10 @@ void main() {
         '${directory.path}${Platform.pathSeparator}fleurs_en_test_3529855487992513201.wav';
     final pcm = await _readPcm16Mono16Khz(wav);
 
-    final backend = NativeBootstrapRuntimeBackend(Object());
+    final backend = NativeBootstrapRuntimeBackend(
+      Object(),
+      LocalAsrLogSource(),
+    );
     final runtime = await backend.getInfo();
     expect(runtime.runtimeAvailable, isFalse);
     expect(runtime.platform, expectedPlatform);
@@ -275,6 +279,16 @@ void main() {
         vad: XFile.fileSystem(path: vad),
         id: 'public-native-transcription-smoke',
       );
+      final runtimeInfo = await asr.runtime.info();
+      expect(runtimeInfo.state, RuntimeState.available);
+      expect(runtimeInfo.runtimeAvailable, isTrue);
+      expect(runtimeInfo.engineRevision, tinyAsrPinnedRevision);
+      expect(runtimeInfo.pinnedApiVersion, tinyAsrPinnedApiVersion);
+      expect(runtimeInfo.apiVersion, tinyAsrPinnedApiVersion);
+      expect(runtimeInfo.selectedArtifact, 'package:flutter_tinyasr/tinyasr');
+      expect(runtimeInfo.requestedThreads, isNull);
+      expect(runtimeInfo.effectiveThreads, isNull);
+      expect(runtimeInfo.recognizerModelStatus, CapabilityStatus.supported);
       expect(model.languages, containsAll(['en', 'fa']));
       final progress = <TranscriptionProgress>[];
       final wordBatches = <List<TranscriptWord>>[];

@@ -8,6 +8,7 @@ import 'cancellation/cancellation_token.dart';
 import 'errors/asr_exception.dart';
 import 'language/asr_language.dart';
 import 'logs/asr_log_event.dart';
+import 'logs/local_asr_log_source.dart';
 import 'model/asr_model.dart';
 import 'monitor/asr_snapshot.dart';
 import 'runtime/backend_stub.dart'
@@ -26,7 +27,13 @@ typedef _ModelGuard = void Function(AsrModel model);
 
 final class FlutterASR {
   FlutterASR() : _ownerToken = Object() {
-    _backend = createRuntimeBackend(platform.createRuntimeBackend, _ownerToken);
+    _logSource = LocalAsrLogSource();
+    _diagnostics = AsrDiagnostics(_logSource);
+    _backend = createRuntimeBackend(
+      platform.createRuntimeBackend,
+      _ownerToken,
+      _logSource,
+    );
     if (!identical(_backend.ownerToken, _ownerToken)) {
       throw StateError('The runtime backend did not retain its owner token.');
     }
@@ -34,6 +41,8 @@ final class FlutterASR {
   }
 
   final Object _ownerToken;
+  late final LocalAsrLogSource _logSource;
+  late final AsrDiagnostics _diagnostics;
   late final RuntimeBackend _backend;
   bool _isDisposing = false;
   Future<void>? _disposeFuture;
@@ -51,18 +60,24 @@ final class FlutterASR {
       _backend.modelStore,
       _ensureActive,
       _ensureModelOwned,
+      _diagnostics,
+      _backend.kind.name,
     );
     transcribe = TranscriptionNamespace._(
       _backend.transcriber,
       _backend.modelStore,
       _guardStream,
       _ensureModelOwned,
+      _diagnostics,
+      _backend.kind.name,
     );
     language = LanguageNamespace._(
       _backend.languages,
       _backend.modelStore,
       _ensureActive,
       _ensureModelOwned,
+      _diagnostics,
+      _backend.kind.name,
     );
     monitor = MonitorNamespace._(
       _backend.metrics,
@@ -70,7 +85,12 @@ final class FlutterASR {
       _guardStream,
       _ensureModelOwned,
     );
-    runtime = RuntimeNamespace._(_backend, _ensureActive);
+    runtime = RuntimeNamespace._(
+      _backend,
+      _ensureActive,
+      _diagnostics,
+      _backend.kind.name,
+    );
     logs = LogsNamespace._(_backend.logs, _ensureActive, _guardStream);
   }
 
@@ -97,12 +117,24 @@ final class FlutterASR {
 
   Future<void> _dispose() async {
     _isDisposing = true;
+    _diagnostics.emit(
+      component: AsrLogComponent.lifecycle,
+      eventCode: AsrLogEventCode.disposeStarted,
+      backend: _backend.kind.name,
+    );
+    if (_logSource.hasListeners) {
+      await Future<void>.delayed(Duration.zero);
+    }
     final cancellations = _streamCancellations.toList();
     _streamCancellations.clear();
     try {
       await Future.wait(cancellations.map((cancel) => cancel()));
     } finally {
-      await _backend.dispose();
+      try {
+        await _backend.dispose();
+      } finally {
+        await _logSource.close();
+      }
     }
   }
 
@@ -136,7 +168,11 @@ final class FlutterASR {
 
         final currentSubscription = source.listen(
           (value) {
-            if (!_isDisposing) controller.add(value);
+            if (!_isDisposing ||
+                (value is AsrLogEvent &&
+                    value.eventCode == AsrLogEventCode.disposeStarted)) {
+              controller.add(value);
+            }
           },
           onError: (Object error, StackTrace stackTrace) {
             if (!_isDisposing) controller.addError(error, stackTrace);
@@ -172,11 +208,19 @@ final class FlutterASR {
 }
 
 final class AsrModelNamespace {
-  AsrModelNamespace._(this._store, this._ensureActive, this._ensureModelOwned);
+  AsrModelNamespace._(
+    this._store,
+    this._ensureActive,
+    this._ensureModelOwned,
+    this._diagnostics,
+    this._backend,
+  );
 
   final ModelStore _store;
   final void Function() _ensureActive;
   final _ModelGuard _ensureModelOwned;
+  final AsrDiagnostics _diagnostics;
+  final String _backend;
 
   Future<List<AsrModel>> all() async {
     _ensureActive();
@@ -201,11 +245,19 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _store.download(
-      id,
-      sourceBaseUri: sourceBaseUri,
-      onProgress: onProgress,
-      cancellation: cancellation,
+    final model = await _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelDownloadStarted,
+      completed: AsrLogEventCode.modelDownloaded,
+      failed: AsrLogEventCode.modelDownloadFailed,
+      modelId: safeCatalogModelId(id),
+      backend: _backend,
+      operation: () => _store.download(
+        id,
+        sourceBaseUri: sourceBaseUri,
+        onProgress: onProgress,
+        cancellation: cancellation,
+      ),
     );
     _ensureModelOwned(model);
     return model;
@@ -223,16 +275,23 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _store.downloadFromUrl(
-      uri,
-      id: id,
-      sha256: sha256,
-      revision: revision,
-      vadUri: vadUri,
-      vadSha256: vadSha256,
-      compression: compression,
-      onProgress: onProgress,
-      cancellation: cancellation,
+    final model = await _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelDownloadStarted,
+      completed: AsrLogEventCode.modelDownloaded,
+      failed: AsrLogEventCode.modelDownloadFailed,
+      backend: _backend,
+      operation: () => _store.downloadFromUrl(
+        uri,
+        id: id,
+        sha256: sha256,
+        revision: revision,
+        vadUri: vadUri,
+        vadSha256: vadSha256,
+        compression: compression,
+        onProgress: onProgress,
+        cancellation: cancellation,
+      ),
     );
     _ensureModelOwned(model);
     return model;
@@ -245,11 +304,14 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _store.load(
-      file,
-      vad: vad,
-      id: id,
-      cancellation: cancellation,
+    final model = await _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelLoadStarted,
+      completed: AsrLogEventCode.modelLoaded,
+      failed: AsrLogEventCode.modelLoadFailed,
+      backend: _backend,
+      operation: () =>
+          _store.load(file, vad: vad, id: id, cancellation: cancellation),
     );
     _ensureModelOwned(model);
     return model;
@@ -263,12 +325,19 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _store.loadFromAsset(
-      assetKey,
-      vadAssetKey: vadAssetKey,
-      package: package,
-      id: id,
-      cancellation: cancellation,
+    final model = await _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelLoadStarted,
+      completed: AsrLogEventCode.modelLoaded,
+      failed: AsrLogEventCode.modelLoadFailed,
+      backend: _backend,
+      operation: () => _store.loadFromAsset(
+        assetKey,
+        vadAssetKey: vadAssetKey,
+        package: package,
+        id: id,
+        cancellation: cancellation,
+      ),
     );
     _ensureModelOwned(model);
     return model;
@@ -290,19 +359,48 @@ final class AsrModelNamespace {
 
   Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) {
     _ensureModelOwned(model);
-    return _store.warmup(model, cancellation: cancellation);
+    return _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelWarmupStarted,
+      completed: AsrLogEventCode.modelWarmed,
+      failed: AsrLogEventCode.modelWarmupFailed,
+      modelId: _safeModelId(model),
+      backend: _backend,
+      operation: () => _store.warmup(model, cancellation: cancellation),
+    );
   }
 
   Future<void> unload(AsrModel model) {
     _ensureModelOwned(model);
-    return _store.unload(model);
+    return _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelUnloadStarted,
+      completed: AsrLogEventCode.modelUnloaded,
+      failed: AsrLogEventCode.modelUnloadFailed,
+      modelId: _safeModelId(model),
+      backend: _backend,
+      operation: () => _store.unload(model),
+    );
   }
 
   Future<void> remove(String id) {
     _ensureActive();
-    return _store.remove(id);
+    return _diagnostics.run(
+      component: AsrLogComponent.model,
+      started: AsrLogEventCode.modelRemoveStarted,
+      completed: AsrLogEventCode.modelRemoved,
+      failed: AsrLogEventCode.modelRemoveFailed,
+      modelId: safeCatalogModelId(id),
+      backend: _backend,
+      operation: () => _store.remove(id),
+    );
   }
 }
+
+String? _safeModelId(AsrModel model) =>
+    model.sourceKind == ModelSourceKind.catalog
+    ? safeCatalogModelId(model.id)
+    : null;
 
 final class TranscriptionNamespace {
   TranscriptionNamespace._(
@@ -310,12 +408,16 @@ final class TranscriptionNamespace {
     this._modelStore,
     this._guardStream,
     this._ensureModelOwned,
+    this._diagnostics,
+    this._backendName,
   );
 
   final TranscriptionBackend _backend;
   final ModelStore _modelStore;
   final _StreamGuard _guardStream;
   final _ModelGuard _ensureModelOwned;
+  final AsrDiagnostics _diagnostics;
+  final String _backendName;
 
   Future<Transcript> _withModelUse(
     AsrModel model,
@@ -395,13 +497,21 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _withModelUse(
-      model,
-      () => _backend.transcribe(
-        FileAudioSource(file),
-        model: model,
-        language: language,
-        options: options,
+    return _diagnostics.run(
+      component: AsrLogComponent.transcription,
+      started: AsrLogEventCode.taskStarted,
+      completed: AsrLogEventCode.taskCompleted,
+      failed: AsrLogEventCode.taskFailed,
+      modelId: _safeModelId(model),
+      backend: _backendName,
+      operation: () => _withModelUse(
+        model,
+        () => _backend.transcribe(
+          FileAudioSource(file),
+          model: model,
+          language: language,
+          options: options,
+        ),
       ),
     );
   }
@@ -413,13 +523,21 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _withModelUse(
-      model,
-      () => _backend.transcribe(
-        PathAudioSource(path),
-        model: model,
-        language: language,
-        options: options,
+    return _diagnostics.run(
+      component: AsrLogComponent.transcription,
+      started: AsrLogEventCode.taskStarted,
+      completed: AsrLogEventCode.taskCompleted,
+      failed: AsrLogEventCode.taskFailed,
+      modelId: _safeModelId(model),
+      backend: _backendName,
+      operation: () => _withModelUse(
+        model,
+        () => _backend.transcribe(
+          PathAudioSource(path),
+          model: model,
+          language: language,
+          options: options,
+        ),
       ),
     );
   }
@@ -432,13 +550,21 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _withModelUse(
-      model,
-      () => _backend.transcribe(
-        EncodedAudioSource(encodedAudio, format),
-        model: model,
-        language: language,
-        options: options,
+    return _diagnostics.run(
+      component: AsrLogComponent.transcription,
+      started: AsrLogEventCode.taskStarted,
+      completed: AsrLogEventCode.taskCompleted,
+      failed: AsrLogEventCode.taskFailed,
+      modelId: _safeModelId(model),
+      backend: _backendName,
+      operation: () => _withModelUse(
+        model,
+        () => _backend.transcribe(
+          EncodedAudioSource(encodedAudio, format),
+          model: model,
+          language: language,
+          options: options,
+        ),
       ),
     );
   }
@@ -453,18 +579,26 @@ final class TranscriptionNamespace {
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
-    return _withModelUse(
-      model,
-      () => _backend.transcribe(
-        PcmAudioSource(
-          bytes: pcm,
-          sampleRate: sampleRate,
-          channels: channels,
-          encoding: encoding,
+    return _diagnostics.run(
+      component: AsrLogComponent.transcription,
+      started: AsrLogEventCode.taskStarted,
+      completed: AsrLogEventCode.taskCompleted,
+      failed: AsrLogEventCode.taskFailed,
+      modelId: _safeModelId(model),
+      backend: _backendName,
+      operation: () => _withModelUse(
+        model,
+        () => _backend.transcribe(
+          PcmAudioSource(
+            bytes: pcm,
+            sampleRate: sampleRate,
+            channels: channels,
+            encoding: encoding,
+          ),
+          model: model,
+          language: language,
+          options: options,
         ),
-        model: model,
-        language: language,
-        options: options,
       ),
     );
   }
@@ -488,18 +622,23 @@ final class TranscriptionNamespace {
   }) {
     _ensureModelOwned(model);
     return _guardStream(
-      () => _withModelUseStream(
-        model,
-        () => _backend.stream(
-          PcmStreamAudioSource(
-            chunks: pcm,
-            sampleRate: sampleRate,
-            channels: channels,
-            encoding: encoding,
+      () => _diagnostics.stream(
+        component: AsrLogComponent.transcription,
+        modelId: _safeModelId(model),
+        backend: _backendName,
+        sourceFactory: () => _withModelUseStream(
+          model,
+          () => _backend.stream(
+            PcmStreamAudioSource(
+              chunks: pcm,
+              sampleRate: sampleRate,
+              channels: channels,
+              encoding: encoding,
+            ),
+            model: model,
+            language: language,
+            lowCpu: lowCpu,
           ),
-          model: model,
-          language: language,
-          lowCpu: lowCpu,
         ),
       ),
     );
@@ -512,12 +651,16 @@ final class LanguageNamespace {
     this._modelStore,
     this._ensureActive,
     this._ensureModelOwned,
+    this._diagnostics,
+    this._backendName,
   );
 
   final LanguageBackend _backend;
   final ModelStore _modelStore;
   final void Function() _ensureActive;
   final _ModelGuard _ensureModelOwned;
+  final AsrDiagnostics _diagnostics;
+  final String _backendName;
 
   Future<List<AsrLanguageInfo>> all({AsrModel? model}) async {
     if (model == null) {
@@ -540,17 +683,27 @@ final class LanguageNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureModelOwned(model);
-    final lease = await _modelStore.acquireForOperation(model);
-    try {
-      return await _backend.detect(
-        file,
-        model: model,
-        candidates: candidates,
-        cancellation: cancellation,
-      );
-    } finally {
-      await lease.release();
-    }
+    return _diagnostics.run(
+      component: AsrLogComponent.language,
+      started: AsrLogEventCode.taskStarted,
+      completed: AsrLogEventCode.taskCompleted,
+      failed: AsrLogEventCode.taskFailed,
+      modelId: _safeModelId(model),
+      backend: _backendName,
+      operation: () async {
+        final lease = await _modelStore.acquireForOperation(model);
+        try {
+          return await _backend.detect(
+            file,
+            model: model,
+            candidates: candidates,
+            cancellation: cancellation,
+          );
+        } finally {
+          await lease.release();
+        }
+      },
+    );
   }
 }
 
@@ -590,14 +743,28 @@ final class MonitorNamespace {
 }
 
 final class RuntimeNamespace {
-  RuntimeNamespace._(this._backend, this._ensureActive);
+  RuntimeNamespace._(
+    this._backend,
+    this._ensureActive,
+    this._diagnostics,
+    this._backendName,
+  );
 
   final RuntimeBackend _backend;
   final void Function() _ensureActive;
+  final AsrDiagnostics _diagnostics;
+  final String _backendName;
 
   Future<RuntimeInfo> info() {
     _ensureActive();
-    return _backend.getInfo();
+    return _diagnostics.run(
+      component: AsrLogComponent.runtime,
+      started: AsrLogEventCode.runtimeInfo,
+      completed: AsrLogEventCode.runtimeInfoCompleted,
+      failed: AsrLogEventCode.runtimeInfoFailed,
+      backend: _backendName,
+      operation: _backend.getInfo,
+    );
   }
 }
 

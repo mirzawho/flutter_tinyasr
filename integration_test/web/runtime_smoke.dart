@@ -9,7 +9,13 @@ import 'package:cross_file_platform_interface/cross_file_platform_interface.dart
 import 'package:cross_file_web/cross_file_web.dart'
     show WebScopedStorageXFileCreationParams;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
+import 'package:flutter_tinyasr/flutter_tinyasr.dart'
+    show
+        FlutterASR,
+        CapabilityStatus,
+        RuntimeState,
+        tinyAsrPinnedApiVersion,
+        tinyAsrPinnedRevision;
 import 'package:flutter_tinyasr/src/audio/audio_input_reader.dart';
 import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
@@ -72,8 +78,8 @@ Future<void> _runSmoke() async {
       'runtime.info() reported a non-Web platform.',
     );
     _expect(
-      info.runtimeAvailable,
-      'runtime.info() did not report the packaged Web runtime assets.',
+      !info.runtimeAvailable && info.state == RuntimeState.notInitialized,
+      'runtime.info() reported the Web runtime as ready before its assets were checked.',
     );
     _expect(
       info.workerApiAvailable == true,
@@ -86,6 +92,17 @@ Future<void> _runSmoke() async {
     _expect(
       info.effectiveThreads == null && info.apiVersion == null,
       'runtime.info() reported an unverified runtime value.',
+    );
+    _expect(
+      info.languageIdentificationModelStatus == CapabilityStatus.unsupported &&
+          info.paragraphFormattingModelStatus == CapabilityStatus.unsupported,
+      'runtime.info() did not report unavailable standalone model features.',
+    );
+    _expect(
+      info.engineRevision == tinyAsrPinnedRevision &&
+          info.pinnedApiVersion == tinyAsrPinnedApiVersion &&
+          info.selectedArtifact == null,
+      'runtime.info() did not distinguish pinned metadata from selected runtime facts.',
     );
     _expect(
       web.window.performance.getEntriesByType('resource').length ==
@@ -317,10 +334,12 @@ Future<void> _runPublicModelLifecycleSmoke(
   try {
     final info = await owner.runtime.info();
     _expect(
-      info.runtimeAvailable &&
+      !info.runtimeAvailable &&
+          info.state == RuntimeState.notInitialized &&
           info.workerApiAvailable == true &&
           info.webAssemblySimd128Available == true &&
-          info.apiVersion == null,
+          info.apiVersion == null &&
+          info.selectedArtifact == null,
       'runtime.info() did not report package capability without initializing the Wasm API: ${info.reason}',
     );
     final recognizerFile = _webFileFromBytes(recognizer, 'recognizer.tzf');
@@ -339,6 +358,18 @@ Future<void> _runPublicModelLifecycleSmoke(
     _expect(
       model.isLoaded && !model.isInstalled,
       'BYOM model state was wrong after load.',
+    );
+    final initializedInfo = await owner.runtime.info();
+    _expect(
+      initializedInfo.runtimeAvailable &&
+          initializedInfo.state == RuntimeState.available &&
+          initializedInfo.apiVersion == tinyAsrPinnedApiVersion &&
+          initializedInfo.pinnedApiVersion == tinyAsrPinnedApiVersion &&
+          initializedInfo.selectedArtifact == 'tinyasr.wasm' &&
+          initializedInfo.effectiveThreads == 1 &&
+          initializedInfo.recognizerModelStatus == CapabilityStatus.supported &&
+          initializedInfo.wavInputStatus == CapabilityStatus.supported,
+      'runtime.info() did not report the checked Web worker identity and thread count.',
     );
     _expect(
       model.languages.contains('en') && model.languages.contains('fa'),

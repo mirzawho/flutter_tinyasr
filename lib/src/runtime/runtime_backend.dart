@@ -12,6 +12,7 @@ import '../transcribe/transcript.dart';
 
 abstract interface class RuntimeBackend {
   Object get ownerToken;
+  RuntimeBackendKind get kind;
   ModelStore get modelStore;
   TranscriptionBackend get transcriber;
   LanguageBackend get languages;
@@ -120,17 +121,21 @@ class UnavailableRuntimeBackend implements RuntimeBackend {
     this.info, {
     Object? ownerToken,
     TranscriptionBackend? transcriber,
+    LogSource? logs,
   }) : modelStore = _UnavailableModelStore(),
        ownerToken = ownerToken ?? Object(),
        transcriber = transcriber ?? _UnavailableTranscriptionBackend(),
        languages = _UnavailableLanguageBackend(),
        metrics = _UnavailableMetricsSource(),
-       logs = _UnavailableLogSource();
+       logs = logs ?? _UnavailableLogSource();
 
   final RuntimeInfo info;
 
   @override
   final Object ownerToken;
+
+  @override
+  RuntimeBackendKind get kind => info.backend;
 
   @override
   final ModelStore modelStore;
