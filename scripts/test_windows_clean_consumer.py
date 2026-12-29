@@ -160,9 +160,9 @@ def _set_bundle_read_only(
         try:
             for target in targets:
                 rights = (
-                    "(WD,AD,WEA,WA,D,DC)"
+                    "(WD,AD,WEA,WA,DE,DC)"
                     if target.is_dir()
-                    else "(WD,AD,WEA,WA,D)"
+                    else "(WD,AD,WEA,WA,DE)"
                 )
                 result = subprocess.run(
                     ["icacls", str(target), "/deny", f"{account}:{rights}"],
