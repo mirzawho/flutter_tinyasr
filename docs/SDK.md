@@ -52,7 +52,7 @@ The namespace signatures and typed values are implemented. The native and Web mo
 | iOS | First release | Local iOS Simulator debug app built with Flutter 3.47.9 and Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified |
 | macOS | First release | Local arm64 candidate built | Local arm64 model lifecycle and native recognition smoke passed | N/A | N/A | Not verified |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified |
-| Linux | First release | Not verified | Not verified | N/A | N/A | Not verified |
+| Linux | First release | Ubuntu 22.04 x86_64 candidate built; 39 C API exports and `GLIBC_2.34` maximum verified | Ubuntu 22.04 x86_64 clean consumer passed real English inference, cancellation and model lifecycle | N/A | N/A | Not verified |
 | Web | First release | Clean-consumer JavaScript and Dart Wasm release builds at `/` and `/nested/`; pinned TinyASR Wasm | Public model load/warmup/unload/remove passed; private worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS arm64, Dart JS and Dart Wasm | N/A |
 
 Build means artifact/link success. Runtime/inference is executed target code, not inferred from a build. Emulator/simulator, browser and physical-device runs are reported separately.
