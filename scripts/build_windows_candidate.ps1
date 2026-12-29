@@ -140,9 +140,13 @@ if ($peOffset -lt 0 -or ($peOffset + 26) -gt $peBytes.Length -or
   throw 'The TinyASR Windows candidate has an invalid PE header.'
 }
 $machine = [BitConverter]::ToUInt16($peBytes, $peOffset + 4)
+$characteristics = [BitConverter]::ToUInt16($peBytes, $peOffset + 22)
 $optionalMagic = [BitConverter]::ToUInt16($peBytes, $peOffset + 24)
 if ($machine -ne 0x8664 -or $optionalMagic -ne 0x20b) {
   throw 'The TinyASR Windows candidate is not a 64-bit x86_64 PE DLL.'
+}
+if (($characteristics -band 0x2000) -eq 0) {
+  throw 'The TinyASR Windows candidate is not a PE DLL.'
 }
 
 $requiredSymbols = Get-Content -LiteralPath $definition |

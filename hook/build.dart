@@ -77,6 +77,10 @@ void main(List<String> args) async {
           'The TinyASR Windows candidate is not a 64-bit x86_64 PE DLL.',
         );
       }
+      final characteristics = data.getUint16(peOffset + 22, Endian.little);
+      if ((characteristics & 0x2000) == 0) {
+        throw StateError('The TinyASR Windows candidate is not a PE DLL.');
+      }
       final metadata = jsonDecode(await targetFile.readAsString());
       if (metadata is! Map<String, dynamic> ||
           metadata['schemaVersion'] != 1 ||

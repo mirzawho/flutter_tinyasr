@@ -292,7 +292,10 @@ jobs:
         run: |
           $sourceDir = Join-Path $env:RUNNER_TEMP 'tinyasr-source'
           New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
-          git -C $sourceDir init --object-format=sha256
+          # TinyASR uses Git's default SHA-1 object format. The main repository
+          # uses SHA-256, so initialize this separate upstream checkout explicitly
+          # with the upstream repository's native format before fetching its pin.
+          git -C $sourceDir init --object-format=sha1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git -C $sourceDir remote add origin https://github.com/dkaraush/tinyasr.git
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

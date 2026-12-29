@@ -119,6 +119,17 @@ def _check_candidate_rejections(
         )
 
         ARTIFACT.write_bytes(artifact_bytes)
+        not_dll = bytearray(artifact_bytes)
+        characteristics = struct.unpack_from("<H", not_dll, pe_offset + 22)[0]
+        struct.pack_into("<H", not_dll, pe_offset + 22, characteristics & ~0x2000)
+        ARTIFACT.write_bytes(not_dll)
+        wrong_checksum = hashlib.sha256(not_dll).hexdigest()
+        CHECKSUM.write_text(wrong_checksum + "\n", encoding="utf-8")
+        target_metadata["sha256"] = wrong_checksum
+        TARGET.write_text(json.dumps(target_metadata, indent=2) + "\n", encoding="utf-8")
+        _expect_hook_failure(flutter, env, consumer, "is not a PE DLL")
+
+        ARTIFACT.write_bytes(artifact_bytes)
         CHECKSUM.write_bytes(checksum_bytes)
         target_metadata = json.loads(target_bytes)
         target_metadata["target"] = "aarch64-pc-windows-msvc"
