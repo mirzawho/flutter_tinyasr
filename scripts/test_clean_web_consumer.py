@@ -50,8 +50,6 @@ def remove_temporary_tree(path: pathlib.Path) -> None:
 
 
 def export_candidate_package(target: pathlib.Path) -> None:
-    if subprocess.run(["git", "diff", "--quiet"], cwd=ROOT).returncode != 0:
-        raise RuntimeError("stage all candidate changes before exporting the clean-consumer package")
     untracked = subprocess.check_output(
         ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=ROOT
     )

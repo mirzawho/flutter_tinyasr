@@ -316,6 +316,8 @@ def package_source_bundle(
     upstream_tar = subprocess.check_output(
         [
             "git",
+            "-c",
+            "core.autocrlf=false",
             "-C",
             str(source_dir),
             "archive",
