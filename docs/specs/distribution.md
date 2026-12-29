@@ -23,7 +23,7 @@ Each row describes required scope, not achieved support. Evidence is recorded by
 | iOS | First release | Local Flutter 3.47.9 debug Simulator app built with Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified | Open; #23 must measure and document. |
 | macOS | First release | Local arm64 candidate built and bundled | Local arm64 host inference verified; no release artifact | N/A | N/A | Not verified | Open; #23 must measure and document deployment targets and supported architectures. |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #24 must measure and document. |
-| Linux | First release | Not verified | Not verified | N/A | N/A | Not verified | Open; #25 must measure and document. |
+| Linux | First release | Ubuntu 22.04 x86_64 candidate built; 39 C API exports, dependency list and `GLIBC_2.34` maximum verified | Ubuntu 22.04 x86_64 clean release consumer passed real inference and lifecycle smoke | N/A | N/A | Not verified | Tested baseline: Ubuntu 22.04 / glibc 2.35, x86_64 only; other distributions and architectures unverified. |
 | Web | First release | Clean consumer built normal Flutter Web and Dart Wasm with packaged assets at `/` and `/nested/` | Chrome 159 ran public BYOM model lifecycle and private worker inference with pinned fixture, API 10, one thread and 14 segments | N/A | Chrome 159 on macOS arm64; no COOP/COEP | N/A | Open; Safari, Firefox, other OS/architectures and public transcription integration remain unverified. |
 
 Build means artifact/link success. Runtime/inference means target code initializes and executes a smoke/inference path. Emulator/simulator, browser and physical-device runs are recorded separately; none is inferred from another. Rust target availability alone proves none of these.
@@ -34,7 +34,7 @@ Build means artifact/link success. Runtime/inference means target code initializ
 - Native Android, iOS, macOS, Windows and Linux use pinned TinyASR C ABI bindings. A private worker owns FFI memory and session lifecycle. Native libraries are prebuilt by reproducible GitHub Actions and packaged for standard Flutter builds. Consumer machines do not need Cargo.
 - Web uses modern static JS interop and an explicitly packaged Worker that owns TinyASR Wasm memory. Worker/Wasm assets resolve under application subpaths and clean hosting paths. Optional SIMD/acceleration fallback is reported truthfully.
 - Normal Flutter Web and actual Dart Wasm execution are separate compatibility rows. TinyASR's Wasm module is not evidence that Dart Wasm works.
-- Issue #17 records the first macOS arm64 package_ffi/build-hook and clean-consumer experiment in ADR 0003. Android, iOS, Windows, Linux and Web packaging/runtime evidence remains open to #18/#21–#25 and their platform issues.
+- Issue #17 records the first macOS arm64 package_ffi/build-hook and clean-consumer experiment in ADR 0003. Web packaging/runtime evidence is recorded in #18/#21; Linux x86_64 candidate and consumer evidence is recorded in #25. Android #22, Apple #23 and Windows #24 remain separately open; Linux support beyond its recorded Ubuntu 22.04 x86_64 baseline is unverified.
 
 ## Reproducible artifact and source provenance
 

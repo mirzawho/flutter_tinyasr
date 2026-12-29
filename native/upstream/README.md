@@ -60,7 +60,7 @@ The complete model/asset license decision is still a release gate. No model file
 
 The Flutter code-assets hook accepts that file only for Linux x86_64. It checks the checksum, little-endian ELF64 machine identity, TinyASR revision, API 10 and glibc baseline before registering the same `tinyasr` asset ID used on native platforms. A missing, corrupt or wrong-architecture candidate fails the Linux consumer build with an actionable error. The package does not search the current directory or `LD_LIBRARY_PATH`; Flutter bundles the shared library with the application.
 
-The first hosted execution and relocated clean-consumer result are recorded in the Issue #25 pull request and `docs/testing.md`. Until that native Ubuntu run passes, the recipe and target identity are not a Linux support claim.
+Hosted workflow run [52426000234](https://github.com/mirzawho/flutter_tinyasr/actions/runs/52426000234) passed the candidate build, full 49-test Flutter suite, real Linux inference/lifecycle smoke and relocated read-only clean consumer. The observed `DT_NEEDED` libraries were `libm.so.6`, `libgcc_s.so.1` and `libc.so.6`, with the standard x86_64 dynamic loader; the greatest required GLIBC symbol was `GLIBC_2.34`. This evidence qualifies only the recorded Ubuntu 22.04 x86_64 environment; it does not claim another Linux distribution or architecture. See the [full evidence](../../docs/testing.md).
 
 ## Custom model compatibility
 
