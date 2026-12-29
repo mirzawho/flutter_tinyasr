@@ -348,6 +348,14 @@ def main() -> int:
         run_env["HOME"] = str(temp_home)
         result_file = temp_dir / "consumer result.txt"
 
+        _run_consumer(
+            moved_bundle / "consumer.exe",
+            env=run_env,
+            cwd=working_directory,
+            result_file=result_file,
+        )
+        print("Relocated Unicode and space path execution passed.", flush=True)
+
         _set_bundle_read_only(moved_bundle, read_only=True)
         try:
             _run_consumer(
