@@ -9,8 +9,8 @@ Each platform is first-class. Track evidence independently; a result in one colu
 | Platform | Planned | Build | Runtime/inference | Emulator/simulator | Browser | Physical device |
 | --- | --- | --- | --- | --- | --- | --- |
 | Android | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
-| iOS | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
-| macOS | Yes | Not verified | Not verified | N/A | N/A | Not verified |
+| iOS | Yes | Simulator debug and unsigned device release built; min iOS 15.0 encoded | iOS Simulator arm64 inference passed on iOS 26.5 | iPhone 17 Pro simulator, iOS 26.5 | N/A | Build only; physical runtime not verified |
+| macOS | Yes | Cargo-free universal release consumer built; arm64/x86_64 candidate slices; min macOS 12.0 encoded | Apple Silicon arm64 worker inference passed; x86_64 candidate API inference passed under Rosetta C-API smoke | N/A | N/A | N/A |
 | Windows | Yes | Not verified | Not verified | N/A | N/A | Not verified |
 | Linux | Yes | Not verified | Not verified | N/A | N/A | Not verified |
 | Web | Yes | Not verified | Not verified | N/A | Not verified | N/A |

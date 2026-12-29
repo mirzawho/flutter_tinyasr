@@ -49,8 +49,8 @@ The namespace signatures and typed values are implemented. The native and Web mo
 | Platform | Scope | Build | Runtime/inference | Emulator/simulator | Browser | Physical device |
 | --- | --- | --- | --- | --- | --- | --- |
 | Android | First release | Local debug APK built with Flutter 3.47.9 and JDK 17 | Not verified | Not verified | N/A | Not verified |
-| iOS | First release | Local iOS Simulator debug app built with Flutter 3.47.9 and Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified |
-| macOS | First release | Local arm64 candidate built | Local arm64 model lifecycle and native recognition smoke passed | N/A | N/A | Not verified |
+| iOS | First release | Simulator debug and unsigned device release builds; Flutter 3.47.9, Xcode/SDK 27.3, candidate min iOS 15.0 | iOS Simulator arm64 inference passed on iOS 26.5 | iPhone 17 Pro simulator, iOS 26.5 | N/A | Device build only; physical runtime not verified |
+| macOS | First release | Cargo-free universal release consumer; arm64/x86_64 app and framework slices; candidate min macOS 12.0 | Apple Silicon arm64 worker inference passed; x86_64 candidate API inference passed under Rosetta C-API smoke | N/A | N/A | N/A |
 | Windows | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Linux | First release | Not verified | Not verified | N/A | N/A | Not verified |
 | Web | First release | Clean-consumer JavaScript and Dart Wasm release builds at `/` and `/nested/`; pinned TinyASR Wasm | Public model load/warmup/unload/remove passed; private worker recognized the FLEURS fixture | N/A | Chrome 159 on macOS arm64, Dart JS and Dart Wasm | N/A |
