@@ -104,10 +104,17 @@ final class WebWorkerClient {
   bool _workerFailed = false;
   int? _initialWasmMemoryBytes;
   int? _wasmMemoryBytesAfterLoad;
+  int? _apiVersion;
+  int? _effectiveThreads;
+  String? _artifact;
   Future<void>? _disposeFuture;
   Completer<void>? _busySettled;
   WebWorkerRecognitionHandle? _activeRecognition;
   final Set<WebWorkerModelHandle> _models = {};
+
+  int? get apiVersion => _apiVersion;
+  int? get effectiveThreads => _effectiveThreads;
+  String? get artifact => _artifact;
 
   static WebRuntimeCapabilities detectCapabilities() => WebRuntimeCapabilities(
     workerAvailable: globalContext.has('Worker'),
@@ -189,6 +196,9 @@ final class WebWorkerClient {
           'The TinyASR Web runtime assets did not match the package manifest.',
         );
       }
+      client._apiVersion = apiVersion as int;
+      client._effectiveThreads = value['effectiveThreads'] as int;
+      client._artifact = value['artifact'] as String;
       client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
       return client;
     } catch (error) {

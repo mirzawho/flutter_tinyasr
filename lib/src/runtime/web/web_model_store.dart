@@ -35,10 +35,16 @@ final class WebModelStore extends ModelStore {
     Future<WebWorkerClient> Function()? workerFactory,
     Future<ModelCatalog> Function()? catalogFactory,
     ModelArtifactDownloader? downloader,
+    void Function()? onRuntimeStarting,
+    void Function(WebWorkerClient worker)? onRuntimeReady,
+    void Function(Object error)? onRuntimeFailure,
   }) : _ownerToken = ownerToken,
        _storageFactory = storageFactory ?? BrowserModelStorage.open,
        _workerFactory = workerFactory ?? WebWorkerClient.startPackaged,
-       _catalogFactory = catalogFactory ?? loadBundledModelCatalog {
+       _catalogFactory = catalogFactory ?? loadBundledModelCatalog,
+       _onRuntimeStarting = onRuntimeStarting,
+       _onRuntimeReady = onRuntimeReady,
+       _onRuntimeFailure = onRuntimeFailure {
     _downloader =
         downloader ??
         ModelArtifactDownloader(temporaryStorageFactory: _storage);
@@ -48,6 +54,9 @@ final class WebModelStore extends ModelStore {
   final Future<BrowserModelStorage> Function() _storageFactory;
   final Future<WebWorkerClient> Function() _workerFactory;
   final Future<ModelCatalog> Function() _catalogFactory;
+  final void Function()? _onRuntimeStarting;
+  final void Function(WebWorkerClient worker)? _onRuntimeReady;
+  final void Function(Object error)? _onRuntimeFailure;
   late final ModelArtifactDownloader _downloader;
   final Map<String, _WebModelRecord> _records = {};
   final Map<String, SharedModelOperation<AsrModel>> _catalogDownloads = {};
@@ -546,7 +555,15 @@ final class WebModelStore extends ModelStore {
     CancellationToken? cancellation,
   ) async {
     _throwIfCancelled(cancellation);
-    final worker = await _workerFactory();
+    _onRuntimeStarting?.call();
+    late final WebWorkerClient worker;
+    try {
+      worker = await _workerFactory();
+      _onRuntimeReady?.call(worker);
+    } on Object catch (error) {
+      _onRuntimeFailure?.call(error);
+      rethrow;
+    }
     try {
       final handle = await worker.loadModel(
         recognizer,

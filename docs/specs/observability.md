@@ -1,6 +1,6 @@
 # Observability specification
 
-**Status:** opt-in local diagnostics contract; runtime capability probes are partially implemented, while monitoring and logs remain planned.
+**Status:** runtime capability snapshots and bounded opt-in local logs are implemented for the current native/Web paths. Resource monitoring and device measurements remain separate work.
 
 **Specification version:** 1.0 (design contract).
 
@@ -15,7 +15,9 @@
 
 ## Runtime capabilities
 
-`runtime.info()` returns detected backend, runtime/ABI version when available, platform, worker availability, SIMD/optional acceleration, supported audio inputs, supported model kinds/languages and measured capability flags. It performs no model load, inference, download or hidden worker initialization. Native runtime availability and API version stay unknown until an explicit model operation initializes and validates the worker. On Web, `workerApiAvailable`, `secureContext` and `webAssemblySimd128Available` are capability probes; package identity, runtime availability and effective threads are checked during explicit warmup. Capability values are `supported`, `unsupported` or `unknown` with a safe reason where useful. Do not equate a compiled target with a working backend.
+`runtime.info()` returns detected backend, platform, the pinned TinyASR source revision and expected C API, plus the selected artifact and actual API/thread values only after runtime startup has checked them. It performs no model load, inference, download or hidden worker initialization. Before startup, `state` is `notInitialized`; during an explicit startup check it is `initializing`; `runtimeAvailable` is false until a check succeeds. A failed startup before any successful check reports `unavailable`. `available` means this package's selected artifact passed identity and API validation and can be started; it does not mean a Web Worker is currently alive. Web workers are created for model use and shut down when their model is unloaded. The last successful validation remains the package's known capability if a later startup attempt fails. Native requested/effective threads remain null because this SDK does not configure or read them. The current Web worker reports one effective thread after its startup response has been validated. Web `workerApiAvailable`, `secureContext` and `webAssemblySimd128Available` are browser capability probes and do not prove package assets are installed or usable. Capability status values describe implementation support: `supported` follows a successful runtime check, `unsupported` means the implementation does not provide that capability, and `unknown` means no check established it. A startup or packaging failure does not by itself make a model or input format unsupported. Do not equate a compiled target with a working backend.
+
+The current model and input status fields describe recognizer, TinyLID, TinyPar, WAV, PCM s16le and PCM f32le support separately. TinyLID and TinyPar are catalogued but are not currently available as standalone runtime model handles, so runtime information reports them as unsupported even before runtime startup. A status of `unknown` means no runtime check has established support for that target; it is not a synonym for unsupported.
 
 ## Snapshot data
 
@@ -33,7 +35,24 @@ Sampling is opt-in and bounded. Cancelled subscribers stop receiving/scheduling 
 
 ## Structured local logs
 
-`logs.stream()` is opt-in and bounded. Entries use a stable level, event name, timestamp, operation/model ids when safe, backend and typed error code. Do not include transcript, audio, bytes, source paths, credential-bearing URLs, secrets or unrestricted native error buffers. On overflow, drop oldest noncritical entries and expose a dropped-count marker rather than growing memory. Logging stops when the last subscriber cancels or the instance is disposed.
+`logs.stream()` is opt-in and bounded. Each entry has a timestamp, stable component and event code, severity, optional SDK-generated operation id, optional catalog model id, fixed backend kind, typed error code and measured operation duration. Events cover runtime checks, model lifecycle, transcription and language-detection tasks, errors, cancellation, disposal and overflow. Model identifiers are emitted only for the pinned public catalog (`en-fa`, `fa`, `fr-de`, `tinylid`, `tinypar`); caller identifiers are omitted. Do not include transcript, audio, bytes, language selections, source paths, asset keys, URLs, headers, credentials, device identifiers or unrestricted native error buffers. Unknown errors become `unexpected_error`; typed `AsrException` failures contribute only their enum code. Each listener has a 64-entry FIFO. When full, the oldest non-error item is discarded first (otherwise the oldest entry is discarded) and a `diagnostics.droppedEvents` marker reports the accumulated count when delivery resumes. A paused listener cannot block the operation or grow memory. No event history is kept without a listener. Logging stops when the last subscriber cancels or the instance is disposed.
+
+Example:
+
+```dart
+final asr = FlutterASR();
+final logs = asr.logs.stream().listen((event) {
+  debugPrint('${event.component.name}.${event.eventCode.name} '
+      'operation=${event.operationId ?? '-'} '
+      'error=${event.errorCode ?? '-'}');
+});
+
+final info = await asr.runtime.info();
+// `info.state` is `notInitialized` until an explicit model warmup checks the runtime.
+
+await logs.cancel();
+await asr.dispose();
+```
 
 ## Performance and measurement
 

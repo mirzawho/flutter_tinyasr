@@ -28,8 +28,19 @@ void main() {
     try {
       final info = await asr.runtime.info();
       expect(info.backend, RuntimeBackendKind.native);
+      expect(info.state, RuntimeState.notInitialized);
       expect(info.runtimeAvailable, isFalse);
+      expect(info.engineRevision, isNotEmpty);
+      expect(info.pinnedApiVersion, 10);
       expect(info.apiVersion, isNull);
+      expect(info.effectiveThreads, isNull);
+      expect(info.selectedArtifact, isNull);
+      expect(info.recognizerModelStatus, CapabilityStatus.unknown);
+      expect(
+        info.languageIdentificationModelStatus,
+        CapabilityStatus.unsupported,
+      );
+      expect(info.paragraphFormattingModelStatus, CapabilityStatus.unsupported);
       expect(info.reason, contains('does not start a worker'));
       final models = await asr.model.all();
       expect(
@@ -48,6 +59,39 @@ void main() {
       await supportDirectory.delete(recursive: true);
     }
   });
+
+  test(
+    'runtime info logs only when a listener is active and disposal is local',
+    () async {
+      final asr = FlutterASR();
+      final events = <AsrLogEvent>[];
+      final subscription = asr.logs.stream().listen(events.add);
+
+      await asr.runtime.info();
+      await Future<void>.delayed(Duration.zero);
+      expect(events.map((event) => event.eventCode), [
+        AsrLogEventCode.runtimeInfo,
+        AsrLogEventCode.runtimeInfoCompleted,
+      ]);
+      expect(events.every((event) => event.backend == 'native'), isTrue);
+      expect(events.first.operationId, events.last.operationId);
+
+      final disposing = asr.dispose();
+      expect(
+        () => asr.runtime.info(),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.engineDisposed,
+          ),
+        ),
+      );
+      await disposing;
+      expect(events.last.eventCode, AsrLogEventCode.disposeStarted);
+      await subscription.cancel();
+    },
+  );
 
   test(
     'unavailable backend rejects a model-owned transcription honestly',
