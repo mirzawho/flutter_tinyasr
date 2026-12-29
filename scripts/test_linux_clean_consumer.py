@@ -195,16 +195,27 @@ def main() -> int:
         if marker not in text:
             raise RuntimeError("Could not add the SDK path dependency to the consumer.")
         text = text.replace(marker, replacement, 1)
-        flutter_marker = "flutter:\n  uses-material-design: true\n"
-        flutter_replacement = (
-            flutter_marker
-            + "  assets:\n"
-            + "    - assets/smoke/recognizer.tzf\n"
-            + "    - assets/smoke/silero_vad.onnx\n"
+        pubspec_lines = text.splitlines(keepends=True)
+        flutter_root_index = next(
+            (
+                index
+                for index, line in enumerate(pubspec_lines)
+                if line.rstrip("\r\n") == "flutter:"
+            ),
+            None,
         )
-        if flutter_marker not in text:
+        if flutter_root_index is None:
             raise RuntimeError("Could not add smoke fixture assets to the consumer.")
-        pubspec.write_text(text.replace(flutter_marker, flutter_replacement, 1), encoding="utf-8")
+        if not any(
+            line.rstrip("\r\n") == "  assets:"
+            for line in pubspec_lines[flutter_root_index + 1 :]
+        ):
+            pubspec_lines[flutter_root_index + 1 : flutter_root_index + 1] = [
+                "  assets:\n",
+                "    - assets/smoke/recognizer.tzf\n",
+                "    - assets/smoke/silero_vad.onnx\n",
+            ]
+        pubspec.write_text("".join(pubspec_lines), encoding="utf-8")
         consumer_main = consumer / "lib/main.dart"
         consumer_main.write_text(
             (ROOT / "example/tool/linux_release_consumer.dart").read_text(
