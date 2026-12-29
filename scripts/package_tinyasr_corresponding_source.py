@@ -307,8 +307,14 @@ def package_source_bundle(
     missing = [path for path in wrapper_paths if not (ROOT / path).is_file()]
     if missing:
         fail(f"required wrapper source is missing: {', '.join(missing)}")
+    wrapper_tree = subprocess.check_output(
+        ["git", "-C", str(ROOT), "write-tree"], text=True
+    ).strip()
     wrapper_files = {
-        relative: (ROOT / relative).read_bytes() for relative in wrapper_paths
+        relative: subprocess.check_output(
+            ["git", "-C", str(ROOT), "cat-file", "blob", f"{wrapper_tree}:{relative}"]
+        )
+        for relative in wrapper_paths
     }
     artifact_bytes = artifact_path.read_bytes()
     upstream_commit = str(lock["commit"])
