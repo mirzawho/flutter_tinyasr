@@ -54,7 +54,7 @@ jobs:
 
       - name: Check Dart formatting
         id: format
-        run: dart format --set-exit-if-changed lib test integration_test example/lib example/test
+        run: dart format --set-exit-if-changed lib test integration_test example/lib example/test example/tool
 
       - name: Analyze package
         id: package_analysis
@@ -86,6 +86,11 @@ jobs:
         working-directory: example
         run: flutter analyze
 
+      - name: Analyze native clean-consumer harnesses
+        id: consumer_harness_analysis
+        working-directory: example
+        run: dart analyze tool/linux_release_consumer.dart tool/windows_release_consumer.dart
+
       - name: Build normal Flutter Web example
         id: web_build
         working-directory: example
@@ -112,6 +117,7 @@ jobs:
           WEB_CONSUMER: ${{ steps.web_consumer.outcome }}
           EXAMPLE_DEPENDENCIES: ${{ steps.example_dependencies.outcome }}
           EXAMPLE_ANALYSIS: ${{ steps.example_analysis.outcome }}
+          CONSUMER_HARNESS_ANALYSIS: ${{ steps.consumer_harness_analysis.outcome }}
           WEB_BUILD: ${{ steps.web_build.outcome }}
           WASM_BUILD: ${{ steps.wasm_build.outcome }}
           DIFF_CHECK: ${{ steps.diff_check.outcome }}
@@ -122,10 +128,11 @@ jobs:
             printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
             printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
-            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nConsumer harness analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
               "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$UPSTREAM_LOCK" \
               "$WEB_ASSETS" "$WEB_CONSUMER" \
-              "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
+              "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" \
+              "$CONSUMER_HARNESS_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
           } > ci-evidence/summary.txt
           cat ci-evidence/summary.txt
 
@@ -248,5 +255,120 @@ jobs:
         with:
           name: linux-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ci-evidence/linux-summary.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows_native:
+    name: Windows x86_64 candidate on Server 2022
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: false
+
+      - name: Install pinned Rust toolchain
+        id: rust_toolchain
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup target add x86_64-pc-windows-msvc --toolchain 1.98.1
+          rustup run 1.98.1 rustc --version --verbose
+          rustup run 1.98.1 cargo --version
+
+      - name: Check out pinned TinyASR source
+        id: upstream_checkout
+        run: |
+          $sourceDir = Join-Path $env:RUNNER_TEMP 'tinyasr-source'
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          git -C $sourceDir init --object-format=sha256
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $sourceDir remote add origin https://github.com/dkaraush/tinyasr.git
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $sourceDir fetch --depth 1 origin 39021c5372df3d311c9968583c60331e03ab097b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $sourceDir checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_upstream_lock.py --source-dir $sourceDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and inspect native candidate with MSVC
+        id: windows_candidate
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
+          if errorlevel 1 exit /b %errorlevel%
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_windows_candidate.ps1 -SourceDir "%RUNNER_TEMP%\tinyasr-source"
+
+      - name: Provision pinned native smoke inputs
+        id: windows_fixture
+        run: |
+          python scripts/provision_native_smoke_fixture.py `
+            --source-dir (Join-Path $env:RUNNER_TEMP 'tinyasr-source') `
+            --output-dir (Join-Path $env:RUNNER_TEMP 'tinyasr-smoke')
+
+      - name: Run full package and native worker tests
+        id: windows_runtime_tests
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
+        run: flutter test
+
+      - name: Build and run relocated read-only clean consumer without Cargo
+        id: windows_consumer
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
+        run: python scripts/test_windows_clean_consumer.py
+
+      - name: Check patch whitespace
+        id: windows_diff_check
+        run: git diff --check
+
+      - name: Write Windows evidence summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          RUST_TOOLCHAIN: ${{ steps.rust_toolchain.outcome }}
+          UPSTREAM_CHECKOUT: ${{ steps.upstream_checkout.outcome }}
+          CANDIDATE: ${{ steps.windows_candidate.outcome }}
+          FIXTURE: ${{ steps.windows_fixture.outcome }}
+          RUNTIME_TESTS: ${{ steps.windows_runtime_tests.outcome }}
+          CONSUMER: ${{ steps.windows_consumer.outcome }}
+          DIFF_CHECK: ${{ steps.windows_diff_check.outcome }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-evidence | Out-Null
+          @(
+            "Workflow: $env:GITHUB_WORKFLOW"
+            "Run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/$env:GITHUB_SHA (attempt $env:GITHUB_RUN_ATTEMPT)"
+            "Runner: Windows Server 2022 x86_64; Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1; MSVC toolset recorded in candidate metadata"
+            "Job status: $env:JOB_STATUS"
+            "Rust toolchain: $env:RUST_TOOLCHAIN"
+            "Pinned upstream checkout: $env:UPSTREAM_CHECKOUT"
+            "Candidate build and inspection: $env:CANDIDATE"
+            "Smoke fixture: $env:FIXTURE"
+            "Package and native runtime tests: $env:RUNTIME_TESTS"
+            "Relocated read-only consumer: $env:CONSUMER"
+            "Diff check: $env:DIFF_CHECK"
+          ) | Set-Content -Encoding utf8 ci-evidence/windows-summary.txt
+          Get-Content ci-evidence/windows-summary.txt
+
+      - name: Upload safe Windows evidence summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/windows-summary.txt
           if-no-files-found: warn
           retention-days: 7

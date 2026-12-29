@@ -18,9 +18,11 @@ import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
 void main() {
   final smokeDirectory = Platform.environment['TINYASR_SMOKE_DIR'];
   final supportedHost =
-      Abi.current() == Abi.macosArm64 || Abi.current() == Abi.linuxX64;
+      Abi.current() == Abi.macosArm64 ||
+      Abi.current() == Abi.linuxX64 ||
+      Abi.current() == Abi.windowsX64;
   final skipReason = !supportedHost || smokeDirectory == null
-      ? 'Requires a provisioned macOS arm64 or Linux x86_64 candidate and smoke fixture.'
+      ? 'Requires a provisioned macOS arm64, Linux x86_64, or Windows x86_64 candidate and smoke fixture.'
       : false;
 
   test('pinned native library runs through the worker and settles ownership safely', () async {
