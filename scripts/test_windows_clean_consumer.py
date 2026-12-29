@@ -154,7 +154,7 @@ def _set_bundle_read_only(bundle: pathlib.Path, *, read_only: bool) -> None:
             "icacls",
             str(bundle),
             "/deny",
-            f"{account}:(OI)(CI)(W,D,DC)",
+            f"{account}:(OI)(CI)(W)",
             "/T",
             "/C",
         ]
@@ -165,6 +165,17 @@ def _set_bundle_read_only(bundle: pathlib.Path, *, read_only: bool) -> None:
         raise RuntimeError(
             f"Could not update read-only bundle ACLs.\n{result.stdout}\n{result.stderr}"
         )
+
+
+def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
+    probe = bundle / f".tinyasr-write-probe-{os.getpid()}"
+    try:
+        probe.write_bytes(b"the release bundle must remain read-only")
+    except PermissionError:
+        return
+    else:
+        probe.unlink(missing_ok=True)
+        raise RuntimeError("The relocated Windows release bundle still accepts writes.")
 
 
 def _run_consumer(
@@ -348,6 +359,7 @@ def main() -> int:
 
         _set_bundle_read_only(moved_bundle, read_only=True)
         try:
+            _assert_bundle_read_only(moved_bundle)
             _run_consumer(
                 moved_bundle / "consumer.exe",
                 env=run_env,

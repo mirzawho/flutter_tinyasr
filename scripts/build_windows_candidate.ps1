@@ -10,6 +10,9 @@ $sourceDir = (Resolve-Path $SourceDir).Path
 $target = 'x86_64-pc-windows-msvc'
 $rustVersion = '1.98.1'
 $tinyAsrCommit = '39021c5372df3d311c9968583c60331e03ab097b'
+$visualStudioInstallVersion = '17.14.37930.15'
+$msvcToolset = '14.44.35207'
+$windowsSdkVersion = '10.0.26100.0'
 
 if (-not [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
     [Runtime.InteropServices.OSPlatform]::Windows)) {
@@ -32,6 +35,23 @@ foreach ($tool in @('git', 'python', 'rustup', 'cl', 'link', 'dumpbin')) {
 if (-not $env:VCToolsVersion -or -not $env:VisualStudioVersion -or
     -not $env:WindowsSDKVersion) {
   throw 'Run this recipe from the Visual Studio x64 developer environment.'
+}
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+if (-not (Test-Path -LiteralPath $vswhere)) {
+  throw 'The pinned Visual Studio installation could not be located with vswhere.'
+}
+$actualVisualStudioInstallVersion = (& $vswhere -path $env:VSINSTALLDIR -products '*' -requires `
+  Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion).Trim()
+if ($LASTEXITCODE -ne 0 -or $actualVisualStudioInstallVersion -ne $visualStudioInstallVersion) {
+  throw "Visual Studio $visualStudioInstallVersion is required; found $actualVisualStudioInstallVersion."
+}
+$actualMsvcToolset = $env:VCToolsVersion.TrimEnd([char]92)
+if ($actualMsvcToolset -ne $msvcToolset) {
+  throw "MSVC toolset $msvcToolset is required; found $actualMsvcToolset."
+}
+$actualWindowsSdkVersion = $env:WindowsSDKVersion.TrimEnd([char]92)
+if ($actualWindowsSdkVersion -ne $windowsSdkVersion) {
+  throw "Windows SDK $windowsSdkVersion is required; found $actualWindowsSdkVersion."
 }
 
 $toolchain = (& rustup run $rustVersion rustc --version).Trim()
@@ -200,8 +220,9 @@ $metadata = [ordered]@{
   windowsBuild = $os.BuildNumber
   rustVersion = $rustVersion
   visualStudioVersion = $env:VisualStudioVersion
-  msvcToolset = $env:VCToolsVersion.TrimEnd([char]92)
-  windowsSdkVersion = $env:WindowsSDKVersion.TrimEnd([char]92)
+  visualStudioInstallVersion = $actualVisualStudioInstallVersion
+  msvcToolset = $actualMsvcToolset
+  windowsSdkVersion = $actualWindowsSdkVersion
   tinyasrCommit = $tinyAsrCommit
   cApiVersion = 10
   profile = 'release'
@@ -215,5 +236,5 @@ $metadata = [ordered]@{
 )
 
 Write-Output "Built $artifact ($target, $($os.Caption), build $($os.BuildNumber))"
-Write-Output "Rust $rustVersion, Visual Studio $($env:VisualStudioVersion), MSVC $($env:VCToolsVersion)"
+Write-Output "Rust $rustVersion, Visual Studio $actualVisualStudioInstallVersion, MSVC $actualMsvcToolset, Windows SDK $actualWindowsSdkVersion"
 Write-Output "TinyASR API 10, SHA-256 $sha256"

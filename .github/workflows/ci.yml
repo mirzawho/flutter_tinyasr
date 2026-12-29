@@ -310,7 +310,7 @@ jobs:
         id: windows_candidate
         shell: cmd
         run: |
-          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -version [17.14,17.15) -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
           if not defined VSROOT exit /b 1
           call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
           if errorlevel 1 exit /b %errorlevel%
@@ -355,7 +355,7 @@ jobs:
           @(
             "Workflow: $env:GITHUB_WORKFLOW"
             "Run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/$env:GITHUB_SHA (attempt $env:GITHUB_RUN_ATTEMPT)"
-            "Runner: Windows Server 2022 x86_64; Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1; MSVC toolset recorded in candidate metadata"
+            "Runner: Windows Server 2022 x86_64; Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1; Visual Studio 17.14.37930.15; MSVC 14.44.35207; Windows SDK 10.0.26100.0"
             "Job status: $env:JOB_STATUS"
             "Rust toolchain: $env:RUST_TOOLCHAIN"
             "Pinned upstream checkout: $env:UPSTREAM_CHECKOUT"

@@ -18,6 +18,9 @@ const _windowsChecksumPath = 'native/artifacts/windows-x64/tinyasr.dll.sha256';
 const _windowsTargetPath =
     'native/artifacts/windows-x64/tinyasr.dll.target.json';
 const _windowsTarget = 'x86_64-pc-windows-msvc';
+const _windowsVisualStudioInstallVersion = '17.14.37930.15';
+const _windowsMsvcToolset = '14.44.35207';
+const _windowsSdkVersion = '10.0.26100.0';
 const _tinyAsrCommit = '39021c5372df3d311c9968583c60331e03ab097b';
 const _linuxDistribution = 'Ubuntu 22.04 x86_64';
 
@@ -93,10 +96,10 @@ void main(List<String> args) async {
           metadata['rustVersion'] != '1.98.1' ||
           metadata['visualStudioVersion'] is! String ||
           (metadata['visualStudioVersion'] as String).isEmpty ||
-          metadata['msvcToolset'] is! String ||
-          (metadata['msvcToolset'] as String).isEmpty ||
-          metadata['windowsSdkVersion'] is! String ||
-          (metadata['windowsSdkVersion'] as String).isEmpty ||
+          metadata['visualStudioInstallVersion'] !=
+              _windowsVisualStudioInstallVersion ||
+          metadata['msvcToolset'] != _windowsMsvcToolset ||
+          metadata['windowsSdkVersion'] != _windowsSdkVersion ||
           metadata['tinyasrCommit'] != _tinyAsrCommit ||
           metadata['cApiVersion'] != 10 ||
           metadata['profile'] != 'release' ||
