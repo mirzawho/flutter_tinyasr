@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   flutter:
-    name: Flutter 3.47.9 on macOS 15
-    runs-on: macos-15
+    name: Flutter 3.47.9 on Ubuntu 24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out source
@@ -59,10 +59,6 @@ jobs:
       - name: Analyze package
         id: package_analysis
         run: flutter analyze
-
-      - name: Run package tests
-        id: package_tests
-        run: flutter test
 
       - name: Validate upstream lock and artifact schema
         id: upstream_lock
@@ -111,7 +107,6 @@ jobs:
           DEPENDENCIES: ${{ steps.dependencies.outcome }}
           FORMAT: ${{ steps.format.outcome }}
           PACKAGE_ANALYSIS: ${{ steps.package_analysis.outcome }}
-          PACKAGE_TESTS: ${{ steps.package_tests.outcome }}
           UPSTREAM_LOCK: ${{ steps.upstream_lock.outcome }}
           WEB_ASSETS: ${{ steps.web_assets.outcome }}
           WEB_CONSUMER: ${{ steps.web_consumer.outcome }}
@@ -127,8 +122,8 @@ jobs:
             printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
             printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
-            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nPackage tests: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
-              "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$PACKAGE_TESTS" "$UPSTREAM_LOCK" \
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+              "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$UPSTREAM_LOCK" \
               "$WEB_ASSETS" "$WEB_CONSUMER" \
               "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
           } > ci-evidence/summary.txt
@@ -205,11 +200,11 @@ jobs:
             --source-dir "$RUNNER_TEMP/tinyasr-source" \
             --output-dir "$RUNNER_TEMP/tinyasr-smoke"
 
-      - name: Run native worker inference and lifecycle tests
+      - name: Run full package and native worker tests
         id: linux_runtime_tests
         env:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
-        run: flutter test test/runtime/native/native_worker_smoke_test.dart
+        run: flutter test
 
       - name: Build and run relocated read-only clean consumer without Cargo
         id: linux_consumer
@@ -241,7 +236,7 @@ jobs:
               "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: Ubuntu 22.04 x86_64; glibc 2.35; Flutter 3.47.9 / Dart 3.13.7\n'
             printf 'Rust/Cargo 1.98.1; GCC 11.4.0; GNU binutils 2.38; TinyASR API 10\n'
-            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nRuntime tests: %s\nRelocated read-only consumer: %s\nDiff check: %s\n' \
+            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nPackage and native runtime tests: %s\nRelocated read-only consumer: %s\nDiff check: %s\n' \
               "$JOB_STATUS" "$LINUX_DEPENDENCIES" "$RUST_TOOLCHAIN" "$UPSTREAM_CHECKOUT" \
               "$CANDIDATE" "$FIXTURE" "$RUNTIME_TESTS" "$CONSUMER" "$DIFF_CHECK"
           } > ci-evidence/linux-summary.txt
