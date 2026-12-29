@@ -9,7 +9,6 @@ import json
 import os
 import pathlib
 import shutil
-import stat
 import struct
 import subprocess
 import tempfile
@@ -151,62 +150,53 @@ def _set_bundle_read_only(
     bundle: pathlib.Path,
     *,
     read_only: bool,
-    denied_directories: list[pathlib.Path] | None = None,
-    original_modes: dict[pathlib.Path, int] | None = None,
-) -> tuple[list[pathlib.Path], dict[pathlib.Path, int]] | None:
+    denied_paths: list[pathlib.Path] | None = None,
+) -> list[pathlib.Path] | None:
     domain = os.environ.get("USERDOMAIN", "")
     account = f"{domain}\\{os.environ['USERNAME']}" if domain else os.environ["USERNAME"]
     if read_only:
-        directories = [bundle, *(path for path in bundle.rglob("*") if path.is_dir())]
+        targets = [bundle, *bundle.rglob("*")]
         denied: list[pathlib.Path] = []
-        modes: dict[pathlib.Path, int] = {}
         try:
-            for directory in directories:
+            for target in targets:
+                rights = (
+                    "(WD,AD,WEA,WA,D,DC)"
+                    if target.is_dir()
+                    else "(WD,AD,WEA,WA,D)"
+                )
                 result = subprocess.run(
-                    ["icacls", str(directory), "/deny", f"{account}:(W)"],
+                    ["icacls", str(target), "/deny", f"{account}:{rights}"],
                     check=False,
                     capture_output=True,
                     text=True,
                 )
                 if result.returncode != 0:
                     raise RuntimeError(
-                        "Could not deny writes to a release bundle directory.\n"
-                        f"{directory}\n{result.stdout}\n{result.stderr}"
+                        "Could not deny writes to a release bundle path.\n"
+                        f"{target}\n{result.stdout}\n{result.stderr}"
                     )
-                denied.append(directory)
-            for file in bundle.rglob("*"):
-                if not file.is_file():
-                    continue
-                mode = stat.S_IMODE(file.stat().st_mode)
-                modes[file] = mode
-                file.chmod(mode & ~stat.S_IWUSR)
+                denied.append(target)
         except Exception:
             _set_bundle_read_only(
                 bundle,
                 read_only=False,
-                denied_directories=denied,
-                original_modes=modes,
+                denied_paths=denied,
             )
             raise
-        return denied, modes
+        return denied
 
-    for directory in reversed(denied_directories or []):
+    for target in reversed(denied_paths or []):
         result = subprocess.run(
-            ["icacls", str(directory), "/remove:d", account],
+            ["icacls", str(target), "/remove:d", account],
             check=False,
             capture_output=True,
             text=True,
         )
         if result.returncode != 0:
             raise RuntimeError(
-                "Could not restore a release bundle directory ACL.\n"
-                f"{directory}\n{result.stdout}\n{result.stderr}"
+                "Could not restore a release bundle path ACL.\n"
+                f"{target}\n{result.stdout}\n{result.stderr}"
             )
-    for file, mode in (original_modes or {}).items():
-        try:
-            file.chmod(mode)
-        except FileNotFoundError:
-            pass
     return None
 
 
@@ -223,16 +213,15 @@ def _assert_bundle_read_only(bundle: pathlib.Path) -> None:
             "The relocated Windows release bundle still accepts writes in "
             f"{directory.relative_to(bundle) or '.'}."
         )
-    read_only_flag = getattr(stat, "FILE_ATTRIBUTE_READONLY", 0x1)
-    writable_files = [
-        str(file.relative_to(bundle))
-        for file in bundle.rglob("*")
-        if file.is_file() and not (file.stat().st_file_attributes & read_only_flag)
-    ]
-    if writable_files:
+    for file in (path for path in bundle.rglob("*") if path.is_file()):
+        try:
+            with file.open("r+b"):
+                pass
+        except PermissionError:
+            continue
         raise RuntimeError(
-            "Packaged Windows files are missing the read-only attribute: "
-            + ", ".join(writable_files[:10])
+            "The relocated Windows release bundle still accepts file writes: "
+            f"{file.relative_to(bundle)}"
         )
 
 
@@ -415,7 +404,7 @@ def main() -> int:
         )
         print("Relocated Unicode and space path execution passed.", flush=True)
 
-        read_only_state = _set_bundle_read_only(moved_bundle, read_only=True)
+        denied_paths = _set_bundle_read_only(moved_bundle, read_only=True)
         try:
             _assert_bundle_read_only(moved_bundle)
             _run_consumer(
@@ -428,8 +417,7 @@ def main() -> int:
             _set_bundle_read_only(
                 moved_bundle,
                 read_only=False,
-                denied_directories=(read_only_state or ([], {}))[0],
-                original_modes=(read_only_state or ([], {}))[1],
+                denied_paths=denied_paths,
             )
 
         bundled_library = moved_bundle / bundled_artifacts[0].relative_to(bundle)
