@@ -8,11 +8,13 @@ import hashlib
 import http.server
 import io
 import json
+import math
 import os
 import pathlib
 import signal
 import shutil
 import socketserver
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -136,11 +138,59 @@ def prepare_consumer(
     (smoke_assets / "fault_worker.js").write_bytes(FAULT_WORKER.read_bytes())
 
 
+def wav_to_pcm_f32le(path: pathlib.Path) -> bytes:
+    """Convert pinned mono 16 kHz PCM16/float32 WAV fixtures to raw float32."""
+    contents = path.read_bytes()
+    if len(contents) < 12 or contents[:4] != b"RIFF" or contents[8:12] != b"WAVE":
+        raise ValueError("smoke WAV fixture must be a RIFF/WAVE file")
+    riff_end = struct.unpack_from("<I", contents, 4)[0] + 8
+    if riff_end != len(contents):
+        raise ValueError("smoke WAV fixture has an invalid RIFF size")
+
+    format_fields: tuple[int, int, int, int, int, int] | None = None
+    audio: bytes | None = None
+    offset = 12
+    while offset + 8 <= riff_end:
+        chunk_id = contents[offset : offset + 4]
+        chunk_size = struct.unpack_from("<I", contents, offset + 4)[0]
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        if chunk_end > riff_end:
+            raise ValueError("smoke WAV fixture contains a truncated chunk")
+        if chunk_id == b"fmt ":
+            if format_fields is not None or chunk_size < 16:
+                raise ValueError("smoke WAV fixture has an invalid format chunk")
+            format_fields = struct.unpack_from("<HHIIHH", contents, chunk_start)
+        elif chunk_id == b"data":
+            if audio is not None:
+                raise ValueError("smoke WAV fixture has multiple audio chunks")
+            audio = contents[chunk_start:chunk_end]
+        offset = chunk_end + (chunk_size & 1)
+    if offset != riff_end or format_fields is None or audio is None:
+        raise ValueError("smoke WAV fixture is missing a complete format or audio chunk")
+
+    audio_format, channels, sample_rate, byte_rate, block_align, bits = format_fields
+    if channels != 1 or sample_rate != 16000:
+        raise ValueError("smoke WAV fixture must be mono 16 kHz audio")
+    if block_align != channels * bits // 8 or byte_rate != sample_rate * block_align:
+        raise ValueError("smoke WAV fixture has inconsistent frame metadata")
+    if audio_format == 1 and bits == 16:
+        if len(audio) % 2:
+            raise ValueError("PCM16 smoke WAV fixture has a partial sample")
+        samples = struct.unpack(f"<{len(audio) // 2}h", audio)
+        return struct.pack(f"<{len(samples)}f", *(sample / 32768.0 for sample in samples))
+    if audio_format == 3 and bits == 32:
+        if len(audio) % 4:
+            raise ValueError("float32 smoke WAV fixture has a partial sample")
+        if any(not math.isfinite(sample[0]) for sample in struct.iter_unpack("<f", audio)):
+            raise ValueError("float32 smoke WAV fixture contains a non-finite sample")
+        return audio
+    raise ValueError("smoke WAV fixture must use PCM16 or IEEE float32 samples")
+
+
 def provision_fixtures(
     consumer: pathlib.Path,
     fixture_dir: pathlib.Path,
-    *,
-    env: dict[str, str],
 ) -> None:
     for name, expected in EXPECTED_FIXTURES.items():
         source = fixture_dir / name
@@ -179,33 +229,13 @@ def provision_fixtures(
         raise RuntimeError("could not package explicit local model fixtures in the clean consumer")
     pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
 
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise RuntimeError("ffmpeg is required for the browser inference smoke")
     for wav_name, pcm_name in (
         ("fleurs_en_test_3529855487992513201.wav", "fleurs_en_f32le.pcm"),
         ("fleurs_fa_test.wav", "fleurs_fa_f32le.pcm"),
     ):
-        run(
-            [
-                ffmpeg,
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                str(consumer / "web/tinyasr-smoke" / wav_name),
-                "-f",
-                "f32le",
-                "-acodec",
-                "pcm_f32le",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                str(consumer / "web/tinyasr-smoke" / pcm_name),
-            ],
-            env=env,
-        )
+        wav_path = consumer / "web/tinyasr-smoke" / wav_name
+        pcm_bytes = wav_to_pcm_f32le(wav_path)
+        (consumer / "web/tinyasr-smoke" / pcm_name).write_bytes(pcm_bytes)
 
 
 def build_and_check(
@@ -454,9 +484,7 @@ def main() -> int:
         export_candidate_package(package)
         prepare_consumer(consumer, package, flutter=flutter, env=consumer_env)
         if not args.build_only:
-            provision_fixtures(
-                consumer, pathlib.Path(args.fixture_dir), env=consumer_env
-            )
+            provision_fixtures(consumer, pathlib.Path(args.fixture_dir))
         run(
             [flutter, "pub", "get", "--enforce-lockfile"],
             cwd=consumer,

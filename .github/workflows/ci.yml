@@ -531,6 +531,10 @@ jobs:
             --expected-platform web \
             --expected-triple wasm32-unknown-unknown
 
+      - name: Test pinned WAV to PCM fixture conversion
+        id: web_pcm_fixture_tests
+        run: python3 scripts/test_web_fixture_pcm.py
+
       - name: Provision pinned Web smoke inputs
         id: web_fixture
         run: |
@@ -570,6 +574,7 @@ jobs:
           CANDIDATE_PACKAGE_TESTS: ${{ steps.candidate_package_tests.outcome }}
           CANDIDATE_PACKAGE: ${{ steps.web_candidate_package.outcome }}
           CANDIDATE_VERIFY: ${{ steps.web_candidate_verify.outcome }}
+          PCM_FIXTURE_TESTS: ${{ steps.web_pcm_fixture_tests.outcome }}
           FIXTURE: ${{ steps.web_fixture.outcome }}
           CONSUMER_SMOKE: ${{ steps.web_consumer_smoke.outcome }}
           DIFF_CHECK: ${{ steps.web_diff_check.outcome }}
@@ -582,9 +587,9 @@ jobs:
               "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: Ubuntu 24.04 x86_64; Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1\n'
             printf 'Web runtime target: wasm32-unknown-unknown; single-worker SIMD128; TinyASR API 10\n'
-            printf 'Job status: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate and source package: %s\nCandidate provenance tests: %s\nCandidate package: %s\nCandidate verification: %s\nPinned smoke fixtures: %s\nJavaScript and Dart Wasm browser consumers: %s\nDiff check: %s\nCandidate upload: %s\n' \
+            printf 'Job status: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate and source package: %s\nCandidate provenance tests: %s\nCandidate package: %s\nCandidate verification: %s\nWAV-to-PCM fixture tests: %s\nPinned smoke fixtures: %s\nJavaScript and Dart Wasm browser consumers: %s\nDiff check: %s\nCandidate upload: %s\n' \
               "$JOB_STATUS" "$TOOLCHAIN" "$UPSTREAM" "$CANDIDATE" "$CANDIDATE_PACKAGE_TESTS" \
-              "$CANDIDATE_PACKAGE" "$CANDIDATE_VERIFY" "$FIXTURE" "$CONSUMER_SMOKE" \
+              "$CANDIDATE_PACKAGE" "$CANDIDATE_VERIFY" "$PCM_FIXTURE_TESTS" "$FIXTURE" "$CONSUMER_SMOKE" \
               "$DIFF_CHECK" "$CANDIDATE_UPLOAD"
           } > ci-evidence/web-summary.txt
           cat ci-evidence/web-summary.txt
