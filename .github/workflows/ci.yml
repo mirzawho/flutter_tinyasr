@@ -216,6 +216,31 @@ jobs:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
         run: flutter test
 
+      - name: Resolve Linux benchmark example dependencies
+        id: linux_benchmark_dependencies
+        working-directory: example
+        run: flutter pub get
+
+      - name: Run Linux native performance benchmark
+        id: linux_benchmark
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
+        run: |
+          python3 scripts/run_native_benchmarks.py \
+            --fixtures "$RUNNER_TEMP/tinyasr-smoke" \
+            --output "$RUNNER_TEMP/tinyasr-benchmark-linux-x86_64.json" \
+            --samples 20 \
+            --lifecycle-cycles 20
+
+      - name: Upload Linux native benchmark report
+        id: linux_benchmark_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tinyasr-benchmark-linux-x86_64.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build and run relocated read-only clean consumer without Cargo
         id: linux_consumer
         env:
@@ -274,6 +299,9 @@ jobs:
           CANDIDATE: ${{ steps.linux_candidate.outcome }}
           FIXTURE: ${{ steps.linux_fixture.outcome }}
           RUNTIME_TESTS: ${{ steps.linux_runtime_tests.outcome }}
+          BENCHMARK_DEPENDENCIES: ${{ steps.linux_benchmark_dependencies.outcome }}
+          BENCHMARK: ${{ steps.linux_benchmark.outcome }}
+          BENCHMARK_UPLOAD: ${{ steps.linux_benchmark_upload.outcome }}
           CONSUMER: ${{ steps.linux_consumer.outcome }}
           CANDIDATE_PACKAGE: ${{ steps.linux_candidate_package.outcome }}
           CANDIDATE_VERIFY: ${{ steps.linux_candidate_verify.outcome }}
@@ -287,9 +315,10 @@ jobs:
               "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: Ubuntu 22.04 x86_64; glibc 2.35; Flutter 3.47.9 / Dart 3.13.7\n'
             printf 'Rust/Cargo 1.98.1; GCC 11.4.0; GNU binutils 2.38; TinyASR API 10\n'
-            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nPackage and native runtime tests: %s\nRelocated read-only consumer: %s\nCandidate package: %s\nCandidate verification: %s\nCandidate upload: %s\nDiff check: %s\n' \
+            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nPackage and native runtime tests: %s\nBenchmark dependencies: %s\nNative benchmark: %s\nBenchmark report upload: %s\nRelocated read-only consumer: %s\nCandidate package: %s\nCandidate verification: %s\nCandidate upload: %s\nDiff check: %s\n' \
               "$JOB_STATUS" "$LINUX_DEPENDENCIES" "$RUST_TOOLCHAIN" "$UPSTREAM_CHECKOUT" \
-              "$CANDIDATE" "$FIXTURE" "$RUNTIME_TESTS" "$CONSUMER" \
+              "$CANDIDATE" "$FIXTURE" "$RUNTIME_TESTS" "$BENCHMARK_DEPENDENCIES" \
+              "$BENCHMARK" "$BENCHMARK_UPLOAD" "$CONSUMER" \
               "$CANDIDATE_PACKAGE" "$CANDIDATE_VERIFY" "$CANDIDATE_UPLOAD" "$DIFF_CHECK"
           } > ci-evidence/linux-summary.txt
           cat ci-evidence/linux-summary.txt
@@ -374,6 +403,31 @@ jobs:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
         run: flutter test
 
+      - name: Resolve Windows benchmark example dependencies
+        id: windows_benchmark_dependencies
+        working-directory: example
+        run: flutter pub get
+
+      - name: Run Windows native performance benchmark
+        id: windows_benchmark
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
+        run: |
+          python scripts/run_native_benchmarks.py `
+            --fixtures (Join-Path $env:RUNNER_TEMP 'tinyasr-smoke') `
+            --output (Join-Path $env:RUNNER_TEMP 'tinyasr-benchmark-windows-x86_64.json') `
+            --samples 20 `
+            --lifecycle-cycles 20
+
+      - name: Upload Windows native benchmark report
+        id: windows_benchmark_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tinyasr-benchmark-windows-x86_64.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Package Windows corresponding source
         id: windows_source_bundle
         run: python scripts/package_tinyasr_corresponding_source.py --source-dir (Join-Path $env:RUNNER_TEMP 'tinyasr-source') --artifact 'native/artifacts/windows-x64/tinyasr.dll' --target windows-x64 --output 'native/artifacts/windows-x64/tinyasr-corresponding-source.zip'
@@ -418,6 +472,9 @@ jobs:
           CANDIDATE: ${{ steps.windows_candidate.outcome }}
           FIXTURE: ${{ steps.windows_fixture.outcome }}
           RUNTIME_TESTS: ${{ steps.windows_runtime_tests.outcome }}
+          BENCHMARK_DEPENDENCIES: ${{ steps.windows_benchmark_dependencies.outcome }}
+          BENCHMARK: ${{ steps.windows_benchmark.outcome }}
+          BENCHMARK_UPLOAD: ${{ steps.windows_benchmark_upload.outcome }}
           CONSUMER: ${{ steps.windows_consumer.outcome }}
           SOURCE_BUNDLE: ${{ steps.windows_source_bundle.outcome }}
           CANDIDATE_PACKAGE: ${{ steps.windows_candidate_package.outcome }}
@@ -436,6 +493,9 @@ jobs:
             "Candidate build and inspection: $env:CANDIDATE"
             "Smoke fixture: $env:FIXTURE"
             "Package and native runtime tests: $env:RUNTIME_TESTS"
+            "Benchmark dependencies: $env:BENCHMARK_DEPENDENCIES"
+            "Native benchmark: $env:BENCHMARK"
+            "Benchmark report upload: $env:BENCHMARK_UPLOAD"
             "Relocated read-only consumer: $env:CONSUMER"
             "Corresponding source package: $env:SOURCE_BUNDLE"
             "Candidate package: $env:CANDIDATE_PACKAGE"
