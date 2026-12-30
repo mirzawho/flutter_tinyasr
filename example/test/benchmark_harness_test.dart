@@ -44,6 +44,7 @@ void main() {
         provenance: const {'sdkCommit': 'test-commit'},
         environment: const {'architecture': 'test-arch'},
         runtimeBefore: const {'apiVersion': null},
+        runtimeAfterModelLoad: const {'apiVersion': 10},
         runtimeAfter: const {'apiVersion': 10},
         resourcesBefore: const {'processMemoryBytes': null},
         resourcesAfterFastProducer: const {'activeOperationCount': 0},
@@ -280,6 +281,9 @@ Future<void> _runNativeBenchmark() async {
     }
 
     expect(runtime['apiVersion'], 10);
+    expect(report.runtimeBefore['state'], 'notInitialized');
+    expect(report.runtimeAfterModelLoad['state'], 'available');
+    expect(report.configuration['modelLoadIncludesRuntimeStartup'], isTrue);
     expect(report.provenance['apiVersion'], 10);
   } finally {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

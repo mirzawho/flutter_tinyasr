@@ -26,12 +26,14 @@ The runner refuses to replace an existing report. Fixture files and report
 output remain outside Git. The source commit in the report is the checked-out
 Flutter TinyASR commit at runner start.
 
-The initial `model.coldWarmup` observation includes lazy native runtime startup
-and initial model warmup. File recognition samples then reuse that warm model.
-Each sample records the API-reported audio, processing and inference durations
-separately from wall-clock operation time. The real-time factor is copied only
-when the backend supplies it. Initial, unsupported or invalid resource values
-remain null.
+`model.loadAndInitialize` measures explicit model registration and runtime model
+loading. The report compares runtime state before and after that call to show
+whether it included lazy backend startup on the measured target.
+`model.explicitWarmupAfterLoad` is measured separately. File recognition
+samples then reuse the loaded model. Each sample records API-reported audio,
+processing and inference durations separately from wall-clock operation time.
+The real-time factor is copied only when the backend supplies it. Initial,
+unsupported or invalid resource values remain null.
 
 The runner compares the same verified WAV, model handle and language with no
 monitor, the default one-second monitor, and a log listener. It reports absolute

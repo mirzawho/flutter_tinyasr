@@ -199,6 +199,7 @@ final class BenchmarkReport {
     required this.provenance,
     required this.environment,
     required this.runtimeBefore,
+    required this.runtimeAfterModelLoad,
     required this.runtimeAfter,
     required this.resourcesBefore,
     required this.resourcesAfterFastProducer,
@@ -223,6 +224,9 @@ final class BenchmarkReport {
 
   /// Public runtime state before model warmup.
   final Map<String, Object?> runtimeBefore;
+
+  /// Public runtime state after `model.load` and before explicit warmup.
+  final Map<String, Object?> runtimeAfterModelLoad;
 
   /// Public runtime state after warmup and measured workloads.
   final Map<String, Object?> runtimeAfter;
@@ -254,7 +258,11 @@ final class BenchmarkReport {
     'configuration': configuration,
     'provenance': provenance,
     'environment': environment,
-    'runtime': {'before': runtimeBefore, 'after': runtimeAfter},
+    'runtime': {
+      'before': runtimeBefore,
+      'afterModelLoad': runtimeAfterModelLoad,
+      'after': runtimeAfter,
+    },
     'resources': {
       'before': resourcesBefore,
       'afterFastProducer': resourcesAfterFastProducer,
@@ -313,9 +321,10 @@ final class BenchmarkHarness {
         vad: config.vad,
         id: config.modelId,
       );
+      final runtimeAfterModelLoad = _runtimeJson(await asr.runtime.info());
       series.add(
         BenchmarkSeries(
-          name: 'model.registration',
+          name: 'model.loadAndInitialize',
           samples: [
             BenchmarkSample(
               iteration: 0,
@@ -329,7 +338,7 @@ final class BenchmarkHarness {
       await asr.model.warmup(model);
       series.add(
         BenchmarkSeries(
-          name: 'model.coldWarmup',
+          name: 'model.explicitWarmupAfterLoad',
           samples: [
             BenchmarkSample(
               iteration: 0,
@@ -590,7 +599,11 @@ final class BenchmarkHarness {
           'sampleCount': config.sampleCount,
           'lifecycleCycles': config.lifecycleCycles,
           'initialWarmupRuns': 1,
-          'initialWarmupIncludesRuntimeStartup': true,
+          'modelLoadIncludesRuntimeStartup':
+              runtimeBefore['state'] == 'notInitialized' &&
+              runtimeAfterModelLoad['state'] == 'available',
+          'initialWarmupIncludesRuntimeStartup':
+              runtimeAfterModelLoad['state'] != 'available',
           'recognitionSamplesUseWarmModel': true,
           'language': config.language,
           'liveInputChunkIntervalMicros':
@@ -630,6 +643,7 @@ final class BenchmarkHarness {
           'effectiveThreads': runtimeAfter['effectiveThreads'],
         },
         runtimeBefore: runtimeBefore,
+        runtimeAfterModelLoad: runtimeAfterModelLoad,
         runtimeAfter: runtimeAfter,
         resourcesBefore: resourcesBefore,
         resourcesAfterFastProducer: resourcesAfterFastProducer,
