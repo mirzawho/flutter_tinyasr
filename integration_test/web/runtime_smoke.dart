@@ -32,6 +32,8 @@ import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
         TranscriptWord,
         TranscriptionOptions,
         TranscriptionProgress;
+import 'package:flutter_tinyasr/src/transcribe/transcription_events.dart'
+    show ReplaceTranscriptionEvent, TranscriptEventReducer;
 import 'package:web/web.dart' as web;
 
 void main() {
@@ -97,7 +99,7 @@ Future<void> _runSmoke() async {
     );
     _expect(
       info.languageIdentificationModelStatus == CapabilityStatus.unknown &&
-          info.paragraphFormattingModelStatus == CapabilityStatus.unsupported,
+          info.paragraphFormattingModelStatus == CapabilityStatus.unknown,
       'runtime.info() did not keep unloaded language identification capability unknown.',
     );
     _expect(
@@ -134,6 +136,15 @@ Future<void> _runSmoke() async {
     );
     final vad = await _fetchBytes(
       base.resolve('tinyasr-smoke/silero_vad.onnx'),
+    );
+    final tinypar = await _fetchBytes(
+      base.resolve('tinyasr-smoke/tinypar.tpar'),
+    );
+    final tinyparSha256 = sha256.convert(tinypar).toString();
+    _expect(
+      tinyparSha256 ==
+          '0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9',
+      'TinyPar fixture did not match the pinned installed artifact checksum.',
     );
     final pcmBytes = await _fetchBytes(
       base.resolve('tinyasr-smoke/fleurs_en_f32le.pcm'),
@@ -208,6 +219,91 @@ Future<void> _runSmoke() async {
     cancellation.cancel();
     await _expectCode(() => activePush, AsrExceptionCode.cancelled);
     await recognition.cancel();
+
+    await _expectCode(
+      () => client.startLiveSession(
+        model,
+        'en',
+        lowCpu: false,
+        context: 'A malformed formatter must not poison this recognizer',
+        paragraphModel: Uint8List.fromList([0, 0, 0]),
+      ),
+      AsrExceptionCode.modelCorrupted,
+    );
+
+    final cancelledFormattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'Cancel this formatter session before recognition',
+      paragraphModel: tinypar,
+    );
+    await cancelledFormattedSession.cancel();
+
+    final formattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'FLEURS short English speech with a preferred vocabulary',
+      paragraphModel: tinypar,
+    );
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      await formattedSession.push(Float32List.sublistView(pcm, start, end));
+    }
+    final formattedEvents = await formattedSession.finish();
+    _expect(
+      formattedEvents.isNotEmpty,
+      'TinyPar live session returned no transcription events.',
+    );
+    final formattedReducer = TranscriptEventReducer(language: 'en');
+    for (final event in formattedEvents) {
+      formattedReducer.apply(event);
+    }
+    final formattedSnapshot = formattedReducer.finish();
+    final unformattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'A different per-session vocabulary hint',
+    );
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      await unformattedSession.push(Float32List.sublistView(pcm, start, end));
+    }
+    final unformattedEvents = await unformattedSession.finish();
+    _expect(
+      !unformattedEvents.any((event) => event is ReplaceTranscriptionEvent),
+      'TinyPar configuration leaked into a later live session.',
+    );
+    final unformattedReducer = TranscriptEventReducer(language: 'en');
+    for (final event in unformattedEvents) {
+      unformattedReducer.apply(event);
+    }
+    final unformattedSnapshot = unformattedReducer.finish();
+    _expect(
+      formattedSnapshot.text.isNotEmpty && unformattedSnapshot.text.isNotEmpty,
+      'Formatted and unformatted sessions must both produce final snapshots.',
+    );
+
+    final formattedFile = await client.startRecognition(
+      model,
+      'en',
+      context: 'FLEURS file transcription with TinyPar formatting',
+      paragraphModel: tinypar,
+    );
+    final formattedFileWords = <TranscriptWord>[];
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      formattedFileWords.addAll(
+        await formattedFile.push(Float32List.sublistView(pcm, start, end)),
+      );
+    }
+    formattedFileWords.addAll(await formattedFile.finish());
+    _expect(
+      formattedFileWords.any((word) => word.text.trim().isNotEmpty),
+      'TinyPar file transcription returned no words.',
+    );
 
     var uiTicks = 0;
     final timer = web.window.setInterval(
@@ -314,6 +410,11 @@ Future<void> _runSmoke() async {
       'Dart backend=${const String.fromEnvironment('WEB_SMOKE_BACKEND')}; '
           'Chrome=${web.window.navigator.userAgent}; TinyASR API=10; '
           'threads=1; Wasm memory $initialMemory->$loadedMemory bytes; '
+          'TinyPar SHA-256=$tinyparSha256; '
+          'formattedChars=${formattedSnapshot.text.length}; '
+          'unformattedChars=${unformattedSnapshot.text.length}; '
+          'outputsMatch=${formattedSnapshot.text == unformattedSnapshot.text}; '
+          'formatReplaceEvents=${formattedEvents.whereType<ReplaceTranscriptionEvent>().length}; '
           'segments=${segments.length}; no COOP/COEP; no service worker.',
     );
   } on Object catch (error, stack) {
@@ -370,6 +471,8 @@ Future<void> _runPublicModelLifecycleSmoke(
           initializedInfo.selectedArtifact == 'tinyasr.wasm' &&
           initializedInfo.effectiveThreads == 1 &&
           initializedInfo.recognizerModelStatus == CapabilityStatus.supported &&
+          initializedInfo.paragraphFormattingModelStatus ==
+              CapabilityStatus.supported &&
           initializedInfo.wavInputStatus == CapabilityStatus.supported,
       'runtime.info() did not report the checked Web worker identity and thread count.',
     );

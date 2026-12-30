@@ -114,7 +114,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
       webAssemblySimd128Status: simdStatus,
       recognizerModelStatus: readyStatus,
       languageIdentificationModelStatus: readyStatus,
-      paragraphFormattingModelStatus: CapabilityStatus.unsupported,
+      paragraphFormattingModelStatus: readyStatus,
       wavInputStatus: readyStatus,
       pcmS16LeInputStatus: readyStatus,
       pcmF32LeInputStatus: readyStatus,

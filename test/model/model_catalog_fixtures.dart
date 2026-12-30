@@ -35,12 +35,19 @@ final Uint8List fixtureTinyLid = Uint8List.fromList([
   1,
   2,
 ]);
+final Uint8List fixtureTinyPar = Uint8List.fromList([
+  ...'TPAR4'.codeUnits,
+  0,
+  0,
+  0,
+]);
 
 Map<String, Uint8List> get fixtureArtifactBytes => {
   'en-fa': fixtureEnglishRecognizer,
   'fr-de': fixtureFrenchRecognizer,
   'vad': fixtureVad,
   'tinylid': fixtureTinyLid,
+  'tinypar': fixtureTinyPar,
 };
 
 String fixtureModelCatalogJson({
@@ -48,6 +55,7 @@ String fixtureModelCatalogJson({
   String revisionSuffix = 'r1',
   String englishLanguage = 'en',
   bool includeAuxiliary = false,
+  bool includeParagraphFormatting = false,
 }) {
   final artifactBytes = fixtureArtifactBytes;
   final artifacts = <String, Object?>{};
@@ -56,6 +64,8 @@ String fixtureModelCatalogJson({
     ('recognizer_fr', 'fr.tzf', 'fr-de', 'TZF5'),
     ('vad', 'vad.onnx', 'vad', 'ONNX ModelProto'),
     ('tinylid', 'tinylid.bin', 'tinylid', 'TLID v1'),
+    if (includeParagraphFormatting)
+      ('tinypar', 'tinypar.tpar', 'tinypar', 'TPAR4'),
   ]) {
     final bytes = artifactBytes[key]!;
     final digest = sha256.convert(bytes).toString();
@@ -101,6 +111,24 @@ String fixtureModelCatalogJson({
       'artifacts': [
         {'id': 'tinylid', 'installName': 'tinylid'},
         {'id': 'vad', 'installName': 'vad'},
+      ],
+      'license': 'GPL-3.0-or-later fixture metadata',
+    });
+  }
+  if (includeParagraphFormatting) {
+    models.add({
+      'id': '${modelIdPrefix}tinypar',
+      'name': 'TinyPar fixture',
+      'kind': 'paragraphFormatting',
+      'languages': ['en', 'fa', 'fr', 'de', 'unk'],
+      'revision': 'fixture-${modelIdPrefix}tinypar-$revisionSuffix',
+      'runtimeCompatibility': 'tinyasr-api-10@$fixtureUpstreamCommit',
+      'metadata': {
+        'path': 'models/tinypar.tpar',
+        'sha256': sha256.convert(fixtureTinyPar).toString(),
+      },
+      'artifacts': [
+        {'id': 'tinypar', 'installName': 'tinypar'},
       ],
       'license': 'GPL-3.0-or-later fixture metadata',
     });

@@ -52,8 +52,8 @@ abstract class ModelStore {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
     ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
@@ -122,6 +122,8 @@ abstract interface class TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   });
 }
 
@@ -223,8 +225,8 @@ final class _UnavailableModelStore extends ModelStore {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
     ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
@@ -293,6 +295,8 @@ final class _UnavailableTranscriptionBackend implements TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _unavailableStream();
 }
 

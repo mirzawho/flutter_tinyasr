@@ -483,6 +483,8 @@ final class WebWorkerClient {
     WebWorkerModelHandle model,
     String language, {
     CancellationToken? cancellation,
+    String? context,
+    Uint8List? paragraphModel,
   }) async {
     _checkModel(model);
     if (language.trim().isEmpty) {
@@ -502,7 +504,13 @@ final class WebWorkerClient {
       }
       final begin = await _send(
         'beginRecognition',
-        arguments: {'modelId': model._id.toJS, 'language': language.toJS},
+        arguments: {
+          'modelId': model._id.toJS,
+          'language': language.toJS,
+          if (context != null) 'context': context.toJS,
+          if (paragraphModel != null)
+            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
+        },
       );
       final recognition = WebWorkerRecognitionHandle._(
         _ownerToken,
@@ -524,6 +532,8 @@ final class WebWorkerClient {
     WebWorkerModelHandle model,
     String language, {
     required bool lowCpu,
+    String? context,
+    Uint8List? paragraphModel,
   }) async {
     _checkModel(model);
     if (language.trim().isEmpty) {
@@ -546,6 +556,9 @@ final class WebWorkerClient {
           'modelId': model._id.toJS,
           'language': language.toJS,
           'lowCpu': lowCpu.toJS,
+          if (context != null) 'context': context.toJS,
+          if (paragraphModel != null)
+            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
         },
       );
       final recognition = WebWorkerRecognitionHandle._(

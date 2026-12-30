@@ -24,6 +24,8 @@ typedef TranscriptionLiveSessionFactory =
       AsrModel model,
       String language, {
       required bool lowCpu,
+      String? context,
+      AsrModel? paragraphModel,
     });
 
 /// Private bridge to one live session owned by a native isolate or Web Worker.

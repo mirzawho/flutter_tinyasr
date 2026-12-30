@@ -23,6 +23,7 @@ import '../../transcribe/transcript.dart'
         ModelCompression;
 import '../../transcribe/transcription_session.dart';
 import 'web_worker_client.dart';
+import '../runtime_info.dart';
 
 /// Web model lifecycle backed by package-pinned worker/Wasm assets.
 ///
@@ -156,8 +157,8 @@ final class WebModelStore extends ModelStore {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
     ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
@@ -170,16 +171,29 @@ final class WebModelStore extends ModelStore {
     _ensureActive();
     _throwIfCancelled(cancellation);
     _validateCustomModelIdentity(id, revision);
-    if ((tinylidUri == null) != (tinylidSha256 == null) ||
+    if ((vadUri == null) != (vadSha256 == null) ||
+        (tinylidUri == null) != (tinylidSha256 == null) ||
         (tinyparUri == null) != (tinyparSha256 == null)) {
       throw const AsrException(
         AsrExceptionCode.invalidModelSource,
-        'Each optional TinyLID or TinyPar source needs its SHA-256.',
+        'Each supplied VAD, TinyLID or TinyPar source needs its SHA-256.',
       );
     }
-    if (kind == ModelKind.paragraphFormatting ||
-        (kind == ModelKind.languageIdentification &&
-            (tinylidUri != null || tinyparUri != null))) {
+    if (kind == ModelKind.paragraphFormatting &&
+        (vadUri != null || tinylidUri != null || tinyparUri != null)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'A standalone custom TinyPar model uses its primary URL and cannot include VAD or nested auxiliary artifacts.',
+      );
+    }
+    if (kind != ModelKind.paragraphFormatting && vadUri == null) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'A custom recognizer or TinyLID model needs an explicit VAD URL and SHA-256.',
+      );
+    }
+    if (kind == ModelKind.languageIdentification &&
+        (tinylidUri != null || tinyparUri != null)) {
       throw const AsrException(
         AsrExceptionCode.invalidModelSource,
         'A custom TinyLID model uses its primary URL and a required VAD; TinyPar is not a standalone language model.',
@@ -187,11 +201,15 @@ final class WebModelStore extends ModelStore {
     }
     final artifacts = <(String, Uri, String)>[
       (
-        kind == ModelKind.languageIdentification ? 'tinylid' : 'recognizer',
+        kind == ModelKind.languageIdentification
+            ? 'tinylid'
+            : kind == ModelKind.paragraphFormatting
+            ? 'tinypar'
+            : 'recognizer',
         uri,
         sha256,
       ),
-      ('vad', vadUri, vadSha256),
+      if (vadUri != null && vadSha256 != null) ('vad', vadUri, vadSha256),
       if (tinylidUri != null && tinylidSha256 != null)
         ('tinylid', tinylidUri, tinylidSha256),
       if (tinyparUri != null && tinyparSha256 != null)
@@ -461,6 +479,8 @@ final class WebModelStore extends ModelStore {
     AsrModel model,
     String language, {
     CancellationToken? cancellation,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _exclusive(() async {
     _throwIfCancelled(cancellation);
     final record = await _recordFor(model);
@@ -471,10 +491,17 @@ final class WebModelStore extends ModelStore {
         'The recognizer must be held by an active operation lease.',
       );
     }
+    final paragraphBytes = await _paragraphModelBytes(
+      model,
+      paragraphModel,
+      language,
+    );
     return runtime.worker.startRecognition(
       runtime.handle,
       language,
       cancellation: cancellation,
+      context: context,
+      paragraphModel: paragraphBytes,
     );
   });
 
@@ -482,6 +509,8 @@ final class WebModelStore extends ModelStore {
     AsrModel model,
     String language, {
     required bool lowCpu,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _exclusive(() async {
     final record = await _recordFor(model);
     final runtime = record.runtime;
@@ -491,10 +520,17 @@ final class WebModelStore extends ModelStore {
         'The recognizer must be held by an active operation lease.',
       );
     }
+    final paragraphBytes = await _paragraphModelBytes(
+      model,
+      paragraphModel,
+      language,
+    );
     return runtime.worker.startLiveSession(
       runtime.handle,
       language,
       lowCpu: lowCpu,
+      context: context,
+      paragraphModel: paragraphBytes,
     );
   });
 
@@ -607,7 +643,7 @@ final class WebModelStore extends ModelStore {
         kind: ModelKind.recognizer,
         sourceKind: sourceKind,
         languages: const [],
-        runtimeCompatibility: 'tinyasr-api-10',
+        runtimeCompatibility: tinyAsrPinnedCompatibility,
         revision: 'sha256:$fingerprint',
         sha256: recognizerHash,
         downloadSizeBytes: recognizer.length + vad.length,
@@ -678,6 +714,10 @@ final class WebModelStore extends ModelStore {
       record.languages = runtime.handle.languages;
       return;
     }
+    if (record.model.kind == ModelKind.paragraphFormatting) {
+      await _paragraphModelBytes(null, record.model, null);
+      return;
+    }
     if (record.runtime != null) return;
     _throwIfCancelled(cancellation);
     if (record.model.kind != ModelKind.recognizer) {
@@ -709,6 +749,62 @@ final class WebModelStore extends ModelStore {
     }
     record.runtime = runtime;
     record.languages = runtime.handle.languages;
+  }
+
+  Future<Uint8List?> _paragraphModelBytes(
+    AsrModel? recognizer,
+    AsrModel? paragraphModel,
+    String? language,
+  ) async {
+    if (paragraphModel == null) return null;
+    if (paragraphModel.kind != ModelKind.paragraphFormatting) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'paragraphModel must be a TinyPar model.',
+      );
+    }
+    if (recognizer != null &&
+        recognizer.runtimeCompatibility != null &&
+        paragraphModel.runtimeCompatibility != null &&
+        recognizer.runtimeCompatibility !=
+            paragraphModel.runtimeCompatibility) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyPar model is pinned for a different TinyASR runtime.',
+      );
+    }
+    if (language != null &&
+        paragraphModel.languages.isNotEmpty &&
+        !paragraphModel.languages.contains(language) &&
+        !paragraphModel.languages.contains('unk')) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyPar model does not list the requested recognition language.',
+      );
+    }
+    final record = await _recordFor(paragraphModel);
+    if (!record.managed ||
+        !record.model.artifacts.any((artifact) => artifact.name == 'tinypar')) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotInstalled,
+        'The selected TinyPar model does not have a verified managed artifact.',
+      );
+    }
+    final bytes = await (await _storage()).readArtifact(
+      record.model.id,
+      'tinypar',
+    );
+    if (bytes.length < 8 ||
+        String.fromCharCodes(bytes.take(5)) != 'TPAR4' ||
+        bytes[5] != 0 ||
+        bytes[6] != 0 ||
+        bytes[7] != 0) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'The installed paragraph artifact does not have a valid TPAR4 header.',
+      );
+    }
+    return bytes;
   }
 
   Future<_WebRuntimeModel> _loadRuntime(
@@ -1001,7 +1097,7 @@ final class WebModelStore extends ModelStore {
           kind: kind,
           languages: const [],
           revision: revision,
-          runtimeCompatibility: 'tinyasr-api-10',
+          runtimeCompatibility: tinyAsrPinnedCompatibility,
           artifacts: [
             for (final artifact in downloaded)
               BrowserModelArtifactInput(
@@ -1205,7 +1301,11 @@ final class WebModelStore extends ModelStore {
     installedSizeBytes: record.model.installedSizeBytes,
     artifacts: record.model.artifacts,
     isInstalled: record.model.isInstalled,
-    isLoaded: record.runtime != null || record.languageRuntime != null,
+    isLoaded:
+        record.runtime != null ||
+        record.languageRuntime != null ||
+        (record.model.kind == ModelKind.paragraphFormatting &&
+            record.activeUses > 0),
   );
 
   Future<BrowserModelStorage> _storage() =>

@@ -16,6 +16,8 @@ enum CapabilityStatus { supported, unsupported, unknown }
 
 const String tinyAsrPinnedRevision = '39021c5372df3d311c9968583c60331e03ab097b';
 const int tinyAsrPinnedApiVersion = 10;
+const String tinyAsrPinnedCompatibility =
+    'tinyasr-api-$tinyAsrPinnedApiVersion@$tinyAsrPinnedRevision';
 
 @immutable
 final class RuntimeInfo {

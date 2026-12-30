@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -358,6 +359,12 @@ final class _NativeWorker {
 
   Future<List<String>> _transcribePcm(int requestId, Map arguments) async {
     _ensureCompatible();
+    if (_recognitions.isNotEmpty || _liveSessions.isNotEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The native worker already has an active recognition session.',
+      );
+    }
     final modelId = arguments['modelId'];
     final language = arguments['language'];
     final transferred = arguments['pcm'];
@@ -385,6 +392,7 @@ final class _NativeWorker {
       );
     }
 
+    _configureParagraph(model, null);
     final languagePointer = language.toNativeUtf8(allocator: calloc);
     final errorBuffer = calloc<ffi.Char>(512);
     ffi.Pointer<tinyasr.tinyasr_file> file = ffi.nullptr;
@@ -401,6 +409,7 @@ final class _NativeWorker {
       calloc.free(errorBuffer);
     }
     if (file == ffi.nullptr) {
+      _configureParagraph(model, null);
       throw const AsrException(
         AsrExceptionCode.unsupportedLanguage,
         'The selected model does not support this language.',
@@ -428,13 +437,17 @@ final class _NativeWorker {
       _drain(file, results);
       return results;
     } finally {
-      tinyasr.tinyasr_file_free(file);
+      try {
+        tinyasr.tinyasr_file_free(file);
+      } finally {
+        _configureParagraph(model, null);
+      }
     }
   }
 
   Future<int> _beginRecognition(int requestId, Map arguments) async {
     _ensureCompatible();
-    if (_recognitions.isNotEmpty) {
+    if (_recognitions.isNotEmpty || _liveSessions.isNotEmpty) {
       throw const AsrException(
         AsrExceptionCode.resourceBusy,
         'The native worker already has an active recognition session.',
@@ -456,10 +469,29 @@ final class _NativeWorker {
       );
     }
 
+    final context = arguments['context'];
+    if (context != null && context is! String) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received an invalid context string.',
+      );
+    }
+    final paragraph = arguments['paragraphModel'];
+    if (paragraph != null && paragraph is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'The native worker received an invalid TinyPar artifact.',
+      );
+    }
+
+    final paragraphBytes = paragraph is TransferableTypedData
+        ? paragraph.materialize().asUint8List()
+        : null;
     final languagePointer = language.toNativeUtf8(allocator: calloc);
     final errorBuffer = calloc<ffi.Char>(512);
     ffi.Pointer<tinyasr.tinyasr_file> file = ffi.nullptr;
     try {
+      _configureParagraph(model, paragraphBytes);
       file = tinyasr.tinyasr_file_new(
         model,
         languagePointer.cast<ffi.Char>(),
@@ -467,11 +499,29 @@ final class _NativeWorker {
         errorBuffer,
         512,
       );
+      if (file != ffi.nullptr && context is String && context.isNotEmpty) {
+        final description = context.toNativeUtf8(allocator: calloc);
+        try {
+          tinyasr.tinyasr_file_set_context(
+            file,
+            ffi.nullptr,
+            description.cast<ffi.Char>(),
+            ffi.nullptr,
+            0,
+          );
+        } finally {
+          calloc.free(description);
+        }
+      }
+    } on Object {
+      _configureParagraph(model, null);
+      rethrow;
     } finally {
       calloc.free(languagePointer);
       calloc.free(errorBuffer);
     }
     if (file == ffi.nullptr) {
+      _configureParagraph(model, null);
       throw const AsrException(
         AsrExceptionCode.unsupportedLanguage,
         'The selected model does not support this language.',
@@ -486,6 +536,7 @@ final class _NativeWorker {
       return recognitionId;
     } on Object {
       tinyasr.tinyasr_file_free(file);
+      _configureParagraph(model, null);
       rethrow;
     }
   }
@@ -600,10 +651,28 @@ final class _NativeWorker {
       );
     }
 
+    final context = arguments['context'];
+    if (context != null && context is! String) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received an invalid context string.',
+      );
+    }
+    final paragraph = arguments['paragraphModel'];
+    if (paragraph != null && paragraph is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'The native worker received an invalid TinyPar artifact.',
+      );
+    }
+    final paragraphBytes = paragraph is TransferableTypedData
+        ? paragraph.materialize().asUint8List()
+        : null;
     final languagePointer = language.toNativeUtf8(allocator: calloc);
     final errorBuffer = calloc<ffi.Char>(512);
     ffi.Pointer<tinyasr.tinyasr_session> session = ffi.nullptr;
     try {
+      _configureParagraph(model, paragraphBytes);
       session = tinyasr.tinyasr_session_new(
         model,
         languagePointer.cast<ffi.Char>(),
@@ -613,11 +682,29 @@ final class _NativeWorker {
         errorBuffer,
         512,
       );
+      if (session != ffi.nullptr && context is String && context.isNotEmpty) {
+        final description = context.toNativeUtf8(allocator: calloc);
+        try {
+          tinyasr.tinyasr_session_set_context(
+            session,
+            ffi.nullptr,
+            description.cast<ffi.Char>(),
+            ffi.nullptr,
+            0,
+          );
+        } finally {
+          calloc.free(description);
+        }
+      }
+    } on Object {
+      _configureParagraph(model, null);
+      rethrow;
     } finally {
       calloc.free(languagePointer);
       calloc.free(errorBuffer);
     }
     if (session == ffi.nullptr) {
+      _configureParagraph(model, null);
       throw const AsrException(
         AsrExceptionCode.unsupportedLanguage,
         'The selected model does not support this language.',
@@ -631,6 +718,7 @@ final class _NativeWorker {
       return sessionId;
     } on Object {
       tinyasr.tinyasr_session_free(session);
+      _configureParagraph(model, null);
       rethrow;
     }
   }
@@ -728,7 +816,12 @@ final class _NativeWorker {
   void _freeLiveSession(int sessionId) {
     final liveSession = _liveSessions.remove(sessionId);
     if (liveSession != null) {
-      tinyasr.tinyasr_session_free(liveSession.session);
+      try {
+        tinyasr.tinyasr_session_free(liveSession.session);
+      } finally {
+        final model = _models[liveSession.modelId];
+        if (model != null) _configureParagraph(model, null);
+      }
     }
   }
 
@@ -769,7 +862,66 @@ final class _NativeWorker {
 
   void _freeRecognition(int recognitionId) {
     final recognition = _recognitions.remove(recognitionId);
-    if (recognition != null) tinyasr.tinyasr_file_free(recognition.file);
+    if (recognition != null) {
+      try {
+        tinyasr.tinyasr_file_free(recognition.file);
+      } finally {
+        final model = _models[recognition.modelId];
+        if (model != null) _configureParagraph(model, null);
+      }
+    }
+  }
+
+  void _configureParagraph(
+    ffi.Pointer<tinyasr.tinyasr_models> model,
+    Uint8List? bytes,
+  ) {
+    if (bytes != null &&
+        (bytes.length < 8 ||
+            String.fromCharCodes(bytes.take(5)) != 'TPAR4' ||
+            bytes[5] != 0 ||
+            bytes[6] != 0 ||
+            bytes[7] != 0)) {
+      throw const AsrException(
+        AsrExceptionCode.modelCorrupted,
+        'The paragraph artifact does not have a valid TPAR4 header.',
+      );
+    }
+
+    final errorBuffer = calloc<ffi.Char>(512);
+    ffi.Pointer<ffi.Uint8> input = ffi.nullptr;
+    try {
+      if (bytes != null) {
+        input = calloc<ffi.Uint8>(bytes.length);
+        input.asTypedList(bytes.length).setAll(0, bytes);
+      }
+      final result = tinyasr.tinyasr_set_para(
+        model,
+        input,
+        bytes?.length ?? 0,
+        errorBuffer,
+        512,
+      );
+      if (result != 1) {
+        final reason = errorBuffer.cast<Utf8>().toDartString();
+        if (bytes == null) {
+          throw const AsrException(
+            AsrExceptionCode.modelIncompatible,
+            'TinyASR could not clear paragraph formatting state.',
+          );
+        }
+        _configureParagraph(model, null);
+        throw AsrException(
+          AsrExceptionCode.modelCorrupted,
+          reason.isEmpty
+              ? 'TinyASR rejected the installed TinyPar artifact.'
+              : 'TinyASR rejected the installed TinyPar artifact: $reason',
+        );
+      }
+    } finally {
+      if (input != ffi.nullptr) calloc.free(input);
+      calloc.free(errorBuffer);
+    }
   }
 
   List<String> _modelLanguages(Map arguments) {

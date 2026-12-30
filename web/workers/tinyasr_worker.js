@@ -7,7 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-d64518d6924308d0';
+const WORKER_BUILD_ID = 'tinyasr-worker-7cf4562b4fc208c2';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
 const ERROR_BUFFER_BYTES = 2_048;
 
@@ -87,6 +87,54 @@ function withBytes(bytes, callback) {
 function withCString(value, callback) {
   const encoded = new TextEncoder().encode(`${value}\0`);
   return withBytes(encoded, callback);
+}
+
+function setParagraphModel(modelPointer, paragraphBytes) {
+  if (paragraphBytes !== null && paragraphBytes !== undefined &&
+      !(paragraphBytes instanceof Uint8Array)) {
+    throw fail('modelCorrupted', 'TinyPar input must be a byte array.');
+  }
+  if (paragraphBytes &&
+      (paragraphBytes.byteLength < 8 ||
+       String.fromCharCode(...paragraphBytes.subarray(0, 5)) !== 'TPAR4' ||
+       paragraphBytes[5] !== 0 || paragraphBytes[6] !== 0 ||
+       paragraphBytes[7] !== 0)) {
+    throw fail('modelCorrupted', 'The paragraph artifact does not have a valid TPAR4 header.');
+  }
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
+  new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+  try {
+    const result = paragraphBytes
+      ? withBytes(paragraphBytes, (pointer) =>
+        exports.tinyasr_set_para(modelPointer, pointer, paragraphBytes.byteLength,
+          errorPointer, ERROR_BUFFER_BYTES))
+      : exports.tinyasr_set_para(modelPointer, 0, 0, errorPointer, ERROR_BUFFER_BYTES);
+    if (result !== 1) {
+      const reason = readCString(errorPointer) || 'TinyASR rejected the TinyPar artifact.';
+      if (paragraphBytes) {
+        try { setParagraphModel(modelPointer, null); } catch (_) {}
+        throw fail('modelCorrupted', reason);
+      }
+      throw fail('modelIncompatible', 'TinyASR could not clear paragraph formatting state.');
+    }
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+  }
+}
+
+function applyFileContext(pointer, context, method) {
+  if (context === undefined || context === null || context === '') return;
+  if (typeof context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  withCString(context, (descriptionPointer) => {
+    if (method === 'file') {
+      exports.tinyasr_file_set_context(pointer, 0, descriptionPointer, 0, 0);
+    } else {
+      exports.tinyasr_session_set_context(pointer, 0, descriptionPointer, 0, 0);
+    }
+  });
 }
 
 function ensureInitialized() {
@@ -170,11 +218,11 @@ async function initialize(message) {
   }
   const required = [
     'memory', 'tinyasr_alloc', 'tinyasr_dealloc', 'tinyasr_version',
-    'tinyasr_load', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
+    'tinyasr_load', 'tinyasr_set_para', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
     'tinyasr_clock', 'tinyasr_session_new', 'tinyasr_session_push',
-    'tinyasr_session_finish', 'tinyasr_session_free',
+    'tinyasr_session_finish', 'tinyasr_session_set_context', 'tinyasr_session_free',
     'tinyasr_file_new', 'tinyasr_file_push',
-    'tinyasr_file_finish', 'tinyasr_file_next', 'tinyasr_file_free',
+    'tinyasr_file_finish', 'tinyasr_file_set_context', 'tinyasr_file_next', 'tinyasr_file_free',
     'tinylid_load', 'tinylid_free', 'tinylid_num_languages',
     'tinylid_language', 'tinylid_set_threads', 'tinylid_set_vad',
     'tinylid_speech', 'tinylid_detect',
@@ -381,11 +429,17 @@ function beginRecognition(message) {
   if (typeof message.language !== 'string' || message.language.length === 0) {
     throw fail('unsupportedLanguage', 'An explicit recognition language is required.');
   }
+  if (message.context !== undefined && message.context !== null &&
+      typeof message.context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  const paragraphBytes = message.paragraphModel ?? null;
   const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
   if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
   new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
   let filePointer = 0;
   try {
+    setParagraphModel(modelPointer, paragraphBytes);
     filePointer = withCString(message.language, (languagePointer) =>
       exports.tinyasr_file_new(modelPointer, languagePointer, 1, errorPointer, ERROR_BUFFER_BYTES),
     );
@@ -393,6 +447,10 @@ function beginRecognition(message) {
       const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
       throw fail('unsupportedLanguage', reason);
     }
+    applyFileContext(filePointer, message.context, 'file');
+  } catch (error) {
+    setParagraphModel(modelPointer, null);
+    throw error;
   } finally {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
@@ -409,11 +467,17 @@ function beginLiveSession(message) {
       typeof message.lowCpu !== 'boolean') {
     throw fail('unsupportedLanguage', 'A supported language and explicit live-session options are required.');
   }
+  if (message.context !== undefined && message.context !== null &&
+      typeof message.context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  const paragraphBytes = message.paragraphModel ?? null;
   const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
   if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
   new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
   let sessionPointer = 0;
   try {
+    setParagraphModel(modelPointer, paragraphBytes);
     sessionPointer = withCString(message.language, (languagePointer) =>
       exports.tinyasr_session_new(
         modelPointer,
@@ -429,6 +493,10 @@ function beginLiveSession(message) {
       const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
       throw fail('unsupportedLanguage', reason);
     }
+    applyFileContext(sessionPointer, message.context, 'session');
+  } catch (error) {
+    setParagraphModel(modelPointer, null);
+    throw error;
   } finally {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
@@ -478,11 +546,21 @@ function drainSegments(operation) {
 
 function freeOperation(operation) {
   if (operation && operation.pointer && exports) {
-    if (operation.kind === 'live') exports.tinyasr_session_free(operation.pointer);
-    else exports.tinyasr_file_free(operation.pointer);
-    operation.pointer = 0;
+    try {
+      if (operation.kind === 'live') exports.tinyasr_session_free(operation.pointer);
+      else exports.tinyasr_file_free(operation.pointer);
+    } finally {
+      operation.pointer = 0;
+      try {
+        const modelPointer = models.get(operation.modelId);
+        if (modelPointer) setParagraphModel(modelPointer, null);
+      } finally {
+        if (activeOperation === operation) activeOperation = null;
+      }
+    }
+  } else if (activeOperation === operation) {
+    activeOperation = null;
   }
-  if (activeOperation === operation) activeOperation = null;
 }
 
 function decodeSessionEvents(pointer) {

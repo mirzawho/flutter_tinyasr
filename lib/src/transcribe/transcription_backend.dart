@@ -18,6 +18,8 @@ typedef TranscriptionSessionFactory = Future<TranscriptionSession> Function(
   AsrModel model,
   String language, {
   CancellationToken? cancellation,
+  String? context,
+  AsrModel? paragraphModel,
 });
 
 /// Shared bounded audio-to-transcript pipeline for native and Web workers.
@@ -67,6 +69,8 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
         model,
         language,
         cancellation: options.cancellation,
+        context: options.context,
+        paragraphModel: options.paragraphModel,
       );
 
       await for (final samples in input.samples) {
@@ -163,11 +167,15 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _LivePcmTranscriptionStream(
     source: source,
     model: model,
     language: language,
     lowCpu: lowCpu,
+    context: context,
+    paragraphModel: paragraphModel,
     startSession: startLiveSession,
   ).stream;
 }
@@ -239,6 +247,8 @@ final class _LivePcmTranscriptionStream {
     required this.model,
     required this.language,
     required this.lowCpu,
+    required this.context,
+    required this.paragraphModel,
     required this.startSession,
   });
 
@@ -246,6 +256,8 @@ final class _LivePcmTranscriptionStream {
   final AsrModel model;
   final String language;
   final bool lowCpu;
+  final String? context;
+  final AsrModel? paragraphModel;
   final TranscriptionLiveSessionFactory? startSession;
 
   late final StreamController<TranscriptUpdate> _controller =
@@ -319,7 +331,13 @@ final class _LivePcmTranscriptionStream {
       _format = format;
       _normalizer = PcmNormalizer(format);
       _reducer = TranscriptEventReducer(language: language);
-      final session = await factory(model, language, lowCpu: lowCpu);
+      final session = await factory(
+        model,
+        language,
+        lowCpu: lowCpu,
+        context: context,
+        paragraphModel: paragraphModel,
+      );
       _session = session;
       if (_cancelled) {
         await session.cancel();
