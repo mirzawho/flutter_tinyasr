@@ -8,11 +8,13 @@ import hashlib
 import http.server
 import io
 import json
+import math
 import os
 import pathlib
 import signal
 import shutil
 import socketserver
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -24,6 +26,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SMOKE = ROOT / "integration_test/web/runtime_smoke.dart"
 FAULT_WORKER = ROOT / "integration_test/web/fault_worker.js"
+CONSUMER_LOCK = ROOT / "scripts/fixtures/web_consumer/pubspec.lock"
 EXPECTED_FIXTURES = {
     "recognizer.tzf": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
     "silero_vad.onnx": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
@@ -33,9 +36,25 @@ EXPECTED_FIXTURES = {
 }
 
 
-def run(command: list[str], cwd: pathlib.Path | None = None) -> None:
+def _without_rust_tools(path: str) -> str:
+    retained: list[str] = []
+    for entry in path.split(os.pathsep):
+        if not entry:
+            continue
+        directory = pathlib.Path(entry)
+        if any((directory / tool).is_file() for tool in ("cargo", "rustc", "rustup")):
+            continue
+        retained.append(entry)
+    return os.pathsep.join(retained)
+
+
+def run(
+    command: list[str],
+    cwd: pathlib.Path | None = None,
+    env: dict[str, str] | None = None,
+) -> None:
     print("$ " + " ".join(command), flush=True)
-    subprocess.run(command, cwd=cwd, check=True)
+    subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
 def remove_temporary_tree(path: pathlib.Path) -> None:
@@ -79,36 +98,100 @@ def export_candidate_package(target: pathlib.Path) -> None:
     run(["python3", "scripts/check_web_assets.py"], cwd=target)
 
 
-def prepare_consumer(consumer: pathlib.Path, package: pathlib.Path) -> None:
+def prepare_consumer(
+    consumer: pathlib.Path,
+    package: pathlib.Path,
+    *,
+    flutter: str,
+    env: dict[str, str],
+) -> None:
     run(
         [
-            "flutter",
+            flutter,
             "create",
             "--template=app",
             "--platforms=web",
             "--no-pub",
             str(consumer),
-        ]
+        ],
+        env=env,
     )
     pubspec = consumer / "pubspec.yaml"
     text = pubspec.read_text(encoding="utf-8")
     marker = "dependencies:\n  flutter:\n    sdk: flutter\n"
     replacement = (
         marker
-        + "  cross_file: ^0.4.1\n"
+        + "  cross_file: 0.4.1\n"
         + "  flutter_tinyasr:\n"
         + f"    path: {package}\n"
     )
     if marker not in text:
         raise RuntimeError("could not add the SDK path dependency to the clean consumer")
     pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
+    lock_text = CONSUMER_LOCK.read_text(encoding="utf-8")
+    if "path: ../package\n      relative: true" not in lock_text:
+        raise RuntimeError("pinned Web consumer lock does not bind the sibling package path")
+    shutil.copyfile(CONSUMER_LOCK, consumer / "pubspec.lock")
     (consumer / "lib/main.dart").write_bytes(SMOKE.read_bytes())
     smoke_assets = consumer / "web/tinyasr-smoke"
     smoke_assets.mkdir(parents=True)
     (smoke_assets / "fault_worker.js").write_bytes(FAULT_WORKER.read_bytes())
 
 
-def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> None:
+def wav_to_pcm_f32le(path: pathlib.Path) -> bytes:
+    """Convert pinned mono 16 kHz PCM16/float32 WAV fixtures to raw float32."""
+    contents = path.read_bytes()
+    if len(contents) < 12 or contents[:4] != b"RIFF" or contents[8:12] != b"WAVE":
+        raise ValueError("smoke WAV fixture must be a RIFF/WAVE file")
+    riff_end = struct.unpack_from("<I", contents, 4)[0] + 8
+    if riff_end != len(contents):
+        raise ValueError("smoke WAV fixture has an invalid RIFF size")
+
+    format_fields: tuple[int, int, int, int, int, int] | None = None
+    audio: bytes | None = None
+    offset = 12
+    while offset + 8 <= riff_end:
+        chunk_id = contents[offset : offset + 4]
+        chunk_size = struct.unpack_from("<I", contents, offset + 4)[0]
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        if chunk_end > riff_end:
+            raise ValueError("smoke WAV fixture contains a truncated chunk")
+        if chunk_id == b"fmt ":
+            if format_fields is not None or chunk_size < 16:
+                raise ValueError("smoke WAV fixture has an invalid format chunk")
+            format_fields = struct.unpack_from("<HHIIHH", contents, chunk_start)
+        elif chunk_id == b"data":
+            if audio is not None:
+                raise ValueError("smoke WAV fixture has multiple audio chunks")
+            audio = contents[chunk_start:chunk_end]
+        offset = chunk_end + (chunk_size & 1)
+    if offset != riff_end or format_fields is None or audio is None:
+        raise ValueError("smoke WAV fixture is missing a complete format or audio chunk")
+
+    audio_format, channels, sample_rate, byte_rate, block_align, bits = format_fields
+    if channels != 1 or sample_rate != 16000:
+        raise ValueError("smoke WAV fixture must be mono 16 kHz audio")
+    if block_align != channels * bits // 8 or byte_rate != sample_rate * block_align:
+        raise ValueError("smoke WAV fixture has inconsistent frame metadata")
+    if audio_format == 1 and bits == 16:
+        if len(audio) % 2:
+            raise ValueError("PCM16 smoke WAV fixture has a partial sample")
+        samples = struct.unpack(f"<{len(audio) // 2}h", audio)
+        return struct.pack(f"<{len(samples)}f", *(sample / 32768.0 for sample in samples))
+    if audio_format == 3 and bits == 32:
+        if len(audio) % 4:
+            raise ValueError("float32 smoke WAV fixture has a partial sample")
+        if any(not math.isfinite(sample[0]) for sample in struct.iter_unpack("<f", audio)):
+            raise ValueError("float32 smoke WAV fixture contains a non-finite sample")
+        return audio
+    raise ValueError("smoke WAV fixture must use PCM16 or IEEE float32 samples")
+
+
+def provision_fixtures(
+    consumer: pathlib.Path,
+    fixture_dir: pathlib.Path,
+) -> None:
     for name, expected in EXPECTED_FIXTURES.items():
         source = fixture_dir / name
         if not source.is_file():
@@ -146,37 +229,27 @@ def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> Non
         raise RuntimeError("could not package explicit local model fixtures in the clean consumer")
     pubspec.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
 
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise RuntimeError("ffmpeg is required for the browser inference smoke")
     for wav_name, pcm_name in (
         ("fleurs_en_test_3529855487992513201.wav", "fleurs_en_f32le.pcm"),
         ("fleurs_fa_test.wav", "fleurs_fa_f32le.pcm"),
     ):
-        run(
-            [
-                ffmpeg,
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                str(consumer / "web/tinyasr-smoke" / wav_name),
-                "-f",
-                "f32le",
-                "-acodec",
-                "pcm_f32le",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                str(consumer / "web/tinyasr-smoke" / pcm_name),
-            ]
-        )
+        wav_path = consumer / "web/tinyasr-smoke" / wav_name
+        pcm_bytes = wav_to_pcm_f32le(wav_path)
+        (consumer / "web/tinyasr-smoke" / pcm_name).write_bytes(pcm_bytes)
 
 
-def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, backend: str, wasm: bool) -> None:
+def build_and_check(
+    consumer: pathlib.Path,
+    served: pathlib.Path,
+    base: str,
+    backend: str,
+    wasm: bool,
+    *,
+    flutter: str,
+    env: dict[str, str],
+) -> None:
     command = [
-        "flutter",
+        flutter,
         "build",
         "web",
         "--release",
@@ -193,7 +266,7 @@ def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, bac
             "--pwa-strategy=none",
         ]
     )
-    run(command, cwd=consumer)
+    run(command, cwd=consumer, env=env)
     output = consumer / "build/web"
     package_root = output / "assets/packages/flutter_tinyasr"
     package_assets = package_root / "web"
@@ -241,6 +314,11 @@ def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, bac
         raise RuntimeError("clean consumer source bundle is not bound to its Web runtime")
     if not (output / "canvaskit").is_dir():
         raise RuntimeError("clean consumer build omitted its local Flutter renderer assets")
+    # Keep one served copy at a time. The package includes large model fixtures
+    # and corresponding source, so retaining every backend/base build can
+    # exhaust a developer or hosted runner's temporary volume.
+    if served.exists():
+        remove_temporary_tree(served)
     target = served if base == "/" else served / base.strip("/")
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(output, target, dirs_exist_ok=True)
@@ -249,6 +327,14 @@ def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, bac
 class WebHandler(http.server.SimpleHTTPRequestHandler):
     requests: list[str] = []
     asset_base = "/"
+
+    def copyfile(self, source, outputfile) -> None:
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError):
+            # Browsers may cancel a large asset request after the smoke page
+            # closes after recording its result. That is not a test failure.
+            pass
 
     def guess_type(self, path: str) -> str:
         if self.path.split("?", 1)[0].endswith("wrong-mime.wasm"):
@@ -277,18 +363,24 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
         self.requests.append(self.path.split("?", 1)[0])
 
 
-def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) -> None:
-    chrome = os.environ.get("CHROME_BIN") or shutil.which("google-chrome")
+def run_browser_smoke(
+    served: pathlib.Path,
+    backend: str,
+    base: str,
+    port: int,
+    *,
+    env: dict[str, str],
+    node: str,
+) -> None:
+    chrome = os.environ.get("CHROME_BIN") or shutil.which(
+        "google-chrome", path=env.get("PATH")
+    )
     if chrome is None:
         mac_chrome = pathlib.Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
         if mac_chrome.is_file():
             chrome = str(mac_chrome)
     if chrome is None:
         raise RuntimeError("Google Chrome not found; set CHROME_BIN to its executable")
-    node = shutil.which("node")
-    if node is None:
-        raise RuntimeError("Node.js is required for the browser DevTools observer")
-
     handler = lambda *args, **kwargs: WebHandler(*args, directory=str(served), **kwargs)
     WebHandler.asset_base = base
     with socketserver.ThreadingTCPServer(("127.0.0.1", port), handler) as server:
@@ -300,7 +392,9 @@ def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) 
         process: subprocess.Popen[bytes] | None = None
         try:
             page = f"http://127.0.0.1:{port}{base}"
-            chrome_version = subprocess.check_output([chrome, "--version"], text=True).strip()
+            chrome_version = subprocess.check_output(
+                [chrome, "--version"], text=True, env=env
+            ).strip()
             print(f"Browser: {chrome_version}")
             print(
                 f"Dart backend={backend}; base={base}; CSP=self plus blob object URLs",
@@ -322,10 +416,14 @@ def run_browser_smoke(served: pathlib.Path, backend: str, base: str, port: int) 
                     ],
                     stdout=log,
                     stderr=subprocess.STDOUT,
+                    env=env,
                     start_new_session=True,
                 )
                 try:
-                    run([node, str(ROOT / "scripts/wait_for_web_smoke.mjs"), str(profile), backend])
+                    run(
+                        [node, str(ROOT / "scripts/wait_for_web_smoke.mjs"), str(profile), backend],
+                        env=env,
+                    )
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                     if chrome_log.is_file():
                         print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
@@ -365,6 +463,18 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
 
+    flutter = shutil.which("flutter")
+    if flutter is None:
+        parser.error("Flutter executable not found")
+    node = shutil.which("node")
+    if node is None:
+        parser.error("Node.js is required for the browser DevTools observer")
+    consumer_env = os.environ.copy()
+    consumer_env["PATH"] = _without_rust_tools(consumer_env.get("PATH", ""))
+    if shutil.which("cargo", path=consumer_env["PATH"]):
+        parser.error("Cargo must be absent from the clean Web consumer PATH")
+    print("Web consumer Cargo lookup: unavailable (not in PATH)", flush=True)
+
     with tempfile.TemporaryDirectory(prefix="flutter_tinyasr_web_consumer_") as temporary:
         temp = pathlib.Path(temporary)
         package = temp / "package"
@@ -372,10 +482,14 @@ def main() -> int:
         served = temp / "served"
         package.mkdir()
         export_candidate_package(package)
-        prepare_consumer(consumer, package)
+        prepare_consumer(consumer, package, flutter=flutter, env=consumer_env)
         if not args.build_only:
             provision_fixtures(consumer, pathlib.Path(args.fixture_dir))
-        run(["flutter", "pub", "get"], cwd=consumer)
+        run(
+            [flutter, "pub", "get", "--enforce-lockfile"],
+            cwd=consumer,
+            env=consumer_env,
+        )
 
         combinations = [
             ("JavaScript", False, "/"),
@@ -384,10 +498,25 @@ def main() -> int:
             ("Dart-Wasm", True, "/nested/"),
         ]
         for index, (backend, wasm, base) in enumerate(combinations):
-            build_and_check(consumer, served, base, backend, wasm)
+            build_and_check(
+                consumer,
+                served,
+                base,
+                backend,
+                wasm,
+                flutter=flutter,
+                env=consumer_env,
+            )
             if not args.build_only:
                 WebHandler.requests = []
-                run_browser_smoke(served, backend, base, args.port + index)
+                run_browser_smoke(
+                    served,
+                    backend,
+                    base,
+                    args.port + index,
+                    env=consumer_env,
+                    node=node,
+                )
     print("Clean Web consumer package asset validation passed.")
     return 0
 

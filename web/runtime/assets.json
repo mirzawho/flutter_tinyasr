@@ -5,7 +5,7 @@
     "llvmVersion": "22.1.8",
     "profile": "release",
     "recipe": "scripts/build_web_candidate.sh",
-    "recipeSha256": "6b6c3863117f9e85ba4b865f25e4c48f9095ceeb24f37e6c0928613b870b18b6",
+    "recipeSha256": "e2cc55b0f0c6dc625ed6721f1c6d8bb4a3b42d3d8093c9e44afd1d6173f716af",
     "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
     "rustcCommitDate": "2026-09-01",
     "rustcHost": "aarch64-apple-darwin",
@@ -27,8 +27,8 @@
         "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
       }
     ],
-    "sha256": "d89eed0217b0a8008c16c617a49ffb4c9fc3f2a63ba640bca79fd3ea1c33528c",
-    "sizeBytes": 2057257,
+    "sha256": "44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e",
+    "sizeBytes": 2057896,
     "upstreamCommit": "39021c5372df3d311c9968583c60331e03ab097b"
   },
   "notices": [

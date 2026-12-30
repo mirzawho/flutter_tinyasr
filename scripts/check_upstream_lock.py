@@ -15,6 +15,7 @@ from typing import Any
 
 HEX_40 = re.compile(r"^[0-9a-f]{40}$")
 HEX_64 = re.compile(r"^[0-9a-f]{64}$")
+HEX_40_OR_64 = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 DEFAULT_LOCK = Path(__file__).resolve().parents[1] / "native/upstream/tinyasr.lock.json"
 
 
@@ -198,7 +199,9 @@ def _validate_artifact(
         )
         if not _is_repository_uri(wrapper.get("repository")):
             errors.append("artifact manifest requires a wrapper repository URI")
-        if not isinstance(wrapper.get("commit"), str) or not HEX_40.fullmatch(wrapper["commit"]):
+        if not isinstance(wrapper.get("commit"), str) or not HEX_40_OR_64.fullmatch(
+            wrapper["commit"]
+        ):
             errors.append("artifact manifest requires a full wrapper source commit")
         if not isinstance(wrapper.get("sourceSha256"), str) or not HEX_64.fullmatch(
             wrapper["sourceSha256"]
@@ -221,6 +224,7 @@ def _validate_artifact(
     artifact = manifest.get("artifact")
     if (
         not isinstance(artifact, dict)
+        or not _is_safe_repo_path(artifact.get("path"))
         or not isinstance(artifact.get("sha256"), str)
         or not HEX_64.fullmatch(artifact["sha256"])
         or type(artifact.get("sizeBytes")) is not int
@@ -230,7 +234,9 @@ def _validate_artifact(
             "artifact manifest requires a 64-character artifact SHA-256 and positive integer sizeBytes"
         )
     else:
-        _check_allowed_keys(artifact, "artifact manifest artifact", {"sha256", "sizeBytes"}, errors)
+        _check_allowed_keys(
+            artifact, "artifact manifest artifact", {"path", "sha256", "sizeBytes"}, errors
+        )
 
     target = manifest.get("target")
     if (
@@ -310,15 +316,21 @@ def _validate_artifact(
             _check_allowed_keys(
                 source,
                 f"artifact manifest {label}",
-                {"repository", "commit", "files"},
+                {"repository", "commit", "archivePath", "archiveSha256", "files"},
                 errors,
             )
             repository = source.get("repository")
             source_commit = source.get("commit")
+            archive_path = source.get("archivePath")
+            archive_sha256 = source.get("archiveSha256")
             if not _is_repository_uri(repository):
                 errors.append(f"artifact manifest {label} requires a repository URI")
-            if not isinstance(source_commit, str) or not HEX_40.fullmatch(source_commit):
+            if not isinstance(source_commit, str) or not HEX_40_OR_64.fullmatch(source_commit):
                 errors.append(f"artifact manifest {label} requires a full source commit")
+            if not _is_safe_repo_path(archive_path):
+                errors.append(f"artifact manifest {label} requires a safe corresponding-source archive path")
+            if not isinstance(archive_sha256, str) or not HEX_64.fullmatch(archive_sha256):
+                errors.append(f"artifact manifest {label} requires a corresponding-source archive SHA-256")
             files = source.get("files")
             source_files: list[dict[str, str]] = []
             seen_paths: set[str] = set()

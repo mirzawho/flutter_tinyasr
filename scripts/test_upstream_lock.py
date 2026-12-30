@@ -143,7 +143,7 @@ c-api = []
             },
             "wrapper": {
                 "repository": "https://github.com/mirzawho/flutter_tinyasr",
-                "commit": "1" * 40,
+                "commit": "1" * 64,
                 "sourceSha256": wrapper_digest,
             },
             "buildRecipe": {"path": "native/build.sh", "sha256": "b" * 64},
@@ -151,16 +151,24 @@ c-api = []
             "target": {"platform": "linux", "triple": "x86_64-unknown-linux-gnu"},
             "toolchain": {"name": "Rust", "version": "1.0.0"},
             "build": {"profile": "release", "features": ["std", "c-api"], "flags": []},
-            "artifact": {"sha256": "c" * 64, "sizeBytes": 1},
+            "artifact": {
+                "path": "runtime/libtinyasr.so",
+                "sha256": "c" * 64,
+                "sizeBytes": 1,
+            },
             "correspondingSource": [
                 {
                     "repository": "https://github.com/dkaraush/tinyasr",
                     "commit": runtime_commit,
+                    "archivePath": "corresponding-source/tinyasr.zip",
+                    "archiveSha256": "e" * 64,
                     "files": [{"path": "src/lib.rs", "sha256": "d" * 64}],
                 },
                 {
                     "repository": "https://github.com/mirzawho/flutter_tinyasr",
-                    "commit": "1" * 40,
+                    "commit": "1" * 64,
+                    "archivePath": "corresponding-source/tinyasr.zip",
+                    "archiveSha256": "e" * 64,
                     "files": wrapper_files,
                 }
             ],
@@ -438,7 +446,7 @@ c-api = []
 
     def test_artifact_requires_matching_wrapper_source_identity(self) -> None:
         manifest = self.artifact_manifest(self.lock["commit"])
-        manifest["correspondingSource"][1]["commit"] = "2" * 40
+        manifest["correspondingSource"][1]["commit"] = "2" * 64
         manifest_path = self.root / "artifact.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         errors = validate(self.lock_path, artifact_manifest_path=manifest_path)

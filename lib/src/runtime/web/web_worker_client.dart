@@ -192,16 +192,16 @@ final class WebWorkerClient {
       final response = await client
           ._send('initialize', arguments: arguments)
           .timeout(const Duration(seconds: 30));
-      final apiVersion = _map(response)['apiVersion'];
+      final value = _map(response);
+      final apiVersion = _integer(value['apiVersion']);
       if (apiVersion != _tinyAsrApiVersion) {
         throw const AsrException(
           AsrExceptionCode.runtimeUnavailable,
           'The TinyASR Wasm API version did not match the pinned API.',
         );
       }
-      final value = _map(response);
-      if (value['effectiveThreads'] != 1 ||
-          value['artifact'] != 'tinyasr.wasm') {
+      final effectiveThreads = _integer(value['effectiveThreads']);
+      if (effectiveThreads != 1 || value['artifact'] != 'tinyasr.wasm') {
         throw const AsrException(
           AsrExceptionCode.runtimeUnavailable,
           'The TinyASR Web Worker selected an unsupported runtime artifact.',
@@ -224,8 +224,8 @@ final class WebWorkerClient {
           'The TinyASR Web runtime assets did not match the package manifest.',
         );
       }
-      client._apiVersion = apiVersion as int;
-      client._effectiveThreads = value['effectiveThreads'] as int;
+      client._apiVersion = apiVersion;
+      client._effectiveThreads = effectiveThreads;
       client._artifact = value['artifact'] as String;
       client._compressedAudioDecoderAvailable = compressedAudioDecoderAvailable;
       client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
@@ -1035,11 +1035,11 @@ final class WebWorkerClient {
       );
       return;
     }
-    final id = decoded['id'];
-    final completer = id is int ? _pending[id] : null;
-    if (decoded['protocolVersion'] != _protocolVersion ||
+    final id = _positiveInteger(decoded['id']);
+    final completer = id == null ? null : _pending[id];
+    if (_positiveInteger(decoded['protocolVersion']) != _protocolVersion ||
         decoded['instanceId'] != _instanceId ||
-        id is! int ||
+        id == null ||
         completer == null ||
         decoded['ok'] is! bool) {
       _failWorker(
@@ -1050,8 +1050,8 @@ final class WebWorkerClient {
       );
       return;
     }
-    final memoryBytes = decoded['memoryBytes'];
-    if (memoryBytes is int && memoryBytes > 0) {
+    final memoryBytes = _positiveInteger(decoded['memoryBytes']);
+    if (memoryBytes != null) {
       _wasmMemoryBytesAfterLoad = memoryBytes;
     }
     if (decoded['ok'] == true) {
@@ -1130,11 +1130,25 @@ final class WebWorkerClient {
   }
 
   static int _integer(Object? value) {
-    if (value is int && value > 0) return value;
+    final integer = _positiveInteger(value);
+    if (integer != null) return integer;
     throw const AsrException(
       AsrExceptionCode.runtimeUnavailable,
-      'The TinyASR Web Worker returned an invalid handle.',
+      'The TinyASR Web Worker returned an invalid positive integer.',
     );
+  }
+
+  // JavaScript numbers are doubles after dartify() in Dart Wasm. Accept only
+  // exact positive safe integers for protocol IDs, versions, and measurements.
+  static int? _positiveInteger(Object? value) {
+    if (value is! num ||
+        !value.isFinite ||
+        value < 1 ||
+        value > 9007199254740991) {
+      return null;
+    }
+    final integer = value.toInt();
+    return integer == value ? integer : null;
   }
 
   static List<String> _strings(Object? value) {
