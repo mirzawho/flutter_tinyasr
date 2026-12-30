@@ -641,6 +641,19 @@ Future<void> _runPublicModelLifecycleSmoke(
           ),
           AsrExceptionCode.invalidAudio,
         );
+        final malformedFile = _webFileFromBytes(malformed, 'malformed.flac');
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              malformedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.invalidAudio,
+          );
+        } finally {
+          await _disposeWebFile(malformedFile);
+        }
       }
 
       final mp3Bytes = await _fetchBytes(
@@ -672,6 +685,19 @@ Future<void> _runPublicModelLifecycleSmoke(
           ),
           AsrExceptionCode.unsupportedAudioFormat,
         );
+        final unsupportedFile = _webFileFromBytes(unsupported, fileName);
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              unsupportedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.unsupportedAudioFormat,
+          );
+        } finally {
+          await _disposeWebFile(unsupportedFile);
+        }
       }
 
       final persianWavBytes = await _fetchBytes(

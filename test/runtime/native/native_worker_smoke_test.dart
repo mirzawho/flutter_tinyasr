@@ -531,6 +531,34 @@ void main() {
             ),
           );
         }
+        final malformedFileDirectory = await Directory.systemTemp.createTemp(
+          'tinyasr-malformed-audio-',
+        );
+        try {
+          for (var index = 0; index < 2; index++) {
+            final malformed = index == 0 ? truncatedFlac : corruptFlac;
+            final file = File(
+              '${malformedFileDirectory.path}${Platform.pathSeparator}$index.flac',
+            );
+            await file.writeAsBytes(malformed, flush: true);
+            await expectLater(
+              asr.transcribe.fromFile(
+                XFile.fileSystem(path: file.path),
+                model: model,
+                language: 'en',
+              ),
+              throwsA(
+                isA<AsrException>().having(
+                  (error) => error.code,
+                  'code',
+                  AsrExceptionCode.invalidAudio,
+                ),
+              ),
+            );
+          }
+        } finally {
+          await malformedFileDirectory.delete(recursive: true);
+        }
 
         final mp3Bytes = await File(
           '${directory.path}${Platform.pathSeparator}fleurs_en_test.mp3',
@@ -564,6 +592,22 @@ void main() {
               model: model,
               language: 'en',
               format: AudioFormat.flac,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.unsupportedAudioFormat,
+              ),
+            ),
+          );
+          await expectLater(
+            asr.transcribe.fromFile(
+              XFile.fileSystem(
+                path: '${directory.path}${Platform.pathSeparator}$fileName',
+              ),
+              model: model,
+              language: 'en',
             ),
             throwsA(
               isA<AsrException>().having(
