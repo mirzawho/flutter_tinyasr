@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 
 import 'audio/audio_source.dart';
+import 'audio/pcm_normalizer.dart';
 import 'cancellation/cancellation_token.dart';
 import 'errors/asr_exception.dart';
 import 'language/asr_language.dart';
@@ -67,6 +69,7 @@ final class FlutterASR {
     );
     transcribe = TranscriptionNamespace._(
       _backend.transcriber,
+      _backend.languages,
       _backend.modelStore,
       _guardStream,
       _ensureModelOwned,
@@ -272,6 +275,7 @@ final class AsrModelNamespace {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
     Uri? tinyparUri,
@@ -294,6 +298,7 @@ final class AsrModelNamespace {
         revision: revision,
         vadUri: vadUri,
         vadSha256: vadSha256,
+        kind: kind,
         tinylidUri: tinylidUri,
         tinylidSha256: tinylidSha256,
         tinyparUri: tinyparUri,
@@ -415,6 +420,7 @@ String? _safeModelId(AsrModel model) =>
 final class TranscriptionNamespace {
   TranscriptionNamespace._(
     this._backend,
+    this._languageBackend,
     this._modelStore,
     this._guardStream,
     this._ensureModelOwned,
@@ -423,6 +429,7 @@ final class TranscriptionNamespace {
   );
 
   final TranscriptionBackend _backend;
+  final LanguageBackend _languageBackend;
   final ModelStore _modelStore;
   final _StreamGuard _guardStream;
   final _ModelGuard _ensureModelOwned;
@@ -431,11 +438,129 @@ final class TranscriptionNamespace {
 
   Future<Transcript> _withModelUse(
     AsrModel model,
-    Future<Transcript> Function() operation,
+    Future<Transcript> Function(AsrModel loadedModel) operation,
   ) async {
     final lease = await _modelStore.acquireForOperation(model);
     try {
-      return await operation();
+      final loadedModel = model.isInstalled || model.isLoaded
+          ? await _modelStore.get(model.id)
+          : model;
+      return await operation(loadedModel);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  Future<Transcript> _transcribe(
+    AudioSource source, {
+    required AsrModel model,
+    required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
+    TranscriptionOptions options = const TranscriptionOptions(),
+  }) async {
+    if (language != 'auto') {
+      if (languageModel != null || candidates != null) {
+        throw const AsrException(
+          AsrExceptionCode.unsupportedLanguage,
+          'A TinyLID model and candidates are only valid with language: auto.',
+        );
+      }
+      return _backend.transcribe(
+        source,
+        model: model,
+        language: language,
+        options: options,
+      );
+    }
+    if (model.kind != ModelKind.recognizer) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'Automatic language selection requires a recognizer model.',
+      );
+    }
+    final selectedCandidates = _validateAutoCandidates(model, candidates);
+    final lid = languageModel;
+    if (lid == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotInstalled,
+        'languageModel is required when language is auto.',
+      );
+    }
+    _ensureModelOwned(lid);
+    if (lid.kind != ModelKind.languageIdentification) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'languageModel must be a TinyLID model.',
+      );
+    }
+    final detectedLanguage = await _resolveAutoLanguage(
+      source,
+      recognizer: model,
+      languageModel: lid,
+      candidates: selectedCandidates,
+      cancellation: options.cancellation,
+    );
+    return _backend.transcribe(
+      source,
+      model: model,
+      language: detectedLanguage,
+      options: options,
+    );
+  }
+
+  Future<String> _resolveAutoLanguage(
+    AudioSource source, {
+    required AsrModel recognizer,
+    required AsrModel languageModel,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    final selected = _validateAutoCandidates(recognizer, candidates);
+    if (selected == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The selected recognizer did not expose language metadata.',
+      );
+    }
+    final lease = await _modelStore.acquireForOperation(languageModel);
+    try {
+      final loadedLid = await _modelStore.get(languageModel.id);
+      if (loadedLid.kind != ModelKind.languageIdentification) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'languageModel must be a TinyLID model.',
+        );
+      }
+      final detection = await _languageBackend.detect(
+        source,
+        model: loadedLid,
+        candidates: selected,
+        cancellation: cancellation,
+      );
+      if (cancellation?.isCancelled ?? false) {
+        throw const AsrException(
+          AsrExceptionCode.cancelled,
+          'Language detection was cancelled.',
+        );
+      }
+      final detectedLanguage = detection.language;
+      final probability = detection.probability;
+      // The pinned TinyASR demo uses 0.6 for its final short-recording check.
+      // TinyLID probabilities are candidate-relative and are not calibrated
+      // confidence values, so lower results remain explicitly undetermined.
+      if (detection.hasSpeech != true ||
+          detectedLanguage == null ||
+          probability == null ||
+          probability < 0.6 ||
+          !selected.contains(detectedLanguage) ||
+          !recognizer.languages.contains(detectedLanguage)) {
+        throw const AsrException(
+          AsrExceptionCode.languageUndetermined,
+          'TinyLID could not determine a supported language with the documented minimum candidate-relative probability.',
+        );
+      }
+      return detectedLanguage;
     } finally {
       await lease.release();
     }
@@ -504,9 +629,18 @@ final class TranscriptionNamespace {
     XFile file, {
     required AsrModel model,
     required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final selectedCandidates = language == 'auto'
+        ? _validateAutoCandidates(
+            model,
+            candidates,
+            allowUnknownLanguages: true,
+          )
+        : candidates;
     return _diagnostics.run(
       component: AsrLogComponent.transcription,
       started: AsrLogEventCode.taskStarted,
@@ -516,10 +650,12 @@ final class TranscriptionNamespace {
       backend: _backendName,
       operation: () => _withModelUse(
         model,
-        () => _backend.transcribe(
+        (loadedModel) => _transcribe(
           FileAudioSource(file),
-          model: model,
+          model: loadedModel,
           language: language,
+          languageModel: languageModel,
+          candidates: selectedCandidates,
           options: options,
         ),
       ),
@@ -530,9 +666,18 @@ final class TranscriptionNamespace {
     String path, {
     required AsrModel model,
     required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final selectedCandidates = language == 'auto'
+        ? _validateAutoCandidates(
+            model,
+            candidates,
+            allowUnknownLanguages: true,
+          )
+        : candidates;
     return _diagnostics.run(
       component: AsrLogComponent.transcription,
       started: AsrLogEventCode.taskStarted,
@@ -542,10 +687,12 @@ final class TranscriptionNamespace {
       backend: _backendName,
       operation: () => _withModelUse(
         model,
-        () => _backend.transcribe(
+        (loadedModel) => _transcribe(
           PathAudioSource(path),
-          model: model,
+          model: loadedModel,
           language: language,
+          languageModel: languageModel,
+          candidates: selectedCandidates,
           options: options,
         ),
       ),
@@ -556,10 +703,19 @@ final class TranscriptionNamespace {
     Uint8List encodedAudio, {
     required AsrModel model,
     required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
     AudioFormat? format,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final selectedCandidates = language == 'auto'
+        ? _validateAutoCandidates(
+            model,
+            candidates,
+            allowUnknownLanguages: true,
+          )
+        : candidates;
     return _diagnostics.run(
       component: AsrLogComponent.transcription,
       started: AsrLogEventCode.taskStarted,
@@ -569,10 +725,12 @@ final class TranscriptionNamespace {
       backend: _backendName,
       operation: () => _withModelUse(
         model,
-        () => _backend.transcribe(
+        (loadedModel) => _transcribe(
           EncodedAudioSource(encodedAudio, format),
-          model: model,
+          model: loadedModel,
           language: language,
+          languageModel: languageModel,
+          candidates: selectedCandidates,
           options: options,
         ),
       ),
@@ -583,12 +741,21 @@ final class TranscriptionNamespace {
     Uint8List pcm, {
     required AsrModel model,
     required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
     required int sampleRate,
     required int channels,
     PcmEncoding encoding = PcmEncoding.s16le,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final selectedCandidates = language == 'auto'
+        ? _validateAutoCandidates(
+            model,
+            candidates,
+            allowUnknownLanguages: true,
+          )
+        : candidates;
     return _diagnostics.run(
       component: AsrLogComponent.transcription,
       started: AsrLogEventCode.taskStarted,
@@ -598,15 +765,17 @@ final class TranscriptionNamespace {
       backend: _backendName,
       operation: () => _withModelUse(
         model,
-        () => _backend.transcribe(
+        (loadedModel) => _transcribe(
           PcmAudioSource(
             bytes: pcm,
             sampleRate: sampleRate,
             channels: channels,
             encoding: encoding,
           ),
-          model: model,
+          model: loadedModel,
           language: language,
+          languageModel: languageModel,
+          candidates: selectedCandidates,
           options: options,
         ),
       ),
@@ -625,34 +794,414 @@ final class TranscriptionNamespace {
     Stream<Uint8List> pcm, {
     required AsrModel model,
     required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
     int sampleRate = 16000,
     int channels = 1,
     PcmEncoding encoding = PcmEncoding.s16le,
     bool lowCpu = false,
   }) {
     _ensureModelOwned(model);
+    if (language != 'auto' && (languageModel != null || candidates != null)) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'A TinyLID model and candidates are only valid with language: auto.',
+      );
+    }
+    if (language == 'auto') {
+      if (model.kind != ModelKind.recognizer) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'Automatic language selection requires a recognizer model.',
+        );
+      }
+      if (languageModel == null) {
+        throw const AsrException(
+          AsrExceptionCode.modelNotInstalled,
+          'languageModel is required when language is auto.',
+        );
+      }
+      candidates = _validateAutoCandidates(
+        model,
+        candidates,
+        allowUnknownLanguages: true,
+      );
+      _ensureModelOwned(languageModel);
+      if (languageModel.kind != ModelKind.languageIdentification) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'languageModel must be a TinyLID model.',
+        );
+      }
+    }
     return _guardStream(
       () => _diagnostics.stream(
         component: AsrLogComponent.transcription,
         modelId: _safeModelId(model),
         backend: _backendName,
-        sourceFactory: () => _withModelUseStream(
-          model,
-          () => _backend.stream(
-            PcmStreamAudioSource(
-              chunks: pcm,
-              sampleRate: sampleRate,
-              channels: channels,
-              encoding: encoding,
+        sourceFactory: () {
+          final source = PcmStreamAudioSource(
+            chunks: pcm,
+            sampleRate: sampleRate,
+            channels: channels,
+            encoding: encoding,
+          );
+          if (language == 'auto') {
+            return _autoStream(
+              source,
+              model: model,
+              languageModel: languageModel!,
+              candidates: candidates,
+              lowCpu: lowCpu,
+            );
+          }
+          return _withModelUseStream(
+            model,
+            () => _backend.stream(
+              source,
+              model: model,
+              language: language,
+              lowCpu: lowCpu,
             ),
-            model: model,
-            language: language,
-            lowCpu: lowCpu,
-          ),
-        ),
+          );
+        },
       ),
     );
   }
+
+  Stream<TranscriptUpdate> _autoStream(
+    PcmStreamAudioSource source, {
+    required AsrModel model,
+    required AsrModel languageModel,
+    List<String>? candidates,
+    required bool lowCpu,
+  }) => Stream<TranscriptUpdate>.multi((controller) {
+    var cancelled = false;
+    final broadcastInput = source.chunks.isBroadcast;
+    StreamIterator<Uint8List>? iterator;
+    StreamSubscription<Uint8List>? inputSubscription;
+    StreamSubscription<TranscriptUpdate>? subscription;
+    ModelUseLease? recognizerLease;
+    final cancellation = CancellationToken();
+    final prefixReady = Completer<void>();
+    final bufferedBroadcastInput = ListQueue<Uint8List>();
+    Completer<void>? bufferedInputChanged;
+    late final BytesBuilder prefixBuilder;
+    late final PcmInputFormat format;
+    var targetBytes = 0;
+    var prefixBytes = 0;
+    var inputDone = false;
+    var bufferedInputSamples = 0;
+    Object? inputError;
+    StackTrace? inputErrorStack;
+    Uint8List? tail;
+
+    void notifyBufferedInput() {
+      final changed = bufferedInputChanged;
+      bufferedInputChanged = null;
+      if (changed != null && !changed.isCompleted) changed.complete();
+    }
+
+    int estimateNormalizedSamples(Uint8List bytes) {
+      final currentFormat = format;
+      final inputSamplesPerSecond =
+          currentFormat.sampleRate * currentFormat.frameBytes;
+      return (bytes.length * normalizedPcmSampleRate +
+                  inputSamplesPerSecond -
+                  1) ~/
+              inputSamplesPerSecond +
+          1;
+    }
+
+    void enqueueBroadcastInput(Uint8List bytes) {
+      if (bytes.isEmpty || inputDone || cancelled) return;
+      final estimatedSamples = estimateNormalizedSamples(bytes);
+      if (bufferedInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
+        inputError = const AsrException(
+          AsrExceptionCode.bufferOverflow,
+          'Live PCM exceeded the two-second normalized input queue while TinyLID was detecting language.',
+        );
+        inputErrorStack = StackTrace.current;
+        inputDone = true;
+        notifyBufferedInput();
+        unawaited(inputSubscription?.cancel());
+        return;
+      }
+      bufferedBroadcastInput.addLast(bytes);
+      bufferedInputSamples += estimatedSamples;
+      notifyBufferedInput();
+    }
+
+    Future<void> releaseRecognizer() async {
+      final lease = recognizerLease;
+      recognizerLease = null;
+      await lease?.release();
+    }
+
+    controller.onPause = () => subscription?.pause();
+    controller.onResume = () => subscription?.resume();
+    controller.onCancel = () async {
+      cancelled = true;
+      cancellation.cancel();
+      if (!prefixReady.isCompleted) prefixReady.complete();
+      await inputSubscription?.cancel();
+      await iterator?.cancel();
+      await subscription?.cancel();
+      await releaseRecognizer();
+    };
+
+    unawaited(() async {
+      try {
+        format = PcmInputFormat(
+          sampleRate: source.sampleRate,
+          channels: source.channels,
+          encoding: source.encoding,
+        );
+        const observationWindow = Duration(seconds: 5);
+        targetBytes =
+            format.sampleRate * format.frameBytes * observationWindow.inSeconds;
+        prefixBuilder = BytesBuilder(copy: true);
+        if (broadcastInput) {
+          inputSubscription = source.chunks.listen(
+            (chunk) {
+              if (cancelled || inputDone) return;
+              if (prefixBytes < targetBytes) {
+                final count = (targetBytes - prefixBytes).clamp(
+                  0,
+                  chunk.length,
+                );
+                if (count > 0) {
+                  prefixBuilder.add(Uint8List.sublistView(chunk, 0, count));
+                  prefixBytes += count;
+                }
+                if (count < chunk.length) {
+                  enqueueBroadcastInput(Uint8List.sublistView(chunk, count));
+                }
+                if (prefixBytes >= targetBytes && !prefixReady.isCompleted) {
+                  prefixReady.complete();
+                }
+                return;
+              }
+              enqueueBroadcastInput(chunk);
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (cancelled || inputDone) return;
+              inputError = error;
+              inputErrorStack = stackTrace;
+              inputDone = true;
+              if (!prefixReady.isCompleted) prefixReady.complete();
+              notifyBufferedInput();
+              unawaited(inputSubscription?.cancel());
+            },
+            onDone: () {
+              inputDone = true;
+              if (!prefixReady.isCompleted) prefixReady.complete();
+              notifyBufferedInput();
+            },
+            cancelOnError: false,
+          );
+        }
+
+        recognizerLease = await _modelStore.acquireForOperation(model);
+        final loadedRecognizer = await _modelStore.get(model.id);
+        if (cancelled) {
+          await releaseRecognizer();
+          return;
+        }
+        final selectedCandidates = _validateAutoCandidates(
+          loadedRecognizer,
+          candidates,
+        );
+        if (broadcastInput) {
+          await prefixReady.future;
+        } else {
+          iterator = StreamIterator<Uint8List>(source.chunks);
+          while (prefixBytes < targetBytes && await iterator!.moveNext()) {
+            if (cancelled) {
+              await releaseRecognizer();
+              return;
+            }
+            final chunk = iterator!.current;
+            final count = (targetBytes - prefixBytes).clamp(0, chunk.length);
+            if (count > 0) {
+              prefixBuilder.add(Uint8List.sublistView(chunk, 0, count));
+              prefixBytes += count;
+            }
+            if (count < chunk.length) {
+              tail = Uint8List.sublistView(chunk, count);
+            }
+          }
+        }
+        if (cancelled) {
+          await releaseRecognizer();
+          return;
+        }
+        if (prefixBytes == 0) {
+          if (inputError != null) {
+            Error.throwWithStackTrace(
+              inputError!,
+              inputErrorStack ?? StackTrace.current,
+            );
+          }
+          throw const AsrException(
+            AsrExceptionCode.languageUndetermined,
+            'The live stream ended before it supplied audio for language detection.',
+          );
+        }
+        final prefix = prefixBuilder.takeBytes();
+        final detectedLanguage = await _resolveAutoLanguage(
+          PcmAudioSource(
+            bytes: prefix,
+            sampleRate: source.sampleRate,
+            channels: source.channels,
+            encoding: source.encoding,
+          ),
+          recognizer: loadedRecognizer,
+          languageModel: languageModel,
+          candidates: selectedCandidates,
+          cancellation: cancellation,
+        );
+        if (inputError is AsrException &&
+            (inputError as AsrException).code ==
+                AsrExceptionCode.bufferOverflow) {
+          Error.throwWithStackTrace(
+            inputError!,
+            inputErrorStack ?? StackTrace.current,
+          );
+        }
+        if (cancelled) {
+          await releaseRecognizer();
+          return;
+        }
+
+        Stream<Uint8List> replay() async* {
+          try {
+            for (var start = 0; start < prefix.length; start += 4096) {
+              if (cancelled) return;
+              final end = (start + 4096).clamp(0, prefix.length);
+              yield Uint8List.sublistView(prefix, start, end);
+            }
+            if (broadcastInput) {
+              while (!cancelled) {
+                if (bufferedBroadcastInput.isNotEmpty) {
+                  final chunk = bufferedBroadcastInput.removeFirst();
+                  bufferedInputSamples -= estimateNormalizedSamples(chunk);
+                  notifyBufferedInput();
+                  for (var start = 0; start < chunk.length; start += 4096) {
+                    if (cancelled) return;
+                    final end = (start + 4096).clamp(0, chunk.length);
+                    yield Uint8List.sublistView(chunk, start, end);
+                  }
+                  continue;
+                }
+                if (inputDone) {
+                  final failure = inputError;
+                  if (failure != null) {
+                    Error.throwWithStackTrace(
+                      failure,
+                      inputErrorStack ?? StackTrace.current,
+                    );
+                  }
+                  break;
+                }
+                bufferedInputChanged ??= Completer<void>();
+                await bufferedInputChanged!.future;
+              }
+            } else {
+              final trailing = tail;
+              if (trailing != null) {
+                for (var start = 0; start < trailing.length; start += 4096) {
+                  if (cancelled) return;
+                  final end = (start + 4096).clamp(0, trailing.length);
+                  yield Uint8List.sublistView(trailing, start, end);
+                }
+              }
+              while (!cancelled && await iterator!.moveNext()) {
+                final chunk = iterator!.current;
+                for (var start = 0; start < chunk.length; start += 4096) {
+                  if (cancelled) return;
+                  final end = (start + 4096).clamp(0, chunk.length);
+                  yield Uint8List.sublistView(chunk, start, end);
+                }
+              }
+            }
+          } finally {
+            await iterator?.cancel();
+          }
+        }
+
+        subscription = _backend
+            .stream(
+              PcmStreamAudioSource(
+                chunks: replay(),
+                sampleRate: source.sampleRate,
+                channels: source.channels,
+                encoding: source.encoding,
+              ),
+              model: loadedRecognizer,
+              language: detectedLanguage,
+              lowCpu: lowCpu,
+            )
+            .listen(
+              controller.add,
+              onError: (Object error, StackTrace stackTrace) {
+                if (!cancelled) controller.addError(error, stackTrace);
+              },
+              onDone: () async {
+                try {
+                  await releaseRecognizer();
+                  if (!cancelled) await controller.close();
+                } on Object catch (error, stackTrace) {
+                  if (!cancelled) {
+                    controller.addError(error, stackTrace);
+                    await controller.close();
+                  }
+                }
+              },
+              cancelOnError: false,
+            );
+        if (controller.isPaused) subscription?.pause();
+      } on Object catch (error, stackTrace) {
+        inputDone = true;
+        notifyBufferedInput();
+        await inputSubscription?.cancel();
+        await iterator?.cancel();
+        await releaseRecognizer();
+        if (!cancelled) {
+          controller.addError(error, stackTrace);
+          await controller.close();
+        }
+      }
+    }());
+  }, isBroadcast: false);
+}
+
+List<String>? _validateAutoCandidates(
+  AsrModel recognizer,
+  List<String>? candidates, {
+  bool allowUnknownLanguages = false,
+}) {
+  final supportedLanguages = recognizer.languages;
+  if (supportedLanguages.isEmpty &&
+      candidates == null &&
+      allowUnknownLanguages) {
+    return null;
+  }
+  final selected = List<String>.unmodifiable(candidates ?? supportedLanguages);
+  if (selected.isEmpty ||
+      selected.any((code) => code.trim().isEmpty || code.trim() != code) ||
+      selected.toSet().length != selected.length ||
+      (!allowUnknownLanguages &&
+          selected.any((code) => !supportedLanguages.contains(code))) ||
+      (allowUnknownLanguages &&
+          supportedLanguages.isNotEmpty &&
+          selected.any((code) => !supportedLanguages.contains(code)))) {
+    throw const AsrException(
+      AsrExceptionCode.unsupportedLanguage,
+      'Automatic language candidates must be unique exact language codes supported by the selected recognizer.',
+    );
+  }
+  return selected;
 }
 
 final class LanguageNamespace {
@@ -678,12 +1227,13 @@ final class LanguageNamespace {
       return _backend.all();
     }
     _ensureModelOwned(model);
-    final lease = await _modelStore.acquireForOperation(model);
-    try {
-      return await _backend.all(model: model);
-    } finally {
-      await lease.release();
+    if (model.kind == ModelKind.paragraphFormatting) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'Language metadata is not available for a TinyPar model.',
+      );
     }
+    return _backend.all(model: await _modelStore.get(model.id));
   }
 
   Future<LanguageDetection> detect(
@@ -693,6 +1243,15 @@ final class LanguageNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureModelOwned(model);
+    if (model.kind != ModelKind.languageIdentification) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'Language detection requires a TinyLID model.',
+      );
+    }
+    final selectedCandidates = candidates == null
+        ? null
+        : List<String>.unmodifiable(candidates);
     return _diagnostics.run(
       component: AsrLogComponent.language,
       started: AsrLogEventCode.taskStarted,
@@ -703,10 +1262,11 @@ final class LanguageNamespace {
       operation: () async {
         final lease = await _modelStore.acquireForOperation(model);
         try {
+          final loadedModel = await _modelStore.get(model.id);
           return await _backend.detect(
-            file,
-            model: model,
-            candidates: candidates,
+            FileAudioSource(file),
+            model: loadedModel,
+            candidates: selectedCandidates,
             cancellation: cancellation,
           );
         } finally {

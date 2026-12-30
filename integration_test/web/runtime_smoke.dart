@@ -96,9 +96,9 @@ Future<void> _runSmoke() async {
       'runtime.info() reported an unverified runtime value.',
     );
     _expect(
-      info.languageIdentificationModelStatus == CapabilityStatus.unsupported &&
+      info.languageIdentificationModelStatus == CapabilityStatus.unknown &&
           info.paragraphFormattingModelStatus == CapabilityStatus.unsupported,
-      'runtime.info() did not report unavailable standalone model features.',
+      'runtime.info() did not keep unloaded language identification capability unknown.',
     );
     _expect(
       info.engineRevision == tinyAsrPinnedRevision &&
@@ -592,7 +592,7 @@ Future<void> _runPublicModelLifecycleSmoke(
       'Removing the public Web model changed caller-owned input bytes.',
     );
     if (const bool.fromEnvironment('WEB_SMOKE_CUSTOM_URL')) {
-      await _runCustomUrlSmoke(owner, pcmBytes);
+      await _runCustomUrlSmoke(owner, pcmBytes, base);
     }
   } finally {
     await foreign.dispose();
@@ -600,7 +600,11 @@ Future<void> _runPublicModelLifecycleSmoke(
   }
 }
 
-Future<void> _runCustomUrlSmoke(FlutterASR owner, Uint8List pcmBytes) async {
+Future<void> _runCustomUrlSmoke(
+  FlutterASR owner,
+  Uint8List pcmBytes,
+  Uri base,
+) async {
   _status('running', 'Downloading and recognizing with a custom URL model.');
   final catalog = await loadBundledModelCatalog();
   final entry = catalog['en-fa']!;
@@ -675,8 +679,250 @@ Future<void> _runCustomUrlSmoke(FlutterASR owner, Uint8List pcmBytes) async {
     transcript.text.isNotEmpty,
     'The custom URL model returned empty public transcription.',
   );
-  await owner.model.unload(loaded);
-  await owner.model.remove(model.id);
+  final languageEntry = catalog['tinylid']!;
+  final tinylid = languageEntry.artifacts
+      .singleWhere((binding) => binding.installName == 'tinylid')
+      .artifact;
+  final languageVad = languageEntry.artifacts
+      .singleWhere((binding) => binding.installName == 'vad')
+      .artifact;
+  const customTinylidUrl = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_TINYLID_URL',
+  );
+  const customTinylidSha256 = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_TINYLID_SHA256',
+  );
+  _expect(
+    customTinylidUrl.isNotEmpty && customTinylidSha256.isNotEmpty,
+    'The custom Web TinyLID smoke source overrides are incomplete.',
+  );
+  _expect(
+    tinylid.installedSha256 == customTinylidSha256 &&
+        languageVad.installedSha256 == customVadSha256,
+    'The custom TinyLID/VAD smoke inputs do not match the pinned installed bytes.',
+  );
+  final languageModel = await owner.model.downloadFromUrl(
+    Uri.parse(customTinylidUrl),
+    id: 'public-web-custom-tinylid-smoke',
+    sha256: customTinylidSha256,
+    revision: 'custom-${languageEntry.revision}',
+    vadUri: Uri.parse(customVadUrl),
+    vadSha256: customVadSha256,
+    kind: ModelKind.languageIdentification,
+    compression: ModelCompression.none,
+  );
+  _expect(
+    languageModel.kind == ModelKind.languageIdentification &&
+        languageModel.isInstalled &&
+        !languageModel.isLoaded,
+    'The custom TinyLID install loaded implicitly or lost its model kind.',
+  );
+  await owner.model.warmup(languageModel);
+  final loadedLanguageModel = await owner.model.get(languageModel.id);
+  _expect(
+    loadedLanguageModel.languages.toSet().containsAll(['en', 'fa', 'de']),
+    'TinyLID did not expose actual English, Persian and German language codes.',
+  );
+  final runtimeInfo = await owner.runtime.info();
+  _expect(
+    runtimeInfo.languageIdentificationModelStatus == CapabilityStatus.supported,
+    'Web runtime metadata did not expose TinyLID support after model load.',
+  );
+
+  final englishFile = _webFileFromBytes(
+    _makeFloat32Wav(pcmBytes),
+    'english-f32.wav',
+  );
+  final persianPcm = await _fetchBytes(
+    base.resolve('tinyasr-smoke/fleurs_fa_f32le.pcm'),
+  );
+  final persianFile = _webFileFromBytes(
+    _makeFloat32Wav(persianPcm),
+    'persian-f32.wav',
+  );
+  try {
+    final englishDetection = await owner.language.detect(
+      englishFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+    );
+    final persianDetection = await owner.language.detect(
+      persianFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+    );
+    final persianOutsideCandidate = await owner.language.detect(
+      persianFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en'],
+    );
+    _expect(
+      englishDetection.language == 'en' && englishDetection.hasSpeech == true,
+      'TinyLID did not detect English speech from a browser XFile.',
+    );
+    _expect(
+      persianDetection.language == 'fa' && persianDetection.hasSpeech == true,
+      'TinyLID did not detect Persian speech from a browser XFile.',
+    );
+    _expect(
+      (persianOutsideCandidate.language == null ||
+              persianOutsideCandidate.language == 'en') &&
+          ((persianOutsideCandidate.language == null) ==
+              (persianOutsideCandidate.probability == null)) &&
+          persianOutsideCandidate.hasSpeech == true,
+      'TinyLID returned an invalid code or probability for one candidate.',
+    );
+    print(
+      'WEB_TINYLID english=${englishDetection.language}/${englishDetection.probability} '
+      'persian_fa_ir=${persianDetection.language}/${persianDetection.probability} '
+      'outside_en=${persianOutsideCandidate.language}/${persianOutsideCandidate.probability} '
+      'codes=${loadedLanguageModel.languages.length}',
+    );
+
+    final automaticEnglish = await owner.transcribe.fromPcm(
+      pcmBytes,
+      model: loaded,
+      language: 'auto',
+      languageModel: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+      sampleRate: 16000,
+      channels: 1,
+      encoding: PcmEncoding.f32le,
+    );
+    final automaticPersian = await owner.transcribe.fromPcm(
+      persianPcm,
+      model: loaded,
+      language: 'auto',
+      languageModel: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+      sampleRate: 16000,
+      channels: 1,
+      encoding: PcmEncoding.f32le,
+    );
+    _expect(
+      automaticEnglish.language == 'en' && automaticEnglish.text.isNotEmpty,
+      'Auto recognition did not select English exactly once.',
+    );
+    _expect(
+      automaticPersian.language == 'fa' &&
+          automaticPersian.text.isNotEmpty &&
+          RegExp(r'[\u0600-\u06FF]').hasMatch(automaticPersian.text),
+      'Auto recognition did not select Persian exactly once.',
+    );
+    final livePcmLength = pcmBytes.length < 16000 * 4 * 4
+        ? pcmBytes.length
+        : 16000 * 4 * 4;
+    final livePcm = Uint8List.sublistView(pcmBytes, 0, livePcmLength);
+    final automaticLive = await owner.transcribe
+        .stream(
+          _pacedPcmChunks(livePcm),
+          model: loaded,
+          language: 'auto',
+          languageModel: loadedLanguageModel,
+          candidates: const ['en', 'fa'],
+          sampleRate: 16000,
+          channels: 1,
+          encoding: PcmEncoding.f32le,
+        )
+        .toList();
+    _expect(
+      automaticLive.length > 0 &&
+          automaticLive.where((update) => update.isFinal).length == 1 &&
+          automaticLive.last.language == 'en' &&
+          automaticLive.last.text.isNotEmpty,
+      'Live auto recognition did not replay the buffered English prefix.',
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'auto',
+        languageModel: loadedLanguageModel,
+        candidates: const ['de'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.unsupportedLanguage,
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        persianPcm,
+        model: loaded,
+        language: 'auto',
+        languageModel: loadedLanguageModel,
+        candidates: const ['en'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.languageUndetermined,
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'auto',
+        languageModel: loaded,
+        candidates: const ['en'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.modelIncompatible,
+    );
+    final silence = Uint8List(16000 * 4);
+    final silentFile = _webFileFromBytes(
+      _makeFloat32Wav(silence),
+      'silence-f32.wav',
+    );
+    try {
+      final silentDetection = await owner.language.detect(
+        silentFile.file,
+        model: loadedLanguageModel,
+        candidates: const ['en', 'fa'],
+      );
+      _expect(
+        silentDetection.language == null &&
+            silentDetection.probability == null &&
+            silentDetection.hasSpeech == false,
+        'TinyLID did not return its explicit no-speech result for silence.',
+      );
+      await _expectCode(
+        () => owner.transcribe.fromPcm(
+          silence,
+          model: loaded,
+          language: 'auto',
+          languageModel: loadedLanguageModel,
+          candidates: const ['en', 'fa'],
+          sampleRate: 16000,
+          channels: 1,
+          encoding: PcmEncoding.f32le,
+        ),
+        AsrExceptionCode.languageUndetermined,
+      );
+    } finally {
+      await _disposeWebFile(silentFile);
+    }
+    _expect(
+      (await owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'en',
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      )).text.isNotEmpty,
+      'A language-detection error left later explicit recognition unusable.',
+    );
+  } finally {
+    await _disposeWebFile(englishFile);
+    await _disposeWebFile(persianFile);
+    await owner.model.unload(loadedLanguageModel);
+    await owner.model.remove(loadedLanguageModel.id);
+    await owner.model.unload(loaded);
+    await owner.model.remove(model.id);
+  }
 }
 
 _WebSmokeFile _webFileFromBytes(Uint8List bytes, String name) {
@@ -1540,6 +1786,18 @@ Future<Uint8List> _fetchBytes(Uri uri) async {
     throw StateError('Smoke fixture request failed (${response.status}).');
   final buffer = await response.arrayBuffer().toDart;
   return buffer.toDart.asUint8List();
+}
+
+Stream<Uint8List> _pacedPcmChunks(
+  Uint8List pcm, {
+  int chunkBytes = 4096,
+  Duration interval = const Duration(milliseconds: 160),
+}) async* {
+  for (var start = 0; start < pcm.length; start += chunkBytes) {
+    final end = (start + chunkBytes).clamp(0, pcm.length);
+    yield Uint8List.sublistView(pcm, start, end);
+    await Future<void>.delayed(interval);
+  }
 }
 
 Future<void> _expectCode<T>(

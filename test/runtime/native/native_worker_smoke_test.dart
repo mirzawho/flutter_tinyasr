@@ -9,7 +9,7 @@ import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart'
-    show FlutterASR, ModelSourceKind;
+    show FlutterASR, ModelKind, ModelSourceKind;
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/logs/local_asr_log_source.dart';
@@ -407,6 +407,229 @@ void main() {
           await asr.model.remove(custom.id);
         }
 
+        if (Platform.environment['TINYASR_LANGUAGE_SMOKE'] == '1') {
+          final lidCatalogModel = await asr.model.get('tinylid');
+          final lidArtifact = lidCatalogModel.artifacts.singleWhere(
+            (artifact) => artifact.name == 'tinylid',
+          );
+          final lidVadArtifact = lidCatalogModel.artifacts.singleWhere(
+            (artifact) => artifact.name == 'vad',
+          );
+          if (lidArtifact.compression != lidVadArtifact.compression) {
+            throw StateError(
+              'The pinned TinyLID/VAD pair has mixed compression.',
+            );
+          }
+          final lid = await _withRealHttp(
+            () => asr.model.downloadFromUrl(
+              lidArtifact.sourceUri,
+              id: 'public-native-custom-tinylid-smoke',
+              sha256: lidArtifact.sourceSha256,
+              revision: 'custom-${lidCatalogModel.revision}',
+              vadUri: lidVadArtifact.sourceUri,
+              vadSha256: lidVadArtifact.sourceSha256,
+              kind: ModelKind.languageIdentification,
+              compression: lidArtifact.compression,
+            ),
+          );
+          expect(lid.kind, ModelKind.languageIdentification);
+          expect(lid.isLoaded, isFalse);
+          await asr.model.warmup(lid);
+          final loadedLid = await asr.model.get(lid.id);
+          expect(loadedLid.languages, containsAll(['en', 'fa', 'de']));
+          final languageInfo = await asr.language.all(model: loadedLid);
+          expect(languageInfo.map((item) => item.code), contains('uz'));
+
+          final englishDetection = await asr.language.detect(
+            XFile.fileSystem(path: wav),
+            model: loadedLid,
+            candidates: const ['en', 'fa'],
+          );
+          final persianDetection = await asr.language.detect(
+            XFile.fileSystem(path: persianWav),
+            model: loadedLid,
+            candidates: const ['en', 'fa'],
+          );
+          final persianOutsideCandidate = await asr.language.detect(
+            XFile.fileSystem(path: persianWav),
+            model: loadedLid,
+            candidates: const ['en'],
+          );
+          expect(englishDetection.language, 'en');
+          expect(englishDetection.hasSpeech, isTrue);
+          expect(persianDetection.language, 'fa');
+          expect(persianDetection.hasSpeech, isTrue);
+          expect(
+            persianOutsideCandidate.language == null ||
+                persianOutsideCandidate.language == 'en',
+            isTrue,
+          );
+          expect(
+            (persianOutsideCandidate.language == null) ==
+                (persianOutsideCandidate.probability == null),
+            isTrue,
+          );
+          expect(persianOutsideCandidate.hasSpeech, isTrue);
+          print(
+            'NATIVE_TINYLID english=${englishDetection.language}/${englishDetection.probability} '
+            'persian_fa_ir=${persianDetection.language}/${persianDetection.probability} '
+            'outside_en=${persianOutsideCandidate.language}/${persianOutsideCandidate.probability} '
+            'codes=${loadedLid.languages.length}',
+          );
+
+          final automaticEnglish = await asr.transcribe.fromFile(
+            XFile.fileSystem(path: wav),
+            model: model,
+            language: 'auto',
+            languageModel: loadedLid,
+            candidates: const ['en', 'fa'],
+          );
+          final automaticPersian = await asr.transcribe.fromBytes(
+            persianWavBytes,
+            model: model,
+            language: 'auto',
+            languageModel: loadedLid,
+            candidates: const ['en', 'fa'],
+          );
+          expect(automaticEnglish.language, 'en');
+          expect(automaticEnglish.text, isNotEmpty);
+          expect(automaticPersian.language, 'fa');
+          expect(automaticPersian.text, isNotEmpty);
+          expect(
+            RegExp(r'[\u0600-\u06FF]').hasMatch(automaticPersian.text),
+            isTrue,
+          );
+          final automaticPcm = await asr.transcribe.fromPcm(
+            pcmBytes,
+            model: model,
+            language: 'auto',
+            languageModel: loadedLid,
+            candidates: const ['en', 'fa'],
+            sampleRate: 16000,
+            channels: 1,
+          );
+          expect(automaticPcm.language, 'en');
+          final prefixLength = pcmBytes.length < 16000 * 2 * 4
+              ? pcmBytes.length
+              : 16000 * 2 * 4;
+          final shortPcm = Uint8List.sublistView(pcmBytes, 0, prefixLength);
+          final automaticLive = await asr.transcribe
+              .stream(
+                Stream<Uint8List>.fromIterable([
+                  for (var start = 0; start < shortPcm.length; start += 8192)
+                    Uint8List.sublistView(
+                      shortPcm,
+                      start,
+                      (start + 8192).clamp(0, shortPcm.length),
+                    ),
+                ]),
+                model: model,
+                language: 'auto',
+                languageModel: loadedLid,
+                candidates: const ['en', 'fa'],
+                sampleRate: 16000,
+                channels: 1,
+              )
+              .toList();
+          expect(automaticLive, isNotEmpty);
+          expect(automaticLive.where((update) => update.isFinal), hasLength(1));
+          expect(automaticLive.last.language, 'en');
+          expect(automaticLive.last.text, isNotEmpty);
+          await expectLater(
+            () => asr.transcribe.fromPcm(
+              pcmBytes,
+              model: model,
+              language: 'auto',
+              languageModel: loadedLid,
+              candidates: const ['de'],
+              sampleRate: 16000,
+              channels: 1,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.unsupportedLanguage,
+              ),
+            ),
+          );
+          await expectLater(
+            () => asr.transcribe.fromBytes(
+              persianWavBytes,
+              model: model,
+              language: 'auto',
+              languageModel: loadedLid,
+              candidates: const ['en'],
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.languageUndetermined,
+              ),
+            ),
+          );
+          await expectLater(
+            asr.transcribe.fromPcm(
+              pcmBytes,
+              model: model,
+              language: 'auto',
+              languageModel: model,
+              candidates: const ['en'],
+              sampleRate: 16000,
+              channels: 1,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelIncompatible,
+              ),
+            ),
+          );
+          final silence = Uint8List(16000 * 4);
+          final silencePath =
+              '${supportDirectory.path}${Platform.pathSeparator}silence.wav';
+          await File(silencePath).writeAsBytes(_float32Wav(silence));
+          final silentDetection = await asr.language.detect(
+            XFile.fileSystem(path: silencePath),
+            model: loadedLid,
+            candidates: const ['en', 'fa'],
+          );
+          expect(silentDetection.language, isNull);
+          expect(silentDetection.probability, isNull);
+          expect(silentDetection.hasSpeech, isFalse);
+          await expectLater(
+            asr.transcribe.fromPcm(
+              silence,
+              model: model,
+              language: 'auto',
+              languageModel: loadedLid,
+              candidates: const ['en', 'fa'],
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.f32le,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.languageUndetermined,
+              ),
+            ),
+          );
+          final afterDetectionError = await asr.transcribe.fromPcm(
+            pcmBytes,
+            model: model,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+          );
+          expect(afterDetectionError.text, isNotEmpty);
+          await asr.model.unload(loadedLid);
+          await asr.model.remove(loadedLid.id);
+        }
+
         final silentTranscript = await asr.transcribe.fromPcm(
           Uint8List(16000 * 4),
           model: model,
@@ -684,6 +907,30 @@ Future<Uint8List> _readPcm16Mono16KhzBytes(String path) async {
     );
   }
   return sampleBytes;
+}
+
+Uint8List _float32Wav(Uint8List pcmBytes) {
+  if (pcmBytes.isEmpty || pcmBytes.lengthInBytes % 4 != 0) {
+    throw StateError('The float32 fixture must contain complete PCM samples.');
+  }
+  final bytes = Uint8List(44 + pcmBytes.lengthInBytes);
+  final data = ByteData.sublistView(bytes);
+  bytes.setRange(0, 4, 'RIFF'.codeUnits);
+  data.setUint32(4, 36 + pcmBytes.lengthInBytes, Endian.little);
+  bytes.setRange(8, 12, 'WAVE'.codeUnits);
+  bytes.setRange(12, 16, 'fmt '.codeUnits);
+  data
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 3, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, 16000, Endian.little)
+    ..setUint32(28, 64000, Endian.little)
+    ..setUint16(32, 4, Endian.little)
+    ..setUint16(34, 32, Endian.little);
+  bytes.setRange(36, 40, 'data'.codeUnits);
+  data.setUint32(40, pcmBytes.lengthInBytes, Endian.little);
+  bytes.setRange(44, bytes.length, pcmBytes);
+  return bytes;
 }
 
 List<(String, Duration, Duration, bool)> _wordIdentity(

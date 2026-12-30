@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cross_file/cross_file.dart';
 
 import '../audio/audio_source.dart';
@@ -52,6 +54,7 @@ abstract class ModelStore {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
     Uri? tinyparUri,
@@ -79,6 +82,30 @@ abstract class ModelStore {
   Future<void> unload(AsrModel model);
   Future<void> remove(String id);
   Future<ModelUseLease> acquireForOperation(AsrModel model);
+  Future<List<AsrLanguageInfo>> languageInfo({AsrModel? model}) async {
+    final models = model == null ? await all() : [model];
+    final languages = <String, AsrLanguageInfo>{};
+    for (final item in models) {
+      for (final code in item.languages) {
+        languages.putIfAbsent(
+          code,
+          () => AsrLanguageInfo(code: code, name: code, modelId: item.id),
+        );
+      }
+    }
+    return List.unmodifiable(languages.values);
+  }
+
+  Future<LanguageDetection> detectNormalizedAudio(
+    Float32List samples, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async => throw const AsrException(
+    AsrExceptionCode.runtimeUnavailable,
+    'Language identification is unavailable on this runtime.',
+  );
+
   Future<void> dispose();
 }
 
@@ -101,7 +128,7 @@ abstract interface class TranscriptionBackend {
 abstract interface class LanguageBackend {
   Future<List<AsrLanguageInfo>> all({AsrModel? model});
   Future<LanguageDetection> detect(
-    XFile file, {
+    AudioSource source, {
     required AsrModel model,
     List<String>? candidates,
     CancellationToken? cancellation,
@@ -198,6 +225,7 @@ final class _UnavailableModelStore extends ModelStore {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
     Uri? tinyparUri,
@@ -275,7 +303,7 @@ final class _UnavailableLanguageBackend implements LanguageBackend {
 
   @override
   Future<LanguageDetection> detect(
-    XFile file, {
+    AudioSource source, {
     required AsrModel model,
     List<String>? candidates,
     CancellationToken? cancellation,

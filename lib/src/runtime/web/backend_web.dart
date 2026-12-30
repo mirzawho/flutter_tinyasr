@@ -1,4 +1,5 @@
 import '../../errors/asr_exception.dart';
+import '../../language/pcm_language_backend.dart';
 import '../../logs/asr_log_event.dart';
 import '../../logs/local_asr_log_source.dart';
 import '../runtime_info.dart';
@@ -36,6 +37,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
     _modelStore.beginRecognition,
     startLiveSession: _modelStore.beginLiveRecognition,
   );
+  late final LanguageBackend _languageBackend = PcmLanguageBackend(_modelStore);
   int? _apiVersion;
   int? _effectiveThreads;
   String? _selectedArtifact;
@@ -59,7 +61,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   TranscriptionBackend get transcriber => _transcriber;
 
   @override
-  LanguageBackend get languages => _fallback.languages;
+  LanguageBackend get languages => _languageBackend;
 
   @override
   MetricsSource get metrics => _fallback.metrics;
@@ -111,7 +113,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
           : CapabilityStatus.unsupported,
       webAssemblySimd128Status: simdStatus,
       recognizerModelStatus: readyStatus,
-      languageIdentificationModelStatus: CapabilityStatus.unsupported,
+      languageIdentificationModelStatus: readyStatus,
       paragraphFormattingModelStatus: CapabilityStatus.unsupported,
       wavInputStatus: readyStatus,
       pcmS16LeInputStatus: readyStatus,

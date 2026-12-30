@@ -231,3 +231,28 @@ On 2026-12-29, `flutter analyze --no-pub` passed with no issues and `flutter tes
 With the pinned macOS arm64 candidate and `/private/tmp/flutter_tinyasr_native_smoke`, `TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke TINYASR_CUSTOM_URL_SMOKE=1 flutter test --no-pub test/runtime/native/native_worker_smoke_test.dart --reporter expanded` passed all three native smoke tests. The public custom URL flow downloaded the pinned recognizer and VAD, verified their hashes and formats, warmed the installed model, transcribed public PCM input, then unloaded and removed it.
 
 `flutter pub get --offline` in `example/` resolved the locked browser build dependencies. Then `PATH="/usr/local/bin:/opt/homebrew/bin:$PATH" TINYASR_WEB_CUSTOM_URL_SMOKE=true bash scripts/test_web_runtime_smoke.sh /Users/mirza/.codex/worktrees/flutter_tinyasr/upstream-issue27` checked fresh upstream TinyASR `39021c5372df3d311c9968583c60331e03ab097b`, API 10, all 17 locked source checksums and the one local patch; its upstream suite passed 32 tests and two doctests. Chrome 159 passed both JavaScript and Dart Wasm smoke runs. Each run installed the pinned recognizer/VAD from a temporary HTTPS CDN that returns CORS headers, verified hashes, warmed and transcribed 14 English segments through the public API, and unloaded and removed the custom model. This controlled CDN check validates the browser contract; the Hugging Face resolver redirect itself does not grant CORS to the smoke page, so browser downloads require a CORS-enabled source URL. Native smoke used the pinned Hugging Face URLs directly.
+
+## Language identification and automatic selection (Issue #8)
+
+On 2026-12-30, `dart format --set-exit-if-changed lib test integration_test example/lib example/test`, `flutter analyze --no-pub`, and `flutter test --no-pub` passed. The full root suite passed 103 tests and skipped five opt-in cases: three native worker cases without the opt-in fixture and two artifact fixture/network cases. Unit coverage includes candidate validation before stream subscription, loading custom recognizer language metadata before one-shot and live candidate validation, exact single replay across the five-second prefix boundary, input cancellation while detection is pending, a bounded two-second queue for broadcast input during detection, and local failure for an incomplete TinyLID/VAD installation without a download attempt.
+
+The opt-in native run passed all three worker smoke tests on macOS 27.3.1 arm64 with the pinned TinyASR candidate and provisioned fixtures:
+
+```sh
+TINYASR_SMOKE_DIR=/private/tmp/flutter_tinyasr_native_smoke \
+TINYASR_LANGUAGE_SMOKE=1 \
+  flutter test --no-pub test/runtime/native/native_worker_smoke_test.dart
+```
+
+TinyLID listed 79 language codes. Its real English FLEURS input returned `en` with candidate-relative probability `0.841`; the Persian regional fixture `fa_ir` returned the general TinyLID code `fa` with probability `0.979`. When Persian audio was tested against only the English candidate, the score was `0.00125` and auto selection rejected it. The smoke also covered no-speech silence, file/bytes/PCM/live automatic selection, an ASR-unsupported candidate, wrong model kind and later explicit recognition. TinyLID probabilities are candidate-relative and are not calibrated confidence values; no regional `fa_ir` result is claimed.
+
+The Web custom-model and language smoke passed in Chrome 159 on macOS 27.3.1 arm64 for both Dart JavaScript and Dart Wasm. Final post-review runs used separate backend invocations and fresh local ports:
+
+```sh
+PATH=/Users/mirza/.cargo/bin:/Users/mirza/.codex/packages/standalone/releases/0.180.0-aarch64-apple-darwin/codex-path:/opt/homebrew/bin:/usr/local/bin:/Volumes/NVME/Android/flutter/bin:/usr/bin:/bin:/usr/sbin:/sbin TINYASR_WEB_CUSTOM_URL_SMOKE=true TINYASR_WEB_SMOKE_BACKEND=JavaScript TINYASR_WEB_SMOKE_PORT=8875 TINYASR_WEB_SMOKE_CDN_PORT=8876 scripts/test_web_runtime_smoke.sh /Users/mirza/.codex/worktrees/flutter_tinyasr/upstream-issue27
+PATH=/Users/mirza/.cargo/bin:/Users/mirza/.codex/packages/standalone/releases/0.180.0-aarch64-apple-darwin/codex-path:/opt/homebrew/bin:/usr/local/bin:/Volumes/NVME/Android/flutter/bin:/usr/bin:/bin:/usr/sbin:/sbin TINYASR_WEB_CUSTOM_URL_SMOKE=true TINYASR_WEB_SMOKE_BACKEND=Dart-Wasm TINYASR_WEB_SMOKE_PORT=8975 TINYASR_WEB_SMOKE_CDN_PORT=8976 scripts/test_web_runtime_smoke.sh /Users/mirza/.codex/worktrees/flutter_tinyasr/upstream-issue27
+```
+
+The runner rechecked upstream commit `39021c5372df3d311c9968583c60331e03ab097b`, C API 10, all 17 locked source checksums and the one local patch; upstream validation passed 32 tests and 2 doctests. Both browser backends passed actual TinyLID-backed auto recognition, candidate rejection, silence and later explicit recognition. `python3 scripts/check_web_assets.py` passed. These results cover the recorded macOS arm64 host and Chrome only; Android/iOS device inference, other native platforms, Safari, Firefox and physical devices remain unverified.
+
+`flutter test --no-pub --platform chrome test/model/web_catalog_download_test.dart --reporter expanded` passed seven browser storage tests, including a TinyLID installation missing VAD that failed with `modelCorrupted` before worker initialization and made zero network requests.

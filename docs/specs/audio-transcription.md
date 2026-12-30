@@ -1,6 +1,6 @@
 # Audio and transcription specification
 
-**Status:** approved core contract; incremental WAV/PCM normalization and one-shot recognition are implemented by issues #20 and #3. Lazy native and browser live PCM recognition, event reduction, bounded buffering and cancellation are implemented by issue #4. The native smoke passed on macOS arm64; browser smoke passed in Chrome 159 on macOS arm64 with Dart JavaScript and Dart Wasm. Compressed formats remain tracked by issue #7; runtime evidence for other platforms is pending.
+**Status:** approved core contract; incremental WAV/PCM normalization and one-shot recognition are implemented by issues #20 and #3. Lazy native and browser live PCM recognition, event reduction, bounded buffering and cancellation are implemented by issue #4. Explicit TinyLID detection and one-language `auto` selection are implemented by issue #8; their native and browser evidence is recorded in [testing](../testing.md). Compressed formats remain tracked by issue #7; runtime evidence for other platforms is pending.
 
 **Specification version:** 1.0 (design contract).
 
@@ -8,7 +8,7 @@
 
 | Requirement | Issues | Scenarios |
 | --- | --- | --- |
-| AUDIO-001, TRANS-001 | #20, #3, #10 | AUD-01 through AUD-07. |
+| AUDIO-001, TRANS-001 | #20, #3, #8, #10 | AUD-01 through AUD-07 and LANG-01 through LANG-06. |
 | LIVE-001 | #4 | AUD-08 through AUD-13. |
 | AUDIO-002 | #7 | AUD-14; compressed formats have a separate tested platform matrix. |
 | FMT-001 | #9 | FMT-01 and FMT-02. |
@@ -28,7 +28,13 @@ Files and bytes are caller-owned and read-only. The SDK may copy bounded chunks 
 
 ## Recognition contract
 
-All methods require an instance-owned recognizer `AsrModel` and explicit `language` code. Language must be compatible with validated model metadata. Missing models never trigger downloads; unsupported language never silently falls back. First use may warm an already installed model. One operation selects one language; auto language and TinyLID are separately scoped by issue #8.
+All methods require an instance-owned recognizer `AsrModel` and a `language` value. An explicit code must be compatible with validated model metadata. `language: 'auto'` requires an instance-owned TinyLID `languageModel`; optional `candidates` default to the recognizer's supported codes and must be unique exact codes supported by both the recognizer and LID model. Candidate validation happens before audio subscription or recognition. Missing models never trigger downloads; an unsupported language never silently falls back. First use may warm an already installed model. TinyLID detects once before one recognizer session, so each operation uses exactly one language.
+
+## Automatic language policy
+
+TinyLID receives normalized mono float32 at 16 kHz and inspects no more than 30 seconds. Standalone `language.detect` returns `hasSpeech: false` with null language/probability when the compatible VAD finds no speech. If speech exists but TinyLID cannot select one candidate, language and probability remain null while `hasSpeech` is true. TinyLID probability is relative to the supplied candidate set and is not calibrated. Auto accepts a detected code only when it is in both the candidate set and recognizer metadata and its candidate-relative probability is at least 0.6. This is a fixed SDK decision rule based on the pinned upstream example's final check; it is not a universal confidence claim. No speech, no candidate result or a lower probability returns `languageUndetermined` from auto recognition. A caller that wants exactly one language can pass that code explicitly.
+
+Auto live PCM observes at most the first five seconds of input. If the stream ends before five seconds, it detects from the available prefix; an empty stream returns `languageUndetermined`. After one successful detection, the SDK replays the entire observed prefix and any part of the current chunk beyond the prefix before reading and forwarding later chunks. The recognition session therefore receives each input sample once and in source order. Cancelling the consumer cancels detection and input and waits for owned runtime work to settle.
 
 `fromFile`, `fromPath`, `fromBytes` and `fromPcm` return `Future<Transcript>`. Optional `onWords` receives each non-empty immutable batch of new words in source order, including words emitted by final flush. Optional progress is based on actual processed audio and is monotonic; total duration/fraction is null when unknown. Cancellation is cooperative between decode/native calls. A successful call flushes decoder/recognizer state before returning.
 
@@ -81,3 +87,9 @@ Stable audio errors are `unsupportedAudioFormat`, `invalidAudio`, `unsupportedLa
 - **AUD-12:** cancellation/error release session/input without false final or resource leak.
 - **AUD-13:** slow/non-pausable input stays within the stated bound and fails deterministically on overflow.
 - **AUD-14:** compressed-format claims are backed by actual container/codec tests on each listed platform.
+- **LANG-01:** `language.all` returns exact catalog or selected-model codes without loading TinyLID or making a network request.
+- **LANG-02:** standalone detection accepts only an explicit TinyLID model and returns real candidate-relative code/probability or the documented no-speech result.
+- **LANG-03:** auto requires a TinyLID model, validates unique candidate codes against the recognizer before input starts, and opens one recognizer session with the selected code.
+- **LANG-04:** silence, an empty/short live stream and speech with no accepted candidate follow the documented `languageUndetermined` policy without a default language.
+- **LANG-05:** live auto buffers a five-second maximum prefix, replays prefix and chunk tail exactly once, and cancels input/model work safely.
+- **LANG-06:** custom TinyLID and required VAD BYOM load on native and browser; missing or incompatible dependencies fail without an implicit network request.

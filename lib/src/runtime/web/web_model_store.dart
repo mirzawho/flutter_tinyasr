@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:crypto/crypto.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../language/asr_language.dart';
 import '../../model/asr_model.dart';
 import '../../model/catalog/model_catalog.dart';
 import '../../model/download/model_artifact_downloader.dart';
@@ -156,6 +158,7 @@ final class WebModelStore extends ModelStore {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
     Uri? tinyparUri,
@@ -174,8 +177,20 @@ final class WebModelStore extends ModelStore {
         'Each optional TinyLID or TinyPar source needs its SHA-256.',
       );
     }
+    if (kind == ModelKind.paragraphFormatting ||
+        (kind == ModelKind.languageIdentification &&
+            (tinylidUri != null || tinyparUri != null))) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'A custom TinyLID model uses its primary URL and a required VAD; TinyPar is not a standalone language model.',
+      );
+    }
     final artifacts = <(String, Uri, String)>[
-      ('recognizer', uri, sha256),
+      (
+        kind == ModelKind.languageIdentification ? 'tinylid' : 'recognizer',
+        uri,
+        sha256,
+      ),
       ('vad', vadUri, vadSha256),
       if (tinylidUri != null && tinylidSha256 != null)
         ('tinylid', tinylidUri, tinylidSha256),
@@ -192,6 +207,7 @@ final class WebModelStore extends ModelStore {
       'custom-url',
       id,
       revision,
+      kind.name,
       compression.name,
       for (final (name, source, digest) in artifacts)
         [name, source.toString(), digest.toLowerCase()],
@@ -201,6 +217,7 @@ final class WebModelStore extends ModelStore {
       operation = SharedModelOperation<AsrModel>(
         (sharedCancellation, reportProgress) => _downloadCustomModel(
           id,
+          kind: kind,
           revision: revision,
           artifacts: artifacts,
           compression: compression,
@@ -350,7 +367,10 @@ final class WebModelStore extends ModelStore {
   @override
   Future<void> remove(String id) => _exclusive(() async {
     final record = _records[id];
-    if (record != null && (record.activeUses > 0 || record.runtime != null)) {
+    if (record != null &&
+        (record.activeUses > 0 ||
+            record.runtime != null ||
+            record.languageRuntime != null)) {
       throw const AsrException(
         AsrExceptionCode.modelInUse,
         'Unload the model and wait for its active operations before removal.',
@@ -395,6 +415,45 @@ final class WebModelStore extends ModelStore {
           }
         });
       });
+
+  @override
+  Future<List<AsrLanguageInfo>> languageInfo({AsrModel? model}) async {
+    final models = model == null ? await all() : [await get(model.id)];
+    final languages = <String, AsrLanguageInfo>{};
+    for (final item in models) {
+      for (final code in item.languages) {
+        languages.putIfAbsent(
+          code,
+          () => AsrLanguageInfo(code: code, name: code, modelId: item.id),
+        );
+      }
+    }
+    return List.unmodifiable(languages.values);
+  }
+
+  @override
+  Future<LanguageDetection> detectNormalizedAudio(
+    Float32List samples, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    _throwIfCancelled(cancellation);
+    final record = await _recordFor(model);
+    final loaded = record.languageRuntime;
+    if (model.kind != ModelKind.languageIdentification || loaded == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyLID model must be loaded before detection.',
+      );
+    }
+    return loaded.worker.detectLanguage(
+      loaded.handle,
+      samples,
+      candidates: candidates,
+      cancellation: cancellation,
+    );
+  }
 
   /// Starts a private worker recognition session while the caller holds a
   /// model-use lease.
@@ -574,12 +633,57 @@ final class WebModelStore extends ModelStore {
     _WebModelRecord record,
     CancellationToken? cancellation,
   ) async {
+    if (record.model.kind == ModelKind.languageIdentification) {
+      if (record.languageRuntime != null) return;
+      _throwIfCancelled(cancellation);
+      if (record.managed &&
+          const ['tinylid', 'vad'].any(
+            (requiredName) => !record.model.artifacts.any(
+              (artifact) => artifact.name == requiredName,
+            ),
+          )) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'The TinyLID model or its required VAD is missing from the managed install.',
+        );
+      }
+      Uint8List? tinylid;
+      Uint8List? vad;
+      if (record.managed) {
+        final storage = await _storage();
+        tinylid = await storage.readArtifact(record.model.id, 'tinylid');
+        vad = await storage.readArtifact(record.model.id, 'vad');
+      }
+      if (tinylid == null || vad == null) {
+        throw const AsrException(
+          AsrExceptionCode.modelNotInstalled,
+          'The TinyLID model or its required VAD is not installed.',
+        );
+      }
+      final runtime = await _loadLanguageRuntime(tinylid, vad, cancellation);
+      if (_disposing || _disposed || (cancellation?.isCancelled ?? false)) {
+        await _unloadLanguageRuntime(runtime);
+        if (cancellation?.isCancelled ?? false) {
+          throw const AsrException(
+            AsrExceptionCode.cancelled,
+            'TinyLID initialization was cancelled.',
+          );
+        }
+        throw const AsrException(
+          AsrExceptionCode.engineDisposed,
+          'This FlutterASR instance is disposing or disposed.',
+        );
+      }
+      record.languageRuntime = runtime;
+      record.languages = runtime.handle.languages;
+      return;
+    }
     if (record.runtime != null) return;
     _throwIfCancelled(cancellation);
     if (record.model.kind != ModelKind.recognizer) {
       throw const AsrException(
         AsrExceptionCode.runtimeUnavailable,
-        'The Web runtime does not expose a standalone auxiliary model handle.',
+        'The Web runtime does not expose a standalone TinyPar model handle.',
       );
     }
     Uint8List? recognizer = record.recognizerBytes;
@@ -635,11 +739,45 @@ final class WebModelStore extends ModelStore {
     }
   }
 
+  Future<_WebRuntimeLanguageModel> _loadLanguageRuntime(
+    Uint8List tinylid,
+    Uint8List vad,
+    CancellationToken? cancellation,
+  ) async {
+    _throwIfCancelled(cancellation);
+    _onRuntimeStarting?.call();
+    late final WebWorkerClient worker;
+    try {
+      worker = await _workerFactory();
+      _onRuntimeReady?.call(worker);
+    } on Object catch (error) {
+      _onRuntimeFailure?.call(error);
+      rethrow;
+    }
+    try {
+      final handle = await worker.loadLanguageModel(
+        tinylid,
+        vad,
+        cancellation: cancellation,
+      );
+      return _WebRuntimeLanguageModel(worker: worker, handle: handle);
+    } on Object {
+      await worker.dispose();
+      rethrow;
+    }
+  }
+
   Future<void> _releaseRuntime(_WebModelRecord record) async {
     final runtime = record.runtime;
-    if (runtime == null) return;
-    await _unloadRuntime(runtime);
-    record.runtime = null;
+    if (runtime != null) {
+      await _unloadRuntime(runtime);
+      record.runtime = null;
+    }
+    final languageRuntime = record.languageRuntime;
+    if (languageRuntime != null) {
+      await _unloadLanguageRuntime(languageRuntime);
+      record.languageRuntime = null;
+    }
   }
 
   Future<void> _unloadRuntime(_WebRuntimeModel runtime) async {
@@ -648,6 +786,16 @@ final class WebModelStore extends ModelStore {
     } on Object {
       // Disposing this worker still frees its owned Wasm model if explicit
       // unload could not complete.
+      await runtime.worker.dispose();
+      return;
+    }
+    await runtime.worker.dispose();
+  }
+
+  Future<void> _unloadLanguageRuntime(_WebRuntimeLanguageModel runtime) async {
+    try {
+      await runtime.worker.unloadLanguageModel(runtime.handle);
+    } on Object {
       await runtime.worker.dispose();
       return;
     }
@@ -714,7 +862,9 @@ final class WebModelStore extends ModelStore {
       final previousRecord = _records[id];
       if (previousRecord != null &&
           previousRecord.model.revision != catalogEntry.revision &&
-          (previousRecord.runtime != null || previousRecord.activeUses > 0)) {
+          (previousRecord.runtime != null ||
+              previousRecord.languageRuntime != null ||
+              previousRecord.activeUses > 0)) {
         throw const AsrException(
           AsrExceptionCode.modelInUse,
           'Unload and release the installed model before replacing its revision.',
@@ -755,6 +905,7 @@ final class WebModelStore extends ModelStore {
 
   Future<AsrModel> _downloadCustomModel(
     String id, {
+    required ModelKind kind,
     required String revision,
     required List<(String, Uri, String)> artifacts,
     required ModelCompression compression,
@@ -783,7 +934,10 @@ final class WebModelStore extends ModelStore {
           _matchesCustomRequest(manifest, revision, artifacts, compression)) {
         return _snapshot(_recordFromManifest(manifest));
       }
-      if (record != null && (record.runtime != null || record.activeUses > 0)) {
+      if (record != null &&
+          (record.runtime != null ||
+              record.languageRuntime != null ||
+              record.activeUses > 0)) {
         throw const AsrException(
           AsrExceptionCode.modelInUse,
           'Unload and finish operations before changing this model identity.',
@@ -844,7 +998,7 @@ final class WebModelStore extends ModelStore {
         BrowserModelInstallation(
           id: id,
           sourceKind: ModelSourceKind.customUrl,
-          kind: ModelKind.recognizer,
+          kind: kind,
           languages: const [],
           revision: revision,
           runtimeCompatibility: 'tinyasr-api-10',
@@ -921,7 +1075,9 @@ final class WebModelStore extends ModelStore {
     if (existing != null) {
       if (existing.model.revision != manifest.revision ||
           existing.model.sourceKind != manifest.sourceKind) {
-        if (existing.runtime != null || existing.activeUses > 0) {
+        if (existing.runtime != null ||
+            existing.languageRuntime != null ||
+            existing.activeUses > 0) {
           throw const AsrException(
             AsrExceptionCode.modelIncompatible,
             'A registered model id conflicts with its managed installation.',
@@ -1049,7 +1205,7 @@ final class WebModelStore extends ModelStore {
     installedSizeBytes: record.model.installedSizeBytes,
     artifacts: record.model.artifacts,
     isInstalled: record.model.isInstalled,
-    isLoaded: record.runtime != null,
+    isLoaded: record.runtime != null || record.languageRuntime != null,
   );
 
   Future<BrowserModelStorage> _storage() =>
@@ -1099,6 +1255,13 @@ final class _WebRuntimeModel {
   final WebWorkerModelHandle handle;
 }
 
+final class _WebRuntimeLanguageModel {
+  const _WebRuntimeLanguageModel({required this.worker, required this.handle});
+
+  final WebWorkerClient worker;
+  final WebWorkerLanguageModelHandle handle;
+}
+
 final class _WebModelRecord {
   _WebModelRecord({
     required this.model,
@@ -1116,6 +1279,7 @@ final class _WebModelRecord {
   Uint8List? vadBytes;
   List<String> languages;
   _WebRuntimeModel? runtime;
+  _WebRuntimeLanguageModel? languageRuntime;
   int activeUses = 0;
 }
 

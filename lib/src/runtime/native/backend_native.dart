@@ -6,6 +6,7 @@ import '../../logs/local_asr_log_source.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../model/storage/native_model_storage.dart';
+import '../../language/pcm_language_backend.dart';
 import '../../transcribe/transcription_backend.dart';
 import 'native_model_store.dart';
 import 'native_worker.dart';
@@ -54,6 +55,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
     _modelStore.beginRecognition,
     startLiveSession: _modelStore.beginLiveRecognition,
   );
+  late final LanguageBackend _languageBackend = PcmLanguageBackend(_modelStore);
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;
   int? _runtimeApiVersion;
@@ -74,7 +76,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   TranscriptionBackend get transcriber => _transcriber;
 
   @override
-  LanguageBackend get languages => _fallback.languages;
+  LanguageBackend get languages => _languageBackend;
 
   @override
   MetricsSource get metrics => _fallback.metrics;
@@ -105,7 +107,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
         engineRevision: tinyAsrPinnedRevision,
         pinnedApiVersion: tinyAsrPinnedApiVersion,
         recognizerModelStatus: CapabilityStatus.unknown,
-        languageIdentificationModelStatus: CapabilityStatus.unsupported,
+        languageIdentificationModelStatus: CapabilityStatus.unknown,
         paragraphFormattingModelStatus: CapabilityStatus.unsupported,
         wavInputStatus: CapabilityStatus.unknown,
         pcmS16LeInputStatus: CapabilityStatus.unknown,
@@ -126,7 +128,9 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       recognizerModelStatus: compatible
           ? CapabilityStatus.supported
           : CapabilityStatus.unsupported,
-      languageIdentificationModelStatus: CapabilityStatus.unsupported,
+      languageIdentificationModelStatus: compatible
+          ? CapabilityStatus.supported
+          : CapabilityStatus.unsupported,
       paragraphFormattingModelStatus: CapabilityStatus.unsupported,
       wavInputStatus: compatible
           ? CapabilityStatus.supported

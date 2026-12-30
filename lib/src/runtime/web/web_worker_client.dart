@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../language/asr_language.dart';
 import '../../transcribe/transcript.dart';
 import '../../transcribe/transcription_events.dart';
 import '../../transcribe/transcription_session.dart';
@@ -33,6 +34,20 @@ final class WebRuntimeCapabilities {
 final class WebWorkerModelHandle {
   WebWorkerModelHandle._(this._ownerToken, this._id, List<String> languages)
     : languages = List.unmodifiable(languages);
+
+  final Object _ownerToken;
+  final int _id;
+  final List<String> languages;
+  bool _released = false;
+}
+
+/// A TinyLID model identity owned by one [WebWorkerClient].
+final class WebWorkerLanguageModelHandle {
+  WebWorkerLanguageModelHandle._(
+    this._ownerToken,
+    this._id,
+    List<String> languages,
+  ) : languages = List.unmodifiable(languages);
 
   final Object _ownerToken;
   final int _id;
@@ -111,6 +126,7 @@ final class WebWorkerClient {
   Completer<void>? _busySettled;
   WebWorkerRecognitionHandle? _activeRecognition;
   final Set<WebWorkerModelHandle> _models = {};
+  final Set<WebWorkerLanguageModelHandle> _languageModels = {};
 
   int? get apiVersion => _apiVersion;
   int? get effectiveThreads => _effectiveThreads;
@@ -260,6 +276,117 @@ final class WebWorkerClient {
       final model = WebWorkerModelHandle._(_ownerToken, modelId, languages);
       _models.add(model);
       return model;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<WebWorkerLanguageModelHandle> loadLanguageModel(
+    Uint8List tinylid,
+    Uint8List vad, {
+    CancellationToken? cancellation,
+  }) async {
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      if (tinylid.isEmpty || vad.isEmpty) {
+        throw const AsrException(
+          AsrExceptionCode.invalidModelSource,
+          'TinyLID and VAD model bytes must not be empty.',
+        );
+      }
+      final value = await _send(
+        'loadLanguageModel',
+        arguments: {
+          'tinylid': Uint8List.fromList(tinylid).toJS,
+          'vad': Uint8List.fromList(vad).toJS,
+        },
+      );
+      final response = _map(value);
+      final modelId = _integer(response['modelId']);
+      final languages = _strings(response['languages']);
+      if (languages.isEmpty) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyLID returned no language codes.',
+        );
+      }
+      final model = WebWorkerLanguageModelHandle._(
+        _ownerToken,
+        modelId,
+        languages,
+      );
+      if (cancellation?.isCancelled ?? false) {
+        await _send(
+          'unloadLanguageModel',
+          arguments: {'modelId': modelId.toJS},
+        );
+        _throwCancelled();
+      }
+      _languageModels.add(model);
+      return model;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<LanguageDetection> detectLanguage(
+    WebWorkerLanguageModelHandle model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    _checkLanguageModel(model);
+    if (samples.isEmpty || samples.length > 30 * 16000) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'TinyLID requires up to 30 seconds of normalized mono PCM.',
+      );
+    }
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final value = await _send(
+        'detectLanguage',
+        arguments: {
+          'modelId': model._id.toJS,
+          'samples': Float32List.fromList(samples).toJS,
+          if (candidates != null) 'candidates': candidates.join(',').toJS,
+        },
+      );
+      final result = _map(value);
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final rawLanguage = result['language'];
+      final rawProbability = result['probability'];
+      final hasSpeech = result['hasSpeech'];
+      if ((rawLanguage != null && rawLanguage is! String) ||
+          (rawProbability != null && rawProbability is! num) ||
+          hasSpeech is! bool) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned an invalid language detection result.',
+        );
+      }
+      return LanguageDetection(
+        language: rawLanguage as String?,
+        probability: (rawProbability as num?)?.toDouble(),
+        hasSpeech: hasSpeech,
+      );
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<void> unloadLanguageModel(WebWorkerLanguageModelHandle model) async {
+    _checkLanguageModel(model);
+    _enterCommand();
+    try {
+      await _send(
+        'unloadLanguageModel',
+        arguments: {'modelId': model._id.toJS},
+      );
+      model._released = true;
+      _languageModels.remove(model);
     } finally {
       _leaveCommand();
     }
@@ -678,6 +805,10 @@ final class WebWorkerClient {
       model._released = true;
     }
     _models.clear();
+    for (final model in _languageModels) {
+      model._released = true;
+    }
+    _languageModels.clear();
   }
 
   void _enterCommand() {
@@ -710,6 +841,22 @@ final class WebWorkerClient {
       throw const AsrException(
         AsrExceptionCode.sessionClosed,
         'The Web model handle is no longer active.',
+      );
+    }
+  }
+
+  void _checkLanguageModel(WebWorkerLanguageModelHandle model) {
+    _ensureOpen();
+    if (!identical(model._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The Web TinyLID model belongs to a different SDK instance.',
+      );
+    }
+    if (model._released || !_languageModels.contains(model)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The Web TinyLID model handle is no longer active.',
       );
     }
   }
@@ -855,6 +1002,10 @@ final class WebWorkerClient {
       model._released = true;
     }
     _models.clear();
+    for (final model in _languageModels) {
+      model._released = true;
+    }
+    _languageModels.clear();
   }
 
   static AsrExceptionCode _errorCode(String code) => switch (code) {
