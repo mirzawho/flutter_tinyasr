@@ -1,0 +1,73 @@
+# Performance benchmark method
+
+This benchmark uses the public `FlutterASR` API and caller-provisioned fixtures.
+It records a machine-readable JSON report with raw observations and descriptive
+summaries. It does not impose a speed target or claim that process memory is an
+exact allocation for one model.
+
+## Host-native run
+
+Build the package's native candidate for the host first, provision the pinned
+fixture set outside the repository, then run:
+
+```sh
+python3 scripts/provision_native_smoke_fixture.py \
+  --source-dir /path/to/fresh/pinned/tinyasr \
+  --output-dir /tmp/flutter_tinyasr_benchmark_fixtures
+
+python3 scripts/run_native_benchmarks.py \
+  --fixtures /tmp/flutter_tinyasr_benchmark_fixtures \
+  --output /tmp/flutter_tinyasr_benchmark.json \
+  --samples 5 \
+  --lifecycle-cycles 5
+```
+
+The runner refuses to replace an existing report. Fixture files and report
+output remain outside Git. The source commit in the report is the checked-out
+Flutter TinyASR commit at runner start.
+
+The initial `model.coldWarmup` observation includes lazy native runtime startup
+and initial model warmup. File recognition samples then reuse that warm model.
+Each sample records the API-reported audio, processing and inference durations
+separately from wall-clock operation time. The real-time factor is copied only
+when the backend supplies it. Initial, unsupported or invalid resource values
+remain null.
+
+The runner compares the same verified WAV, model handle and language with no
+monitor, the default one-second monitor, and a log listener. It reports absolute
+samples and median relative overhead, without assuming that timing on a shared
+runner is stable enough for a pass/fail threshold. Lifecycle, live first/final
+update, cancellation settlement, remove and dispose observations are also
+recorded.
+
+While each file workload runs, a periodic `Timer` observes scheduling delay on
+the caller Dart isolate. This is an explicit event-loop responsiveness signal;
+it is not rendered Flutter frame or raster timing. A zero-sample series means
+the workload ended before the first probe tick. It does not establish UI frame
+smoothness.
+
+## Provenance and interpretation
+
+Reports include the SDK commit, pinned TinyASR revision/API, upstream source
+checksums, local patch hashes, model and fixture revisions, artifact SHA-256
+values, fixture license and attribution, OS, architecture, CPU model when
+available, Dart/Flutter versions, selected backend, runtime identity and
+effective thread count when reported. They contain no audio, transcript,
+credential or local input path. Audio duration is measured by transcription
+from the pinned fixture.
+
+Process RSS/CPU are process-level observations, not per-model allocations.
+Allocator or browser capacity may remain resident after unload. Wasm linear
+memory is a separate value from native process RSS. Missing measurements are
+null and must not be interpreted as zero.
+
+Each target has a separate evidence row. Native desktop, browser JavaScript,
+Dart-Wasm, emulator/simulator and physical-device observations are not
+interchangeable. A compile-only check or unit test is not runtime inference
+evidence. Do not compare different devices or settings as a speedup.
+
+## Current results
+
+The reviewed baseline report and exact host details are recorded in
+[`benchmark-results.md`](benchmark-results.md). Platform rows without a report
+remain pending; no result is inferred from another target.
