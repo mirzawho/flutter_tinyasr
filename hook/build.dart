@@ -24,11 +24,75 @@ const _windowsSdkVersion = '10.0.26100.0';
 const _tinyAsrCommit = '39021c5372df3d311c9968583c60331e03ab097b';
 const _linuxDistribution = 'Ubuntu 22.04 x86_64';
 
+({String abi, String artifact, String checksum}) _androidCandidate(
+  Architecture architecture,
+) => switch (architecture) {
+  Architecture.arm64 => (
+    abi: 'arm64-v8a',
+    artifact: 'native/artifacts/android-arm64-v8a/libtinyasr.so',
+    checksum: 'native/artifacts/android-arm64-v8a/libtinyasr.so.sha256',
+  ),
+  Architecture.x64 => (
+    abi: 'x86_64',
+    artifact: 'native/artifacts/android-x86_64/libtinyasr.so',
+    checksum: 'native/artifacts/android-x86_64/libtinyasr.so.sha256',
+  ),
+  _ => throw UnsupportedError(
+    'TinyASR Android artifacts support arm64-v8a and x86_64; '
+    'requested ABI architecture is ${architecture.name}.',
+  ),
+};
+
 void main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
 
     final target = input.config.code;
+    if (target.targetOS == OS.android) {
+      final candidate = _androidCandidate(target.targetArchitecture);
+      final artifact = input.packageRoot.resolve(candidate.artifact);
+      final checksum = input.packageRoot.resolve(candidate.checksum);
+      final artifactFile = File.fromUri(artifact);
+      final checksumFile = File.fromUri(checksum);
+      if (!await artifactFile.exists()) {
+        throw StateError(
+          'TinyASR Android ${candidate.abi} candidate is missing at '
+          '${candidate.artifact}. Build it with '
+          'scripts/build_android_candidate.sh <fresh-pinned-tinyasr-checkout>.',
+        );
+      }
+      if (!await checksumFile.exists()) {
+        throw StateError(
+          'The TinyASR Android ${candidate.abi} candidate has no SHA-256 file.',
+        );
+      }
+      final expected = (await checksumFile.readAsString()).trim();
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(expected)) {
+        throw StateError(
+          'The TinyASR Android ${candidate.abi} SHA-256 is malformed.',
+        );
+      }
+      final actual = sha256
+          .convert(await artifactFile.readAsBytes())
+          .toString();
+      if (actual != expected) {
+        throw StateError(
+          'The TinyASR Android ${candidate.abi} candidate failed its SHA-256 check.',
+        );
+      }
+      output.dependencies.add(artifact);
+      output.dependencies.add(checksum);
+      output.assets.code.add(
+        CodeAsset(
+          package: input.packageName,
+          name: 'tinyasr',
+          linkMode: DynamicLoadingBundled(),
+          file: artifact,
+        ),
+      );
+      return;
+    }
+
     if (target.targetOS == OS.windows &&
         target.targetArchitecture == Architecture.x64) {
       final artifact = input.packageRoot.resolve(_windowsArtifactPath);

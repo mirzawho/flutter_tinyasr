@@ -1,6 +1,6 @@
 # Platform and distribution specification
 
-**Status:** cross-platform architecture and release contract. Local macOS arm64, Linux Ubuntu 22.04 x86_64 and Windows Server 2022 x86_64 candidate/consumer proofs are recorded. The Web candidate has pinned package assets and local Chrome clean-consumer evidence at root and subpath. Release permission, Windows client minimum/ARM64, other browsers and remaining platform minimums are unverified.
+**Status:** cross-platform architecture and release contract. Local macOS arm64, Android arm64-v8a/x86_64, Linux Ubuntu 22.04 x86_64 and Windows Server 2022 x86_64 candidate/consumer proofs are recorded. Android ARM64 inference passed on one Android 16/API 36 emulator with 4 KiB pages. The Web candidate has pinned package assets and local Chrome clean-consumer evidence at root and subpath. Release permission, Android physical/x86_64/16 KiB runtime, Windows client minimum/ARM64, other browsers and remaining platform minimums are unverified.
 
 **Specification version:** 1.0 (design contract).
 
@@ -19,7 +19,7 @@ Each row describes required scope, not achieved support. Evidence is recorded by
 
 | Platform | Target | Build | Runtime/inference | Emulator/simulator | Browser | Physical device | Minimum versions / architectures |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Android | First release | Local Flutter 3.47.9 debug APK built with JDK 17 | Not verified | Not verified | N/A | Not verified | Open; #22 must measure and document. |
+| Android | First release | Flutter 3.47.9 release APK, AAB and bundletool universal APK built with JDK 17.0.20; debug signing key only | API 10 and real fixture inference passed, including cancellation, unload/reload and public model load/remove path on one ARM64 emulator | Android 16 / API 36 Google APIs ARM64 emulator; 4 KiB pages | N/A | Not tested | Candidate min API 24; arm64-v8a and x86_64 artifacts built. x86_64 runtime, 16 KiB runtime and physical-device tests remain open. |
 | iOS | First release | Local Flutter 3.47.9 debug Simulator app built with Xcode 27.3 | Not verified | Build only; simulator not run | N/A | Not verified | Open; #23 must measure and document. |
 | macOS | First release | Local arm64 candidate built and bundled | Local arm64 host inference verified; no release artifact | N/A | N/A | Not verified | Open; #23 must measure and document deployment targets and supported architectures. |
 | Windows | First release | Server 2022 x86_64 candidate built; 39 C API exports and system DLL dependency list verified | Server 2022 x86_64 clean consumer passed relocated real inference, cancellation and model lifecycle | N/A | N/A | Not verified | Tested baseline: Windows Server 2022 build 20348, x86_64 only; Windows client minimum and ARM64 unverified. |
