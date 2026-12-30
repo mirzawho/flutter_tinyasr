@@ -1,6 +1,6 @@
 # Audio and transcription specification
 
-**Status:** approved core contract; incremental WAV/PCM normalization and one-shot recognition are implemented by issues #20 and #3. Lazy native and browser live PCM recognition, event reduction, bounded buffering and cancellation are implemented by issue #4. Explicit TinyLID detection and one-language `auto` selection are implemented by issue #8; their native and browser evidence is recorded in [testing](../testing.md). Compressed formats remain tracked by issue #7; runtime evidence for other platforms is pending.
+**Status:** approved core contract; incremental WAV/PCM normalization and one-shot recognition are implemented by issues #20 and #3. Lazy native and browser live PCM recognition, event reduction, bounded buffering and cancellation are implemented by issue #4. Explicit TinyLID detection and one-language `auto` selection are implemented by issue #8. Issue #7 defines compressed format pairs and bounded whole-file decoding; runtime evidence is recorded per platform in [testing](../testing.md).
 
 **Specification version:** 1.0 (design contract).
 
@@ -18,7 +18,11 @@
 
 `transcribe.fromFile(XFile)` accepts a selected encoded file on all targets when the platform reader supports that container. Native `fromPath(String)` is a native convenience and is unsupported on Web. `fromBytes(Uint8List)` is encoded audio. `fromPcm(Uint8List)` and `stream(Stream<Uint8List>)` are raw PCM. No method guesses PCM as a container or a raw Opus packet as a complete file.
 
-Issue #20 guarantees incremental RIFF/WAVE PCM16 and IEEE float32 little-endian input, plus raw PCM16 and float32 input, on native and Web. Supported input rates are 8,000–192,000 Hz and channel counts are 1–8. WAVE extensible, RF64, RIFX, compressed WAV, multiple `data` chunks, MP3, AAC/M4A, OGG/Opus and FLAC are unsupported and fail clearly; broader compressed support belongs to issue #7. WAV parsing validates RIFF/chunk bounds and frame alignment, skips unknown chunks including odd-byte padding, and accepts extension bytes after the base 16-byte `fmt ` fields.
+Issue #20 guarantees incremental RIFF/WAVE PCM16 and IEEE float32 little-endian input, plus raw PCM16 and float32 input, on native and Web. Supported input rates are 8,000–192,000 Hz and channel counts are 1–8. WAVE extensible, RF64, RIFX, compressed WAV and multiple `data` chunks are unsupported. WAV parsing validates RIFF/chunk bounds and frame alignment, skips unknown chunks including odd-byte padding, and accepts extension bytes after the base 16-byte `fmt ` fields.
+
+Issue #7 supports these exact compressed container/codec pairs: MP3 audio, AAC-LC in audio-only M4A/ISO BMFF, Opus in Ogg, Opus in WebM, and FLAC. Video tracks, other AAC profiles, other codecs, raw Opus packets and unsupported container/codec combinations fail. File and byte sources are content-sniffed; the optional `fromBytes(format:)` hint must match the detected content. Compressed inputs are complete files, capped at 16 MiB encoded and 60 seconds after decode. The decoder accepts 8,000–192,000 Hz and one or two channels, downmixes to mono float32 at 16 kHz, and preserves source timing within the tested 10 ms tolerance. Longer input is rejected with `bufferOverflow` before recognition. Compressed decoding uses a whole-file buffer, unlike incremental WAV/PCM reads.
+
+Native and Web decoder calls run on their respective worker isolates. Cancellation is checked before and after the synchronous codec call; it does not interrupt a codec call already in progress. The worker waits for the call to settle, releases decoded and encoded buffers, then returns cancellation. `runtime.info()` reports each compressed format as unknown until that format has successfully decoded on the active runtime, supported after a successful decode, and unsupported when the decoder is absent or rejects that format. The static platform evidence and current artifact status are recorded in [compressed audio support](../compressed-audio.md).
 
 ## Normalization
 

@@ -11,6 +11,7 @@ import '../../transcribe/transcription_session.dart';
 import 'native_worker_entrypoint.dart';
 
 const int tinyAsrApiVersion = 10;
+const int _maxCompressedAudioBytes = 16 * 1024 * 1024;
 
 /// A model identity owned by one [NativeWorkerClient]. It never contains an
 /// FFI pointer; the corresponding pointer stays inside the worker isolate.
@@ -142,6 +143,62 @@ final class NativeWorkerClient {
       );
     }
     return value;
+  }
+
+  Future<bool> hasCompressedAudioDecoder() async {
+    final value = await _request('decoderAvailable');
+    if (value is! bool) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native worker returned an invalid decoder capability.',
+      );
+    }
+    return value;
+  }
+
+  Future<Float32List> decodeAudio(
+    Uint8List encoded, {
+    CancellationToken? cancellation,
+  }) async {
+    if (encoded.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'Encoded audio must contain at least one byte.',
+      );
+    }
+    if (encoded.length > _maxCompressedAudioBytes) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'Encoded audio is over the 16 MiB complete-file limit.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    final request = _request(
+      'decodeAudio',
+      arguments: {
+        'encoded': TransferableTypedData.fromList([encoded]),
+      },
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      final value = await request;
+      if (value is! TransferableTypedData) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned invalid decoded audio.',
+        );
+      }
+      final samples = value.materialize().asFloat32List();
+      if (samples.isEmpty || samples.length > 16_000 * 60) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned decoded audio outside the supported bound.',
+        );
+      }
+      return samples;
+    } finally {
+      stopWatching();
+    }
   }
 
   Future<NativeModelHandle> loadModel(

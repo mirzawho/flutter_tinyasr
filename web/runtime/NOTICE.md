@@ -9,9 +9,11 @@ licensed GPL-3.0-or-later. The complete upstream license is included in
 `TINYASR-LICENSE.txt` and `LICENSES/GPL-3.0-or-later.txt`.
 
 The adjacent package asset `tinyasr-corresponding-source.zip` contains the
-complete TinyASR runtime and Web build source at the pinned revision, the exact
-local patch, the lock and checksum inventory, the build/verification scripts,
-and the applicable license and notice files. It excludes model weights,
+complete TinyASR runtime and Web build source at the pinned revision, both
+ordered local patches, the exact Symphonia dependency lockfiles, the lock and
+checksum inventory, the build/verification scripts, and applicable license
+and notice files. Symphonia and symphonia-opus are MPL-2.0; the full text is in
+`LICENSES/MPL-2.0.txt`. It excludes model weights,
 training data and unrelated upstream tools. Its `source-manifest.json` binds
 the source and patch inventory to this Wasm file's SHA-256. The package-level
 `assets.json` also records its size, source archive hash, API version, build

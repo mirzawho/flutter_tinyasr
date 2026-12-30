@@ -16,6 +16,8 @@ import 'web_runtime_assets.dart';
 const int _protocolVersion = 1;
 const int _tinyAsrApiVersion = 10;
 const int _maxPcmSamples = 32000;
+const int _maxCompressedAudioBytes = 16 * 1024 * 1024;
+const int _maxCompressedAudioSamples = 16000 * 60;
 
 /// A capability snapshot that does not start a worker or load an artifact.
 final class WebRuntimeCapabilities {
@@ -122,6 +124,7 @@ final class WebWorkerClient {
   int? _apiVersion;
   int? _effectiveThreads;
   String? _artifact;
+  bool? _compressedAudioDecoderAvailable;
   Future<void>? _disposeFuture;
   Completer<void>? _busySettled;
   WebWorkerRecognitionHandle? _activeRecognition;
@@ -131,6 +134,7 @@ final class WebWorkerClient {
   int? get apiVersion => _apiVersion;
   int? get effectiveThreads => _effectiveThreads;
   String? get artifact => _artifact;
+  bool? get compressedAudioDecoderAvailable => _compressedAudioDecoderAvailable;
 
   static WebRuntimeCapabilities detectCapabilities() => WebRuntimeCapabilities(
     workerAvailable: globalContext.has('Worker'),
@@ -203,6 +207,14 @@ final class WebWorkerClient {
           'The TinyASR Web Worker selected an unsupported runtime artifact.',
         );
       }
+      final compressedAudioDecoderAvailable =
+          value['compressedAudioDecoderAvailable'];
+      if (compressedAudioDecoderAvailable is! bool) {
+        throw AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned an invalid decoder capability type (${compressedAudioDecoderAvailable.runtimeType}).',
+        );
+      }
       if ((expectedWorkerBuildId != null &&
               value['workerBuildId'] != expectedWorkerBuildId) ||
           (expectedWasmSha256 != null &&
@@ -215,6 +227,7 @@ final class WebWorkerClient {
       client._apiVersion = apiVersion as int;
       client._effectiveThreads = value['effectiveThreads'] as int;
       client._artifact = value['artifact'] as String;
+      client._compressedAudioDecoderAvailable = compressedAudioDecoderAvailable;
       client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
       return client;
     } catch (error) {
@@ -240,6 +253,65 @@ final class WebWorkerClient {
       expectedWorkerBuildId: assets.workerBuildId,
       expectedWasmSha256: assets.wasmSha256,
     );
+  }
+
+  Future<Float32List> decodeAudio(
+    Uint8List encoded, {
+    CancellationToken? cancellation,
+  }) async {
+    if (encoded.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'Encoded audio must contain at least one byte.',
+      );
+    }
+    if (encoded.length > _maxCompressedAudioBytes) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'Encoded audio is over the 16 MiB complete-file limit.',
+      );
+    }
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      if (_compressedAudioDecoderAvailable == false) {
+        throw const AsrException(
+          AsrExceptionCode.unsupportedAudioFormat,
+          'This Web runtime does not include compressed audio decoding.',
+        );
+      }
+      final response = _map(
+        await _send(
+          'decodeAudio',
+          arguments: {'encoded': Uint8List.fromList(encoded).toJS},
+        ),
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final rawSamples = response['samples'];
+      final Float32List samples;
+      if (rawSamples is Float32List) {
+        samples = rawSamples;
+      } else if (rawSamples is List<Object?> &&
+          rawSamples.every((sample) => sample is num)) {
+        samples = Float32List.fromList(
+          rawSamples.cast<num>().map((sample) => sample.toDouble()).toList(),
+        );
+      } else {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned invalid decoded audio.',
+        );
+      }
+      if (samples.isEmpty || samples.length > _maxCompressedAudioSamples) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned decoded audio outside the supported bound.',
+        );
+      }
+      return samples;
+    } finally {
+      _leaveCommand();
+    }
   }
 
   Future<WebWorkerModelHandle> loadModel(
@@ -1034,6 +1106,7 @@ final class WebWorkerClient {
     'sessionClosed' => AsrExceptionCode.sessionClosed,
     'engineDisposed' => AsrExceptionCode.engineDisposed,
     'unsupportedPlatform' => AsrExceptionCode.unsupportedPlatform,
+    'unsupportedAudioFormat' => AsrExceptionCode.unsupportedAudioFormat,
     'runtimeUnavailable' ||
     'protocolMismatch' => AsrExceptionCode.runtimeUnavailable,
     'insufficientStorage' => AsrExceptionCode.insufficientStorage,

@@ -505,6 +505,23 @@ final class WebModelStore extends ModelStore {
     );
   });
 
+  Future<Float32List> decodeAudio(
+    Uint8List encoded, {
+    required AsrModel model,
+    CancellationToken? cancellation,
+  }) => _exclusive(() async {
+    _throwIfCancelled(cancellation);
+    final record = await _recordFor(model);
+    final runtime = record.runtime;
+    if (record.activeUses <= 0 || runtime == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelInUse,
+        'The recognizer must be held by an active operation lease.',
+      );
+    }
+    return runtime.worker.decodeAudio(encoded, cancellation: cancellation);
+  });
+
   Future<LiveTranscriptionSession> beginLiveRecognition(
     AsrModel model,
     String language, {

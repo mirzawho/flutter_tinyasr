@@ -39,6 +39,7 @@ flutter:
     - LICENSING.md
     - THIRD_PARTY_NOTICES.md
     - LICENSES/GPL-3.0-or-later.txt
+    - LICENSES/MPL-2.0.txt
     - LICENSES/TinyASR-App-Store-Exception.md
     - LICENSES/SILERO-VAD-MIT.txt
     - LICENSES/FLUTTER-BSD-3-CLAUSE.txt
@@ -46,7 +47,9 @@ flutter:
     - native/upstream/README.md
     - native/upstream/NOTICE.md
     - native/upstream/tinyasr.lock.json
+    - native/upstream/rust-dependencies.json
     - native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch
+    - native/upstream/patches/0002-compressed-audio-decoder.patch
     - scripts/apply_upstream_patches.py
     - scripts/check_upstream_lock.py
     - scripts/build_web_candidate.sh

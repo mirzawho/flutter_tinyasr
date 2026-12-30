@@ -131,6 +131,10 @@
     {
       "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
       "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+    },
+    {
+      "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+      "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
     }
   ]
 }

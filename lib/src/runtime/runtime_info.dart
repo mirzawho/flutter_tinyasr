@@ -38,6 +38,11 @@ final class RuntimeInfo {
     this.wavInputStatus = CapabilityStatus.unknown,
     this.pcmS16LeInputStatus = CapabilityStatus.unknown,
     this.pcmF32LeInputStatus = CapabilityStatus.unknown,
+    this.mp3InputStatus = CapabilityStatus.unknown,
+    this.aacM4aInputStatus = CapabilityStatus.unknown,
+    this.oggOpusInputStatus = CapabilityStatus.unknown,
+    this.webmOpusInputStatus = CapabilityStatus.unknown,
+    this.flacInputStatus = CapabilityStatus.unknown,
     this.engineRevision,
     this.pinnedApiVersion,
     this.selectedArtifact,
@@ -67,6 +72,11 @@ final class RuntimeInfo {
   final CapabilityStatus wavInputStatus;
   final CapabilityStatus pcmS16LeInputStatus;
   final CapabilityStatus pcmF32LeInputStatus;
+  final CapabilityStatus mp3InputStatus;
+  final CapabilityStatus aacM4aInputStatus;
+  final CapabilityStatus oggOpusInputStatus;
+  final CapabilityStatus webmOpusInputStatus;
+  final CapabilityStatus flacInputStatus;
 
   /// Source revision pinned by this package, whether or not it has initialized.
   final String? engineRevision;
