@@ -19,8 +19,12 @@ android {
         applicationId = "dev.tinyasr.flutter_tinyasr_example"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // The native Rust artifacts are linked for Android API 24 and newer.
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -41,6 +45,9 @@ android {
         jniLibs {
             // Preserve the exact SDK-verified candidate bytes in consumer APKs.
             keepDebugSymbols += "**/libtinyasr.so"
+            // Some Android plugins contribute 32-bit JNI shims even though this
+            // app and TinyASR artifacts support only arm64 and x86_64.
+            excludes += setOf("**/armeabi-v7a/**", "**/x86/**")
         }
     }
 }

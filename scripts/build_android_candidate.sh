@@ -16,6 +16,10 @@ if [[ "$(rustc --version | awk '{print $2}')" != "$rust_version" ]]; then
   echo "Rust $rust_version is required; found $(rustc --version)." >&2
   exit 2
 fi
+if [[ "$(cargo --version | awk '{print $2}')" != "$rust_version" ]]; then
+  echo "Cargo $rust_version is required; found $(cargo --version)." >&2
+  exit 2
+fi
 
 sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 ndk_home="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -62,7 +66,7 @@ restore_patch() {
 }
 trap restore_patch EXIT
 
-cargo test --offline --manifest-path "$source_dir/Cargo.toml" --features c-api
+cargo test --offline --locked --manifest-path "$source_dir/Cargo.toml" --features c-api
 
 rust_targets=(aarch64-linux-android x86_64-linux-android)
 for target in "${rust_targets[@]}"; do
@@ -80,7 +84,7 @@ for target in "${rust_targets[@]}"; do
   fi
   target_env="CARGO_TARGET_$(printf '%s' "$target" | tr '[:lower:]-' '[:upper:]_')_LINKER"
   env "$target_env=$linker" cargo build --offline \
-    --manifest-path "$source_dir/Cargo.toml" \
+    --locked --manifest-path "$source_dir/Cargo.toml" \
     --target "$target" --release --features c-api
 
   case "$target" in
