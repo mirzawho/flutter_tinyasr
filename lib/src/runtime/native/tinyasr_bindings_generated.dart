@@ -23,6 +23,34 @@ import 'dart:ffi' as ffi;
 @ffi.Native<ffi.Uint32 Function()>()
 external int tinyasr_version();
 
+/// Decode a complete audio-only file into mono float 16 kHz PCM. Encoded
+/// input is limited to 16 MiB and decoded duration to 60 seconds. The caller
+/// supplies output with at least 960,000 float slots and reads output_len
+/// after success. Returns 1 on success, 0 for invalid arguments, -1 for an
+/// unsupported container/codec, -2 for corrupt input, and -3 when an input or
+/// output limit is exceeded. WAV/PCM streaming remains available through the
+/// Flutter API.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Float>,
+    ffi.Size,
+    ffi.Pointer<ffi.Size>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Size,
+  )
+>()
+external int tinyasr_decode_audio(
+  ffi.Pointer<ffi.Uint8> encoded,
+  int encoded_len,
+  ffi.Pointer<ffi.Float> output,
+  int output_capacity,
+  ffi.Pointer<ffi.Size> output_len,
+  ffi.Pointer<ffi.Char> err,
+  int err_len,
+);
+
 /// Model files from memory (copied): the recognizer (.tzf, int4,
 /// uncompressed; with its end-of-turn head, else a sentence ends after 1.6 s
 /// of silence) and silero_vad.onnx (v5 or v6). NULL on failure, with the

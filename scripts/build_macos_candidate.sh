@@ -19,22 +19,20 @@ if [[ "$target" != "aarch64-apple-darwin" ]]; then
   exit 2
 fi
 
-patch="$repo_root/native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
-patch_applied=0
 python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir"
-patch_applied=1
+patches_applied=1
 restore_patch() {
-  if [[ "$patch_applied" == "1" ]]; then
-    git -C "$source_dir" apply --reverse --check "$patch"
-    git -C "$source_dir" apply --reverse "$patch"
-    patch_applied=0
+  if [[ "$patches_applied" == "1" ]]; then
+    python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir" --reverse
+    patches_applied=0
   fi
 }
 trap restore_patch EXIT
+cargo fetch --manifest-path "$source_dir/Cargo.toml" --locked
 cargo test --offline --manifest-path "$source_dir/Cargo.toml" \
-  --target "$target" --features c-api
+  --locked --target "$target" --features c-api
 cargo build --offline --manifest-path "$source_dir/Cargo.toml" \
-  --target "$target" --release --features c-api
+  --locked --target "$target" --release --features c-api
 
 artifact_dir="$repo_root/native/artifacts/macos-arm64"
 mkdir -p "$artifact_dir"
@@ -47,7 +45,7 @@ xcrun --sdk macosx clang -dynamiclib \
   -o "$artifact"
 lipo -verify_arch arm64 "$artifact"
 
-for symbol in tinyasr_version tinyasr_load_file tinyasr_free tinyasr_file_new \
+for symbol in tinyasr_version tinyasr_decode_audio tinyasr_load_file tinyasr_free tinyasr_file_new \
   tinyasr_file_push tinyasr_file_finish tinyasr_file_next tinyasr_file_free; do
   if ! nm -gU "$artifact" | awk '{print $NF}' | rg -Fqx "_$symbol"; then
     echo "Missing required exported symbol: $symbol" >&2

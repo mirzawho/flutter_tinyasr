@@ -88,6 +88,13 @@ verify_sha "$fixture_dir/tinylid.bin" "fd4535843d26625a3267b5ca269e145007c62188d
 verify_sha "$fixture_dir/tinypar.tpar" "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9"
 verify_sha "$fixture_dir/fleurs_en_test_3529855487992513201.wav" "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
 verify_sha "$fixture_dir/fleurs_fa_test.wav" "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
+verify_sha "$repo_root/test/fixtures/audio/fleurs_en_test.mp3" "81100cff9f26f0c2d76328e9117ce155cbf20a7d31a0298c9d1ba429bea77662"
+verify_sha "$repo_root/test/fixtures/audio/fleurs_en_test.m4a" "acac86c14d02ae34265a4ef9023b632cb265d6d0435edf50f2ef35fac4912f46"
+verify_sha "$repo_root/test/fixtures/audio/fleurs_en_test.opus.ogg" "45a52bd8e325c0cf046183afe0705d5b5a87693545872ec8b48b7186c7840acc"
+verify_sha "$repo_root/test/fixtures/audio/fleurs_en_test.opus.webm" "fd8d4e7a1b3d4a53e6dd12692b437299cc92fbd09727fbbc450f436a598cff7f"
+verify_sha "$repo_root/test/fixtures/audio/fleurs_en_test.flac" "ad1af3cd88d358801418d401ddbaac467f16c16b934daead7fcdc3ea2ab0584e"
+verify_sha "$repo_root/test/fixtures/audio/reject_three_channel.flac" "614db47f2a911eb110cde2b8cda3d8dcba33cbcb6bc9110787afc3d9dffce3ad"
+verify_sha "$repo_root/test/fixtures/audio/reject_4khz.flac" "90cf08c98e2c09ad7a9b0aff1cf46cfb3713537028192c685e7e927697090bcb"
 
 bash "$repo_root/scripts/package_web_candidate.sh" "$source_dir"
 fixture_pcm="$profile_dir/fleurs_en_f32le.pcm"
@@ -156,6 +163,13 @@ run_browser_smoke() {
   cp "$fixture_pcm" "$output_dir/fleurs_en_f32le.pcm"
   cp "$fixture_dir/fleurs_fa_test.wav" "$output_dir/fleurs_fa_test.wav"
   cp "$fixture_fa_pcm" "$output_dir/fleurs_fa_f32le.pcm"
+  cp "$repo_root/test/fixtures/audio/fleurs_en_test.mp3" "$output_dir/fleurs_en_test.mp3"
+  cp "$repo_root/test/fixtures/audio/fleurs_en_test.m4a" "$output_dir/fleurs_en_test.m4a"
+  cp "$repo_root/test/fixtures/audio/fleurs_en_test.opus.ogg" "$output_dir/fleurs_en_test.opus.ogg"
+  cp "$repo_root/test/fixtures/audio/fleurs_en_test.opus.webm" "$output_dir/fleurs_en_test.opus.webm"
+  cp "$repo_root/test/fixtures/audio/fleurs_en_test.flac" "$output_dir/fleurs_en_test.flac"
+  cp "$repo_root/test/fixtures/audio/reject_three_channel.flac" "$output_dir/reject_three_channel.flac"
+  cp "$repo_root/test/fixtures/audio/reject_4khz.flac" "$output_dir/reject_4khz.flac"
 
   if [[ "${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" == "true" && -z "$cdn_pid" ]]; then
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 \

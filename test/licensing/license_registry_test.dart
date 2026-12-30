@@ -19,6 +19,7 @@ void main() {
       expect(packageNames, contains('TinyASR'));
       expect(packageNames, contains('TinyASR App Store additional permission'));
       expect(packageNames, contains('Silero VAD'));
+      expect(packageNames, contains('Symphonia audio decoder'));
       expect(
         entries
             .firstWhere((entry) => entry.packages.contains('TinyASR'))

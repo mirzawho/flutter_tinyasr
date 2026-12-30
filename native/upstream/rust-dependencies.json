@@ -1,0 +1,191 @@
+{
+  "locks": [
+    "Cargo.lock",
+    "web/wasm/Cargo.lock"
+  ],
+  "packages": [
+    {
+      "checksum": "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c",
+      "license": "Apache-2.0 OR MIT",
+      "name": "autocfg",
+      "source": "crates.io",
+      "version": "1.5.2"
+    },
+    {
+      "checksum": "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6",
+      "license": "MIT OR Apache-2.0",
+      "name": "bitflags",
+      "source": "crates.io",
+      "version": "2.13.3"
+    },
+    {
+      "checksum": "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "name": "bytemuck",
+      "source": "crates.io",
+      "version": "1.25.2"
+    },
+    {
+      "checksum": "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb",
+      "license": "MIT OR Apache-2.0",
+      "name": "lazy_static",
+      "source": "crates.io",
+      "version": "1.5.1"
+    },
+    {
+      "checksum": "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c",
+      "license": "MIT OR Apache-2.0",
+      "name": "log",
+      "source": "crates.io",
+      "version": "0.4.35"
+    },
+    {
+      "checksum": "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495",
+      "license": "MIT OR Apache-2.0",
+      "name": "num-complex",
+      "source": "crates.io",
+      "version": "0.4.6"
+    },
+    {
+      "checksum": "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841",
+      "license": "MIT OR Apache-2.0",
+      "name": "num-traits",
+      "source": "crates.io",
+      "version": "0.2.19"
+    },
+    {
+      "checksum": "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229",
+      "license": "MIT OR Apache-2.0",
+      "name": "proc-macro2",
+      "source": "crates.io",
+      "version": "1.0.113"
+    },
+    {
+      "checksum": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+      "license": "MIT OR Apache-2.0",
+      "name": "quote",
+      "source": "crates.io",
+      "version": "1.0.47"
+    },
+    {
+      "checksum": "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973",
+      "license": "MIT OR Apache-2.0",
+      "name": "regex-lite",
+      "source": "crates.io",
+      "version": "0.1.9"
+    },
+    {
+      "checksum": "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b",
+      "license": "MIT OR Apache-2.0",
+      "name": "smallvec",
+      "source": "crates.io",
+      "version": "1.16.7"
+    },
+    {
+      "checksum": "a7edef6a96b696d4e0cab5ee9ebb7ca155ed95f30a6b45bbb8b97d2727f02424",
+      "license": "MPL-2.0",
+      "name": "symphonia",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "6405d5c34ff6f8f7ca08a4101efe66d21e180f7322ef9359900a0e55698a7892",
+      "license": "MPL-2.0",
+      "name": "symphonia-bundle-flac",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "98ea5ffc8716bff677dfb3b01b420c7b758de901a72b8c330bf2040ab74b4add",
+      "license": "MPL-2.0",
+      "name": "symphonia-bundle-mp3",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "f5bf8e39552d34a3c4c98333370e62f48c92456d2e814f273b5c3ad7c4a5f45c",
+      "license": "MPL-2.0",
+      "name": "symphonia-codec-aac",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "2acc3fcc18ec9b8cdd48614e259c4cf0d27b71d41e5d9b120b42c5adab12d7c4",
+      "license": "MPL-2.0",
+      "name": "symphonia-common",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "01c412864d599d4750d0c3d684d7e093ec05e5309681ef5252cc1096a437f6e0",
+      "license": "MPL-2.0",
+      "name": "symphonia-core",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "0e681a70e1870d34e02abf1dbc51e4267c3f1827801474e8870be8c689fc4dc3",
+      "license": "MPL-2.0",
+      "name": "symphonia-format-isomp4",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "d015c5c0558864665894b3f4cbd95e10abb01b9c868e751c72670f326a56360e",
+      "license": "MPL-2.0",
+      "name": "symphonia-format-mkv",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "0b5495e7f7e3c7035328d82b6d6e377eef289bb0c4105bdeb557fc93a833f994",
+      "license": "MPL-2.0",
+      "name": "symphonia-format-ogg",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "83713a97705d77bdef7cdbc0768fd6e5a54e4cd7e48d60a806ae85639e2c87c6",
+      "license": "MPL-2.0",
+      "name": "symphonia-metadata",
+      "source": "crates.io",
+      "version": "0.6.1"
+    },
+    {
+      "checksum": "5af6bc6d58f41f4f5107f0b58c2f128fd24531b104bc3ef13e1e50785994c63c",
+      "license": "MPL-2.0",
+      "name": "symphonia-opus",
+      "source": "crates.io",
+      "version": "0.1.3"
+    },
+    {
+      "checksum": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+      "license": "MIT OR Apache-2.0",
+      "name": "syn",
+      "source": "crates.io",
+      "version": "2.0.119"
+    },
+    {
+      "checksum": "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52",
+      "license": "MIT OR Apache-2.0",
+      "name": "thiserror",
+      "source": "crates.io",
+      "version": "1.0.69"
+    },
+    {
+      "checksum": "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1",
+      "license": "MIT OR Apache-2.0",
+      "name": "thiserror-impl",
+      "source": "crates.io",
+      "version": "1.0.69"
+    },
+    {
+      "checksum": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "name": "unicode-ident",
+      "source": "crates.io",
+      "version": "1.0.27"
+    }
+  ],
+  "schemaVersion": 1
+}

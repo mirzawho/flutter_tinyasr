@@ -47,24 +47,26 @@ fi
 
 python3 "$repo_root/scripts/check_upstream_lock.py" --source-dir "$source_dir"
 python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir"
-patch="$repo_root/native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
+patches_applied=1
 restore_patch() {
-  if git -C "$source_dir" apply --reverse --check "$patch"; then
-    git -C "$source_dir" apply --reverse "$patch"
+  if [[ "$patches_applied" == "1" ]]; then
+    python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir" --reverse
+    patches_applied=0
   else
-    echo "Could not restore the local upstream patch in $source_dir." >&2
     return 1
   fi
 }
 trap restore_patch EXIT
 
+cargo fetch --manifest-path "$source_dir/Cargo.toml" --locked
+
 # Keep the emitted machine code at the x86-64 baseline instead of enabling
 # features from whichever processor happens to run the build.
 export RUSTFLAGS="-C target-cpu=x86-64"
 cargo test --offline --manifest-path "$source_dir/Cargo.toml" \
-  --target "$target" --features c-api
+  --locked --target "$target" --features c-api
 cargo build --offline --manifest-path "$source_dir/Cargo.toml" \
-  --target "$target" --release --features c-api
+  --locked --target "$target" --release --features c-api
 
 artifact_dir="$repo_root/native/artifacts/linux-x86_64"
 mkdir -p "$artifact_dir"
@@ -74,6 +76,7 @@ exports_file="$artifact_dir/tinyasr.exports"
 version_script="$artifact_dir/tinyasr.map"
 required_symbols=(
   tinyasr_version
+  tinyasr_decode_audio
   tinyasr_load
   tinyasr_load_file
   tinyasr_set_para

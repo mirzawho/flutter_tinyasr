@@ -7,7 +7,9 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import tarfile
@@ -21,11 +23,14 @@ COMMON_FILES = (
     "LICENSING.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSES/GPL-3.0-or-later.txt",
+    "LICENSES/MPL-2.0.txt",
     "LICENSES/TinyASR-App-Store-Exception.md",
     "native/upstream/README.md",
     "native/upstream/NOTICE.md",
+    "native/upstream/rust-dependencies.json",
     "native/upstream/tinyasr.lock.json",
     "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+    "native/upstream/patches/0002-compressed-audio-decoder.patch",
     "scripts/apply_upstream_patches.py",
     "scripts/check_upstream_lock.py",
     "web/runtime/NOTICE.md",
@@ -89,6 +94,42 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def rust_crate_sources() -> dict[str, bytes]:
+    inventory_path = ROOT / "native/upstream/rust-dependencies.json"
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    packages = inventory.get("packages")
+    if not isinstance(packages, list) or not packages:
+        fail("Rust dependency inventory has no package entries")
+    cargo_home = pathlib.Path(
+        os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
+    )
+    result: dict[str, bytes] = {}
+    for package in packages:
+        if not isinstance(package, dict):
+            fail("Rust dependency inventory contains a malformed package")
+        name = package.get("name")
+        version = package.get("version")
+        expected = package.get("checksum")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[A-Za-z0-9.+_-]+", version)
+            or not isinstance(expected, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            fail("Rust dependency inventory contains an unsafe identity or checksum")
+        archive_name = f"{name}-{version}.crate"
+        matches = list((cargo_home / "registry/cache").glob(f"*/{archive_name}"))
+        if len(matches) != 1:
+            fail(f"exact crates.io source archive is missing or ambiguous: {archive_name}")
+        contents = matches[0].read_bytes()
+        if sha256(contents) != expected:
+            fail(f"crates.io source archive checksum mismatch: {archive_name}")
+        result[f"third-party/crates.io/{archive_name}"] = contents
+    return result
+
+
 def fail(message: str) -> None:
     raise ValueError(message)
 
@@ -120,6 +161,7 @@ def make_source_manifest(
     lock: dict[str, object],
     wrapper_files: dict[str, bytes],
     recipe_path: str,
+    crate_sources: dict[str, bytes],
 ) -> dict[str, object]:
     recipe_bytes = wrapper_files[recipe_path]
     return {
@@ -148,6 +190,10 @@ def make_source_manifest(
         "wrapperFiles": [
             {"path": path, "sha256": sha256(content)}
             for path, content in sorted(wrapper_files.items())
+        ],
+        "rustCrateSources": [
+            {"path": path, "sha256": sha256(content)}
+            for path, content in sorted(crate_sources.items())
         ],
         "licenseFiles": list(LICENSE_FILES),
     }
@@ -244,11 +290,36 @@ def verify_source_bundle(
             )
             if wrapper_paths != expected_wrapper_paths:
                 fail("source bundle wrapper inventory is incomplete or contains unreviewed files")
+            crate_sources = manifest.get("rustCrateSources")
+            if not isinstance(crate_sources, list):
+                fail("source bundle is missing the Rust crate source inventory")
+            crate_source_checksums: dict[str, str] = {}
+            for item in crate_sources:
+                if not isinstance(item, dict):
+                    fail("source bundle has a malformed Rust crate source record")
+                path = _safe_member(item.get("path", ""))
+                checksum = item.get("sha256")
+                if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+                    fail("source bundle has an invalid Rust crate source checksum")
+                if path in crate_source_checksums:
+                    fail("source bundle has duplicate Rust crate source records")
+                if path not in names or sha256(bundle.read(path)) != checksum:
+                    fail(f"source bundle is missing or mismatches Rust crate source {path}")
+                crate_source_checksums[path] = checksum
+            inventory_path = "wrapper/native/upstream/rust-dependencies.json"
+            inventory = json.loads(bundle.read(inventory_path))
+            expected_crate_checksums = {
+                "third-party/crates.io/{}-{}.crate".format(item["name"], item["version"]): item["checksum"]
+                for item in inventory["packages"]
+            }
+            if crate_source_checksums != expected_crate_checksums:
+                fail("source bundle Rust crate archives differ from the dependency inventory")
             expected_bundle_paths = {
                 "README.txt",
                 "source-manifest.json",
                 archive_path,
                 *(f"wrapper/{path}" for path in expected_wrapper_paths),
+                *expected_crate_checksums.keys(),
             }
             if names != expected_bundle_paths:
                 fail("source bundle archive contains missing or unreviewed paths")
@@ -316,6 +387,7 @@ def package_source_bundle(
         )
         for relative in wrapper_paths
     }
+    crate_sources = rust_crate_sources()
     artifact_bytes = artifact_path.read_bytes()
     upstream_commit = str(lock["commit"])
     upstream_archive_path = f"upstream/tinyasr-{upstream_commit}.tar"
@@ -342,12 +414,14 @@ def package_source_bundle(
         lock=lock,
         wrapper_files=wrapper_files,
         recipe_path=recipe_path,
+        crate_sources=crate_sources,
     )
     readme = (
         "TinyASR Corresponding Source\n"
         "=============================\n\n"
         f"This bundle contains the complete TinyASR runtime source at {upstream_commit},\n"
-        "including its checked-in Web build inputs, the exact local patch, the\n"
+        "including its checked-in Web build inputs, the exact local patches,\n"
+        "all locked crates.io source archives, the\n"
         "target-specific build recipe, wrapper source checksums,\n"
         "and applicable license/notice files. `source-manifest.json` binds these\n"
         "inputs to the runtime artifact SHA-256.\n\n"
@@ -366,6 +440,7 @@ def package_source_bundle(
             "README.txt": readme,
             "source-manifest.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8"),
             **{f"wrapper/{path}": content for path, content in wrapper_files.items()},
+            **crate_sources,
         }
         for name, content in sorted(entries.items()):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))

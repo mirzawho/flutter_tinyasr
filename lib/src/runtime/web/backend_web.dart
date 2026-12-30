@@ -2,6 +2,7 @@ import '../../errors/asr_exception.dart';
 import '../../language/pcm_language_backend.dart';
 import '../../logs/asr_log_event.dart';
 import '../../logs/local_asr_log_source.dart';
+import '../../transcribe/transcript.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../transcribe/transcription_backend.dart';
@@ -36,10 +37,31 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
     _modelStore.beginRecognition,
     startLiveSession: _modelStore.beginLiveRecognition,
+    decodeEncodedAudio:
+        (bytes, {required model, required format, cancellation}) async {
+          try {
+            final samples = await _modelStore.decodeAudio(
+              bytes,
+              model: model,
+              cancellation: cancellation,
+            );
+            _verifiedCompressedFormats.add(format);
+            _unsupportedCompressedFormats.remove(format);
+            return samples;
+          } on AsrException catch (error) {
+            if (error.code == AsrExceptionCode.unsupportedAudioFormat) {
+              _unsupportedCompressedFormats.add(format);
+            }
+            rethrow;
+          }
+        },
   );
   late final LanguageBackend _languageBackend = PcmLanguageBackend(_modelStore);
   int? _apiVersion;
   int? _effectiveThreads;
+  bool? _compressedAudioDecoderAvailable;
+  final Set<AudioFormat> _verifiedCompressedFormats = {};
+  final Set<AudioFormat> _unsupportedCompressedFormats = {};
   String? _selectedArtifact;
   String? _startupFailureCode;
   bool _startupAttempted = false;
@@ -118,6 +140,11 @@ final class _WebRuntimeBackend implements RuntimeBackend {
       wavInputStatus: readyStatus,
       pcmS16LeInputStatus: readyStatus,
       pcmF32LeInputStatus: readyStatus,
+      mp3InputStatus: _compressedStatus(readyStatus, AudioFormat.mp3),
+      aacM4aInputStatus: _compressedStatus(readyStatus, AudioFormat.aacM4a),
+      oggOpusInputStatus: _compressedStatus(readyStatus, AudioFormat.opusOgg),
+      webmOpusInputStatus: _compressedStatus(readyStatus, AudioFormat.opusWebM),
+      flacInputStatus: _compressedStatus(readyStatus, AudioFormat.flac),
       engineRevision: tinyAsrPinnedRevision,
       pinnedApiVersion: tinyAsrPinnedApiVersion,
       selectedArtifact: _selectedArtifact,
@@ -137,6 +164,23 @@ final class _WebRuntimeBackend implements RuntimeBackend {
     );
   }
 
+  CapabilityStatus _compressedStatus(
+    CapabilityStatus readiness,
+    AudioFormat format,
+  ) {
+    if (readiness == CapabilityStatus.unknown) return CapabilityStatus.unknown;
+    if (_compressedAudioDecoderAvailable != true) {
+      return CapabilityStatus.unsupported;
+    }
+    if (_verifiedCompressedFormats.contains(format)) {
+      return CapabilityStatus.supported;
+    }
+    if (_unsupportedCompressedFormats.contains(format)) {
+      return CapabilityStatus.unsupported;
+    }
+    return CapabilityStatus.unknown;
+  }
+
   void _runtimeStarting() {
     _startupAttempted = true;
     _startupInProgress = true;
@@ -151,6 +195,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
     _startupInProgress = false;
     _apiVersion = worker.apiVersion;
     _effectiveThreads = worker.effectiveThreads;
+    _compressedAudioDecoderAvailable = worker.compressedAudioDecoderAvailable;
     _selectedArtifact = worker.artifact;
     _startupFailureCode = null;
     _diagnostics.emit(

@@ -7,8 +7,10 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-7cf4562b4fc208c2';
+const WORKER_BUILD_ID = 'tinyasr-worker-c0f0cd15ab114e1e';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
+const MAX_COMPRESSED_AUDIO_BYTES = 16 * 1024 * 1024;
+const MAX_DECODED_AUDIO_SAMPLES = 16_000 * 60;
 const ERROR_BUFFER_BYTES = 2_048;
 
 let instanceId = null;
@@ -242,8 +244,67 @@ async function initialize(message) {
     wasmSha256,
     effectiveThreads: 1,
     artifact: 'tinyasr.wasm',
+    compressedAudioDecoderAvailable: typeof exports.tinyasr_decode_audio === 'function',
     memoryBytes: exports.memory.buffer.byteLength,
   };
+}
+
+function decodeAudio(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  if (typeof exports.tinyasr_decode_audio !== 'function') {
+    throw fail('unsupportedAudioFormat', 'This Web runtime does not include compressed audio decoding.');
+  }
+  const encoded = message.encoded;
+  if (!(encoded instanceof Uint8Array) || encoded.byteLength === 0) {
+    throw fail('invalidAudio', 'Encoded audio must be a non-empty byte array.');
+  }
+  if (encoded.byteLength > MAX_COMPRESSED_AUDIO_BYTES) {
+    throw fail('bufferOverflow', 'Encoded audio is over the 16 MiB complete-file limit.');
+  }
+
+  const encodedPointer = exports.tinyasr_alloc(encoded.byteLength);
+  const outputPointer = exports.tinyasr_alloc(MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+  const outputLengthPointer = exports.tinyasr_alloc(4);
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!encodedPointer || !outputPointer || !outputLengthPointer || !errorPointer) {
+    if (errorPointer) exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+    if (outputLengthPointer) exports.tinyasr_dealloc(outputLengthPointer, 4);
+    if (outputPointer) exports.tinyasr_dealloc(outputPointer, MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+    if (encodedPointer) exports.tinyasr_dealloc(encodedPointer, encoded.byteLength);
+    throw fail('insufficientStorage', 'TinyASR could not allocate its decoder buffers.');
+  }
+  try {
+    new Uint8Array(exports.memory.buffer, encodedPointer, encoded.byteLength).set(encoded);
+    new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+    const result = exports.tinyasr_decode_audio(
+      encodedPointer,
+      encoded.byteLength,
+      outputPointer,
+      MAX_DECODED_AUDIO_SAMPLES,
+      outputLengthPointer,
+      errorPointer,
+      ERROR_BUFFER_BYTES,
+    );
+    if (result !== 1) {
+      const code = result === -1 ? 'unsupportedAudioFormat'
+        : result === -3 ? 'bufferOverflow' : 'invalidAudio';
+      const fallback = result === -1 ? 'Audio container or codec is not supported.'
+        : result === -3 ? 'Encoded audio exceeds the complete-file decode limit.'
+        : 'Encoded audio is invalid or corrupt.';
+      throw fail(code, readCString(errorPointer) || fallback);
+    }
+    const outputLength = new DataView(exports.memory.buffer).getUint32(outputLengthPointer, true);
+    if (outputLength === 0 || outputLength > MAX_DECODED_AUDIO_SAMPLES) {
+      throw fail('nativeError', 'TinyASR returned decoded audio outside the supported bound.');
+    }
+    return { samples: new Float32Array(exports.memory.buffer, outputPointer, outputLength).slice() };
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+    exports.tinyasr_dealloc(outputLengthPointer, 4);
+    exports.tinyasr_dealloc(outputPointer, MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+    exports.tinyasr_dealloc(encodedPointer, encoded.byteLength);
+  }
 }
 
 function loadModel(message) {
@@ -741,6 +802,7 @@ async function dispatch(message) {
   checkMessage(message);
   switch (message.method) {
     case 'initialize': return initialize(message);
+    case 'decodeAudio': return decodeAudio(message);
     case 'loadModel': return loadModel(message);
     case 'loadLanguageModel': return loadLanguageModel(message);
     case 'detectLanguage': return detectLanguage(message);

@@ -7,7 +7,8 @@ import '../model/asr_model.dart';
 
 enum PcmEncoding { s16le, f32le }
 
-enum AudioFormat { wav }
+/// Container and codec pairs accepted for a complete encoded audio input.
+enum AudioFormat { wav, mp3, aacM4a, opusOgg, opusWebM, flac }
 
 enum DownloadPhase { downloading, verifying, extracting, installing }
 

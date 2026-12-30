@@ -7,6 +7,7 @@ import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../model/storage/native_model_storage.dart';
 import '../../language/pcm_language_backend.dart';
+import '../../transcribe/transcript.dart';
 import '../../transcribe/transcription_backend.dart';
 import 'native_model_store.dart';
 import 'native_worker.dart';
@@ -54,11 +55,31 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
     _modelStore.beginRecognition,
     startLiveSession: _modelStore.beginLiveRecognition,
+    decodeEncodedAudio:
+        (bytes, {required model, required format, cancellation}) async {
+          try {
+            final samples = await (await _ensureWorker()).decodeAudio(
+              bytes,
+              cancellation: cancellation,
+            );
+            _verifiedCompressedFormats.add(format);
+            _unsupportedCompressedFormats.remove(format);
+            return samples;
+          } on AsrException catch (error) {
+            if (error.code == AsrExceptionCode.unsupportedAudioFormat) {
+              _unsupportedCompressedFormats.add(format);
+            }
+            rethrow;
+          }
+        },
   );
   late final LanguageBackend _languageBackend = PcmLanguageBackend(_modelStore);
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;
   int? _runtimeApiVersion;
+  bool? _compressedAudioDecoderAvailable;
+  final Set<AudioFormat> _verifiedCompressedFormats = {};
+  final Set<AudioFormat> _unsupportedCompressedFormats = {};
   Object? _workerStartupFailure;
   bool _workerStarting = false;
   Future<void>? _disposeFuture;
@@ -91,6 +112,13 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
     final apiVersion = _runtimeApiVersion;
     final failure = _workerStartupFailure;
     final compatible = apiVersion == tinyAsrApiVersion;
+    CapabilityStatus compressedStatus(AudioFormat format) => _compressedStatus(
+      apiCompatible: compatible,
+      decoderAvailable: _compressedAudioDecoderAvailable,
+      verifiedFormats: _verifiedCompressedFormats,
+      unsupportedFormats: _unsupportedCompressedFormats,
+      format: format,
+    );
     final state = apiVersion == null
         ? (failure != null
               ? RuntimeState.unavailable
@@ -112,6 +140,21 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
         wavInputStatus: CapabilityStatus.unknown,
         pcmS16LeInputStatus: CapabilityStatus.unknown,
         pcmF32LeInputStatus: CapabilityStatus.unknown,
+        mp3InputStatus: failure == null
+            ? CapabilityStatus.unknown
+            : CapabilityStatus.unsupported,
+        aacM4aInputStatus: failure == null
+            ? CapabilityStatus.unknown
+            : CapabilityStatus.unsupported,
+        oggOpusInputStatus: failure == null
+            ? CapabilityStatus.unknown
+            : CapabilityStatus.unsupported,
+        webmOpusInputStatus: failure == null
+            ? CapabilityStatus.unknown
+            : CapabilityStatus.unsupported,
+        flacInputStatus: failure == null
+            ? CapabilityStatus.unknown
+            : CapabilityStatus.unsupported,
         reason: _workerStartupFailure == null
             ? 'The native runtime has not been initialized; runtime.info() does not start a worker.'
             : 'The native TinyASR artifact, required symbols, or API version is unavailable.',
@@ -143,6 +186,11 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       pcmF32LeInputStatus: compatible
           ? CapabilityStatus.supported
           : CapabilityStatus.unsupported,
+      mp3InputStatus: compressedStatus(AudioFormat.mp3),
+      aacM4aInputStatus: compressedStatus(AudioFormat.aacM4a),
+      oggOpusInputStatus: compressedStatus(AudioFormat.opusOgg),
+      webmOpusInputStatus: compressedStatus(AudioFormat.opusWebM),
+      flacInputStatus: compressedStatus(AudioFormat.flac),
       apiVersion: apiVersion,
       runtimeVersion: 'TinyASR C API $apiVersion',
       reason: apiVersion == tinyAsrApiVersion
@@ -171,10 +219,12 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       );
       worker = await NativeWorkerClient.start();
       final apiVersion = await worker.apiVersion();
-      _runtimeApiVersion = apiVersion;
       if (apiVersion != tinyAsrApiVersion) {
         throw _IncompatibleNativeApi(apiVersion);
       }
+      final decoderAvailable = await worker.hasCompressedAudioDecoder();
+      _runtimeApiVersion = apiVersion;
+      _compressedAudioDecoderAvailable = decoderAvailable;
       _worker = worker;
       _workerStarting = false;
       _diagnostics.emit(
@@ -237,6 +287,21 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
     }
     if (firstFailure != null) throw firstFailure;
   }
+}
+
+CapabilityStatus _compressedStatus({
+  required bool apiCompatible,
+  required bool? decoderAvailable,
+  required Set<AudioFormat> verifiedFormats,
+  required Set<AudioFormat> unsupportedFormats,
+  required AudioFormat format,
+}) {
+  if (!apiCompatible || decoderAvailable == false) {
+    return CapabilityStatus.unsupported;
+  }
+  if (verifiedFormats.contains(format)) return CapabilityStatus.supported;
+  if (unsupportedFormats.contains(format)) return CapabilityStatus.unsupported;
+  return CapabilityStatus.unknown;
 }
 
 final class _IncompatibleNativeApi implements Exception {

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import json
 import pathlib
 import subprocess
 import sys
@@ -182,6 +183,23 @@ def main() -> int:
                     raise ValueError(
                         "Pinned FLEURS Persian sample was not found in its test archive."
                     )
+
+    audio_fixture_dir = ROOT / "test/fixtures/audio"
+    audio_manifest = json.loads((audio_fixture_dir / "manifest.json").read_text())
+    for fixture in audio_manifest["fixtures"]:
+        source_path = audio_fixture_dir / fixture["file"]
+        write_verified(
+            output / fixture["file"],
+            source_path.read_bytes(),
+            fixture["sha256"],
+        )
+    for fixture in audio_manifest.get("rejectionFixtures", []):
+        source_path = audio_fixture_dir / fixture["file"]
+        write_verified(
+            output / fixture["file"],
+            source_path.read_bytes(),
+            fixture["sha256"],
+        )
 
     print(
         "Provisioned pinned TinyASR API 10, TinyLID and TinyPar models with English/Persian FLEURS "

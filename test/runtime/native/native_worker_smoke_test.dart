@@ -375,6 +375,11 @@ void main() {
         expect(runtimeInfo.requestedThreads, isNull);
         expect(runtimeInfo.effectiveThreads, isNull);
         expect(runtimeInfo.recognizerModelStatus, CapabilityStatus.supported);
+        expect(runtimeInfo.mp3InputStatus, CapabilityStatus.unknown);
+        expect(runtimeInfo.aacM4aInputStatus, CapabilityStatus.unknown);
+        expect(runtimeInfo.oggOpusInputStatus, CapabilityStatus.unknown);
+        expect(runtimeInfo.webmOpusInputStatus, CapabilityStatus.unknown);
+        expect(runtimeInfo.flacInputStatus, CapabilityStatus.unknown);
         expect(model.languages, containsAll(['en', 'fa']));
         final progress = <TranscriptionProgress>[];
         final wordBatches = <List<TranscriptWord>>[];
@@ -435,6 +440,130 @@ void main() {
         expect(progress, isNotEmpty);
         expect(progress.last.fraction, 1);
         expect(fromFile.hasSpeech, isNull);
+
+        const compressedFixtures = <(AudioFormat, String)>[
+          (AudioFormat.mp3, 'fleurs_en_test.mp3'),
+          (AudioFormat.aacM4a, 'fleurs_en_test.m4a'),
+          (AudioFormat.opusOgg, 'fleurs_en_test.opus.ogg'),
+          (AudioFormat.opusWebM, 'fleurs_en_test.opus.webm'),
+          (AudioFormat.flac, 'fleurs_en_test.flac'),
+        ];
+        for (final (format, fileName) in compressedFixtures) {
+          final compressedPath =
+              '${directory.path}${Platform.pathSeparator}$fileName';
+          final compressedBytes = await File(compressedPath).readAsBytes();
+          final compressedFromFile = await asr.transcribe.fromFile(
+            XFile.fileSystem(path: compressedPath),
+            model: model,
+            language: 'en',
+          );
+          final compressedFromPath = await asr.transcribe.fromPath(
+            compressedPath,
+            model: model,
+            language: 'en',
+          );
+          final compressedFromBytes = await asr.transcribe.fromBytes(
+            compressedBytes,
+            model: model,
+            language: 'en',
+            format: format,
+          );
+          expect(compressedFromPath.text, compressedFromFile.text);
+          expect(
+            _wordIdentity(compressedFromPath.words),
+            _wordIdentity(compressedFromFile.words),
+          );
+          expect(
+            compressedFromFile.text,
+            isNotEmpty,
+            reason: '$fileName did not produce recognized speech',
+          );
+          expect(compressedFromBytes.text, compressedFromFile.text);
+          expect(
+            _wordIdentity(compressedFromBytes.words),
+            _wordIdentity(compressedFromFile.words),
+          );
+          expect(
+            (compressedFromFile.audioDuration - fromFile.audioDuration)
+                .inMilliseconds
+                .abs(),
+            lessThanOrEqualTo(10),
+            reason: '$fileName duration differs from the WAV reference',
+          );
+          final afterDecode = await asr.runtime.info();
+          expect(
+            _compressedStatus(afterDecode, format),
+            CapabilityStatus.supported,
+            reason: '$fileName was decoded on the running native candidate',
+          );
+        }
+
+        final flacBytes = await File(
+          '${directory.path}${Platform.pathSeparator}fleurs_en_test.flac',
+        ).readAsBytes();
+        final truncatedFlac = Uint8List.sublistView(flacBytes, 0, 16);
+        final corruptFlac = Uint8List.fromList(flacBytes)
+          ..setRange(5, 8, const [0x7f, 0xff, 0xff]);
+        for (final malformed in [truncatedFlac, corruptFlac]) {
+          await expectLater(
+            asr.transcribe.fromBytes(
+              malformed,
+              model: model,
+              language: 'en',
+              format: AudioFormat.flac,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.invalidAudio,
+              ),
+            ),
+          );
+        }
+
+        final mp3Bytes = await File(
+          '${directory.path}${Platform.pathSeparator}fleurs_en_test.mp3',
+        ).readAsBytes();
+        await expectLater(
+          asr.transcribe.fromBytes(
+            mp3Bytes,
+            model: model,
+            language: 'en',
+            format: AudioFormat.flac,
+          ),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.invalidAudio,
+            ),
+          ),
+        );
+
+        for (final fileName in [
+          'reject_three_channel.flac',
+          'reject_4khz.flac',
+        ]) {
+          final unsupported = await File(
+            '${directory.path}${Platform.pathSeparator}$fileName',
+          ).readAsBytes();
+          await expectLater(
+            asr.transcribe.fromBytes(
+              unsupported,
+              model: model,
+              language: 'en',
+              format: AudioFormat.flac,
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.unsupportedAudioFormat,
+              ),
+            ),
+          );
+        }
 
         final persianTranscript = await asr.transcribe.fromBytes(
           persianWavBytes,
@@ -877,6 +1006,16 @@ void main() {
     skip: skipReason,
   );
 }
+
+CapabilityStatus _compressedStatus(RuntimeInfo info, AudioFormat format) =>
+    switch (format) {
+      AudioFormat.mp3 => info.mp3InputStatus,
+      AudioFormat.aacM4a => info.aacM4aInputStatus,
+      AudioFormat.opusOgg => info.oggOpusInputStatus,
+      AudioFormat.opusWebM => info.webmOpusInputStatus,
+      AudioFormat.flac => info.flacInputStatus,
+      AudioFormat.wav => info.wavInputStatus,
+    };
 
 Future<T> _withRealHttp<T>(Future<T> Function() action) async {
   final previousOverrides = HttpOverrides.current;
