@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
+import 'audio_picker_limits.dart';
 import 'picked_audio.dart';
 
 Future<PickedAudio?> pickWavAudio() async {
@@ -14,7 +15,11 @@ Future<PickedAudio?> pickWavAudio() async {
   );
   if (path == null) return null;
   final file = File(path);
-  final bytes = await file.readAsBytes();
+  final size = await file.length();
+  final bytes = await readPickedAudioBytes(
+    expectedSize: size,
+    read: file.readAsBytes,
+  );
   return PickedAudio(
     name: path.split(Platform.pathSeparator).last,
     bytes: bytes,

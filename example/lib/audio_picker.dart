@@ -5,5 +5,6 @@ import 'audio_picker_stub.dart'
     as platform;
 
 export 'picked_audio.dart';
+export 'audio_picker_limits.dart';
 
 Future<PickedAudio?> pickWavAudio() => platform.pickWavAudio();

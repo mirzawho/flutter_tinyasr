@@ -287,7 +287,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _showMessage('Could not read this file. Choose a local WAV file.');
         return;
       }
-      if (bytes.length > 100 * 1024 * 1024) {
+      if (bytes.length > maxPickedAudioBytes) {
         _showMessage('This example accepts WAV files up to 100 MiB.');
         return;
       }
@@ -304,7 +304,11 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _operationError = null;
       });
     } on Object catch (error) {
-      _showMessage('File access failed: ${_friendlyError(error)}');
+      _showMessage(
+        error is PickedAudioTooLargeException
+            ? error.toString()
+            : 'File access failed: ${_friendlyError(error)}',
+      );
     }
   }
 

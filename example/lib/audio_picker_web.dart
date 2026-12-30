@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'audio_picker_limits.dart';
 import 'picked_audio.dart';
 
 Future<PickedAudio?> pickWavAudio() {
@@ -43,15 +44,18 @@ Future<PickedAudio?> pickWavAudio() {
           if (!result.isCompleted) result.complete(null);
           return;
         }
-        final buffer = await file.arrayBuffer().toDart;
+        final size = file.size.toInt();
+        final bytes = await readPickedAudioBytes(
+          expectedSize: size,
+          read: () async {
+            final buffer = await file.arrayBuffer().toDart;
+            return Uint8List.view(buffer.toDart);
+          },
+        );
         if (!result.isCompleted) {
           cleanup();
           result.complete(
-            PickedAudio(
-              name: file.name,
-              bytes: Uint8List.view(buffer.toDart),
-              size: file.size.toInt(),
-            ),
+            PickedAudio(name: file.name, bytes: bytes, size: bytes.length),
           );
         }
       } on Object catch (error, stackTrace) {
