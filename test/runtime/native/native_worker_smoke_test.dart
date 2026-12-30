@@ -9,7 +9,12 @@ import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart'
-    show FlutterASR, ModelKind, ModelSourceKind;
+    show
+        AsrSnapshot,
+        FlutterASR,
+        ModelKind,
+        ModelLifecycleState,
+        ModelSourceKind;
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/logs/local_asr_log_source.dart';
@@ -376,6 +381,48 @@ void main() {
         expect(runtimeInfo.effectiveThreads, isNull);
         expect(runtimeInfo.recognizerModelStatus, CapabilityStatus.supported);
         expect(model.languages, containsAll(['en', 'fa']));
+
+        final loadedSnapshot = await asr.monitor.snapshot(model: model);
+        expect(loadedSnapshot.models.single.state, ModelLifecycleState.loaded);
+        expect(loadedSnapshot.models.single.isLoaded, isTrue);
+        expect(loadedSnapshot.models.single.activeSessions, 0);
+        expect(loadedSnapshot.models.single.loadDuration, isNotNull);
+        expect(loadedSnapshot.process.memoryBytes, isNull);
+        expect(loadedSnapshot.device.cpuCores, isNull);
+
+        final activeInput = StreamController<Uint8List>();
+        final activeSubscription = asr.transcribe
+            .stream(
+              activeInput.stream,
+              model: model,
+              language: 'en',
+              sampleRate: 16000,
+              channels: 1,
+            )
+            .listen((_) {});
+        AsrSnapshot? activeSnapshot;
+        final activeDeadline = Stopwatch()..start();
+        while (activeDeadline.elapsed < const Duration(seconds: 3)) {
+          final snapshot = await asr.monitor.snapshot(model: model);
+          if (snapshot.activeOperationCount == 1 &&
+              snapshot.models.single.activeSessions == 1) {
+            activeSnapshot = snapshot;
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(activeSnapshot, isNotNull);
+        expect(
+          activeSnapshot!.activeTranscriptions.single.elapsedDuration,
+          isNotNull,
+        );
+        await activeSubscription.cancel();
+        await activeInput.close();
+        final cancelledSnapshot = await asr.monitor.snapshot(model: model);
+        expect(cancelledSnapshot.activeOperationCount, 0);
+        expect(cancelledSnapshot.models.single.activeSessions, 0);
+        expect(cancelledSnapshot.models.single.totalTranscriptions, 0);
+
         final progress = <TranscriptionProgress>[];
         final wordBatches = <List<TranscriptWord>>[];
         final fromFile = await asr.transcribe.fromFile(
@@ -435,6 +482,10 @@ void main() {
         expect(progress, isNotEmpty);
         expect(progress.last.fraction, 1);
         expect(fromFile.hasSpeech, isNull);
+        final completedSnapshot = await asr.monitor.snapshot(model: model);
+        expect(completedSnapshot.activeOperationCount, 0);
+        expect(completedSnapshot.models.single.activeSessions, 0);
+        expect(completedSnapshot.models.single.totalTranscriptions, 5);
 
         final persianTranscript = await asr.transcribe.fromBytes(
           persianWavBytes,
@@ -787,6 +838,10 @@ void main() {
             ),
           ),
         );
+        await asr.model.unload(model);
+        final unloadedSnapshot = await asr.monitor.snapshot(model: model);
+        expect(unloadedSnapshot.models.single.isLoaded, isFalse);
+        expect(unloadedSnapshot.models.single.state, ModelLifecycleState.idle);
       } finally {
         await asr.dispose();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

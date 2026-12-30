@@ -752,6 +752,10 @@ final class WebWorkerClient {
     }
   }
 
+  Future<int?> readWasmLinearMemoryBytes() async {
+    return _wasmMemoryBytesAfterLoad ?? _initialWasmMemoryBytes;
+  }
+
   Future<void> _cancelRecognition(
     WebWorkerRecognitionHandle recognition,
   ) async {
@@ -973,6 +977,10 @@ final class WebWorkerClient {
         ),
       );
       return;
+    }
+    final memoryBytes = decoded['memoryBytes'];
+    if (memoryBytes is int && memoryBytes > 0) {
+      _wasmMemoryBytesAfterLoad = memoryBytes;
     }
     if (decoded['ok'] == true) {
       _pending.remove(id);

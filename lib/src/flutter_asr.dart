@@ -14,6 +14,7 @@ import 'logs/local_asr_log_source.dart';
 import 'licensing/license_registry.dart';
 import 'model/asr_model.dart';
 import 'monitor/asr_snapshot.dart';
+import 'monitor/monitoring_source.dart';
 import 'runtime/backend_stub.dart'
     if (dart.library.io) 'runtime/native/backend_native.dart'
     if (dart.library.js_interop) 'runtime/web/backend_web.dart'
@@ -29,7 +30,7 @@ typedef _StreamGuard = Stream<T> Function<T>(
 typedef _ModelGuard = void Function(AsrModel model);
 
 final class FlutterASR {
-  FlutterASR() : _ownerToken = Object() {
+  FlutterASR() : _ownerToken = Object(), _monitoring = MonitoringRegistry() {
     registerFlutterTinyAsrLicenses();
     _logSource = LocalAsrLogSource();
     _diagnostics = AsrDiagnostics(_logSource);
@@ -41,10 +42,17 @@ final class FlutterASR {
     if (!identical(_backend.ownerToken, _ownerToken)) {
       throw StateError('The runtime backend did not retain its owner token.');
     }
+    _metrics = LifecycleMetricsSource(
+      platform: _backend.metrics,
+      models: _backend.modelStore,
+      registry: _monitoring,
+    );
     _initializeNamespaces();
   }
 
   final Object _ownerToken;
+  final MonitoringRegistry _monitoring;
+  late final LifecycleMetricsSource _metrics;
   late final LocalAsrLogSource _logSource;
   late final AsrDiagnostics _diagnostics;
   late final RuntimeBackend _backend;
@@ -66,6 +74,7 @@ final class FlutterASR {
       _ensureModelOwned,
       _diagnostics,
       _backend.kind.name,
+      _monitoring,
     );
     transcribe = TranscriptionNamespace._(
       _backend.transcriber,
@@ -75,6 +84,7 @@ final class FlutterASR {
       _ensureModelOwned,
       _diagnostics,
       _backend.kind.name,
+      _monitoring,
     );
     language = LanguageNamespace._(
       _backend.languages,
@@ -83,9 +93,10 @@ final class FlutterASR {
       _ensureModelOwned,
       _diagnostics,
       _backend.kind.name,
+      _monitoring,
     );
     monitor = MonitorNamespace._(
-      _backend.metrics,
+      _metrics,
       _ensureActive,
       _guardStream,
       _ensureModelOwned,
@@ -219,6 +230,7 @@ final class AsrModelNamespace {
     this._ensureModelOwned,
     this._diagnostics,
     this._backend,
+    this._monitoring,
   );
 
   final ModelStore _store;
@@ -226,12 +238,14 @@ final class AsrModelNamespace {
   final _ModelGuard _ensureModelOwned;
   final AsrDiagnostics _diagnostics;
   final String _backend;
+  final MonitoringRegistry _monitoring;
 
   Future<List<AsrModel>> all() async {
     _ensureActive();
     final models = await _store.all();
     for (final model in models) {
       _ensureModelOwned(model);
+      _monitoring.observe(model);
     }
     return models;
   }
@@ -240,6 +254,7 @@ final class AsrModelNamespace {
     _ensureActive();
     final model = await _store.get(id);
     _ensureModelOwned(model);
+    _monitoring.observe(model);
     return model;
   }
 
@@ -265,6 +280,7 @@ final class AsrModelNamespace {
       ),
     );
     _ensureModelOwned(model);
+    _monitoring.observe(model);
     return model;
   }
 
@@ -309,6 +325,7 @@ final class AsrModelNamespace {
       ),
     );
     _ensureModelOwned(model);
+    _monitoring.observe(model);
     return model;
   }
 
@@ -319,17 +336,33 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _diagnostics.run(
-      component: AsrLogComponent.model,
-      started: AsrLogEventCode.modelLoadStarted,
-      completed: AsrLogEventCode.modelLoaded,
-      failed: AsrLogEventCode.modelLoadFailed,
-      backend: _backend,
-      operation: () =>
-          _store.load(file, vad: vad, id: id, cancellation: cancellation),
-    );
-    _ensureModelOwned(model);
-    return model;
+    if (id != null) _monitoring.beginLoadingById(id);
+    final timer = Stopwatch()..start();
+    try {
+      final model = await _diagnostics.run(
+        component: AsrLogComponent.model,
+        started: AsrLogEventCode.modelLoadStarted,
+        completed: AsrLogEventCode.modelLoaded,
+        failed: AsrLogEventCode.modelLoadFailed,
+        backend: _backend,
+        operation: () =>
+            _store.load(file, vad: vad, id: id, cancellation: cancellation),
+      );
+      _ensureModelOwned(model);
+      _monitoring.finishLoading(model, timer.elapsed);
+      return model;
+    } on Object catch (error) {
+      if (id != null) {
+        if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
+          _monitoring.cancelLoadingById(id);
+        } else {
+          _monitoring.failLoadingById(id);
+        }
+      }
+      rethrow;
+    } finally {
+      timer.stop();
+    }
   }
 
   Future<AsrModel> loadFromAsset(
@@ -340,22 +373,38 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    final model = await _diagnostics.run(
-      component: AsrLogComponent.model,
-      started: AsrLogEventCode.modelLoadStarted,
-      completed: AsrLogEventCode.modelLoaded,
-      failed: AsrLogEventCode.modelLoadFailed,
-      backend: _backend,
-      operation: () => _store.loadFromAsset(
-        assetKey,
-        vadAssetKey: vadAssetKey,
-        package: package,
-        id: id,
-        cancellation: cancellation,
-      ),
-    );
-    _ensureModelOwned(model);
-    return model;
+    if (id != null) _monitoring.beginLoadingById(id);
+    final timer = Stopwatch()..start();
+    try {
+      final model = await _diagnostics.run(
+        component: AsrLogComponent.model,
+        started: AsrLogEventCode.modelLoadStarted,
+        completed: AsrLogEventCode.modelLoaded,
+        failed: AsrLogEventCode.modelLoadFailed,
+        backend: _backend,
+        operation: () => _store.loadFromAsset(
+          assetKey,
+          vadAssetKey: vadAssetKey,
+          package: package,
+          id: id,
+          cancellation: cancellation,
+        ),
+      );
+      _ensureModelOwned(model);
+      _monitoring.finishLoading(model, timer.elapsed);
+      return model;
+    } on Object catch (error) {
+      if (id != null) {
+        if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
+          _monitoring.cancelLoadingById(id);
+        } else {
+          _monitoring.failLoadingById(id);
+        }
+      }
+      rethrow;
+    } finally {
+      timer.stop();
+    }
   }
 
   Future<List<AsrModel>> installed() async {
@@ -363,6 +412,7 @@ final class AsrModelNamespace {
     final models = await _store.installed();
     for (final model in models) {
       _ensureModelOwned(model);
+      _monitoring.observe(model);
     }
     return models;
   }
@@ -372,35 +422,67 @@ final class AsrModelNamespace {
     return _store.isInstalled(id);
   }
 
-  Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) {
+  Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) async {
     _ensureModelOwned(model);
-    return _diagnostics.run(
-      component: AsrLogComponent.model,
-      started: AsrLogEventCode.modelWarmupStarted,
-      completed: AsrLogEventCode.modelWarmed,
-      failed: AsrLogEventCode.modelWarmupFailed,
-      modelId: _safeModelId(model),
-      backend: _backend,
-      operation: () => _store.warmup(model, cancellation: cancellation),
-    );
+    final before = await _store.get(model.id);
+    _monitoring.observe(before);
+    if (before.isLoaded) return;
+    _monitoring.beginLoading(before);
+    final timer = Stopwatch()..start();
+    try {
+      await _diagnostics.run(
+        component: AsrLogComponent.model,
+        started: AsrLogEventCode.modelWarmupStarted,
+        completed: AsrLogEventCode.modelWarmed,
+        failed: AsrLogEventCode.modelWarmupFailed,
+        modelId: _safeModelId(model),
+        backend: _backend,
+        operation: () => _store.warmup(model, cancellation: cancellation),
+      );
+      _monitoring.finishLoading(before, timer.elapsed);
+    } on Object catch (error) {
+      if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
+        _monitoring.cancelLoading(before);
+      } else {
+        _monitoring.failLoading(before);
+      }
+      rethrow;
+    } finally {
+      timer.stop();
+    }
   }
 
-  Future<void> unload(AsrModel model) {
+  Future<void> unload(AsrModel model) async {
     _ensureModelOwned(model);
-    return _diagnostics.run(
-      component: AsrLogComponent.model,
-      started: AsrLogEventCode.modelUnloadStarted,
-      completed: AsrLogEventCode.modelUnloaded,
-      failed: AsrLogEventCode.modelUnloadFailed,
-      modelId: _safeModelId(model),
-      backend: _backend,
-      operation: () => _store.unload(model),
-    );
+    final before = await _store.get(model.id);
+    _monitoring.observe(before);
+    _monitoring.beginUnloading(before);
+    try {
+      await _diagnostics.run(
+        component: AsrLogComponent.model,
+        started: AsrLogEventCode.modelUnloadStarted,
+        completed: AsrLogEventCode.modelUnloaded,
+        failed: AsrLogEventCode.modelUnloadFailed,
+        modelId: _safeModelId(model),
+        backend: _backend,
+        operation: () => _store.unload(model),
+      );
+      _monitoring.finishUnloading(model);
+    } on Object {
+      AsrModel current = before;
+      try {
+        current = await _store.get(model.id);
+      } on Object {
+        // Restore the last known state if the store cannot be read here.
+      }
+      _monitoring.restoreAfterFailedUnloading(current);
+      rethrow;
+    }
   }
 
-  Future<void> remove(String id) {
+  Future<void> remove(String id) async {
     _ensureActive();
-    return _diagnostics.run(
+    await _diagnostics.run(
       component: AsrLogComponent.model,
       started: AsrLogEventCode.modelRemoveStarted,
       completed: AsrLogEventCode.modelRemoved,
@@ -409,6 +491,7 @@ final class AsrModelNamespace {
       backend: _backend,
       operation: () => _store.remove(id),
     );
+    _monitoring.removeModel(id);
   }
 }
 
@@ -416,6 +499,17 @@ String? _safeModelId(AsrModel model) =>
     model.sourceKind == ModelSourceKind.catalog
     ? safeCatalogModelId(model.id)
     : null;
+
+TranscriptionOptions _withProgress(
+  TranscriptionOptions options,
+  TranscriptionProgressCallback callback,
+) => TranscriptionOptions(
+  onWords: options.onWords,
+  onProgress: callback,
+  cancellation: options.cancellation,
+  context: options.context,
+  paragraphModel: options.paragraphModel,
+);
 
 final class TranscriptionNamespace {
   TranscriptionNamespace._(
@@ -426,6 +520,7 @@ final class TranscriptionNamespace {
     this._ensureModelOwned,
     this._diagnostics,
     this._backendName,
+    this._monitoring,
   );
 
   final TranscriptionBackend _backend;
@@ -435,12 +530,13 @@ final class TranscriptionNamespace {
   final _ModelGuard _ensureModelOwned;
   final AsrDiagnostics _diagnostics;
   final String _backendName;
+  final MonitoringRegistry _monitoring;
 
-  Future<Transcript> _withModelUse(
+  Future<T> _withModelUse<T>(
     AsrModel model,
-    Future<Transcript> Function(AsrModel loadedModel) operation,
+    Future<T> Function(AsrModel loadedModel) operation,
   ) async {
-    final lease = await _modelStore.acquireForOperation(model);
+    final lease = await _monitoring.acquireModelUse(_modelStore, model);
     try {
       final loadedModel = model.isInstalled || model.isLoaded
           ? await _modelStore.get(model.id)
@@ -451,17 +547,15 @@ final class TranscriptionNamespace {
     }
   }
 
-  Future<Transcript> _withTranscriptionModelUses(
+  Future<T> _withTranscriptionModelUses<T>(
     AsrModel model,
     AsrModel? paragraphModel,
-    Future<Transcript> Function(
-      AsrModel loadedModel,
-      AsrModel? loadedParagraphModel,
-    )
+    Future<T> Function(AsrModel loadedModel, AsrModel? loadedParagraphModel)
     operation,
   ) => _withModelUse(model, (loadedModel) async {
     if (paragraphModel == null) return operation(loadedModel, null);
-    final paragraphLease = await _modelStore.acquireForOperation(
+    final paragraphLease = await _monitoring.acquireModelUse(
+      _modelStore,
       paragraphModel,
     );
     try {
@@ -511,6 +605,49 @@ final class TranscriptionNamespace {
   }
 
   Future<Transcript> _transcribe(
+    AudioSource source, {
+    required String monitoringOperationId,
+    required AsrModel model,
+    required String language,
+    AsrModel? languageModel,
+    List<String>? candidates,
+    TranscriptionOptions options = const TranscriptionOptions(),
+  }) async {
+    _monitoring.markOperationActive(monitoringOperationId);
+    final monitoredOptions = _withProgress(options, (progress) {
+      _monitoring.updateOperation(monitoringOperationId, progress);
+      options.onProgress?.call(progress);
+    });
+    return _transcribeImpl(
+      source,
+      model: model,
+      language: language,
+      languageModel: languageModel,
+      candidates: candidates,
+      options: monitoredOptions,
+    );
+  }
+
+  Future<Transcript> _runMonitoredTranscription(
+    AsrModel model,
+    String language,
+    Future<Transcript> Function(String operationId) run,
+  ) async {
+    final operationId = _monitoring.beginOperation(
+      model,
+      language: language == 'auto' ? null : language,
+    );
+    try {
+      final result = await run(operationId);
+      _monitoring.finishOperation(operationId, successful: true);
+      return result;
+    } on Object {
+      _monitoring.finishOperation(operationId, successful: false);
+      rethrow;
+    }
+  }
+
+  Future<Transcript> _transcribeImpl(
     AudioSource source, {
     required AsrModel model,
     required String language,
@@ -582,7 +719,7 @@ final class TranscriptionNamespace {
         'The selected recognizer did not expose language metadata.',
       );
     }
-    final lease = await _modelStore.acquireForOperation(languageModel);
+    final lease = await _monitoring.acquireModelUse(_modelStore, languageModel);
     try {
       final loadedLid = await _modelStore.get(languageModel.id);
       if (loadedLid.kind != ModelKind.languageIdentification) {
@@ -649,7 +786,7 @@ final class TranscriptionNamespace {
 
     unawaited(() async {
       try {
-        lease = await _modelStore.acquireForOperation(model);
+        lease = await _monitoring.acquireModelUse(_modelStore, model);
         if (cancelled) {
           await releaseLease();
           return;
@@ -711,24 +848,29 @@ final class TranscriptionNamespace {
             allowUnknownLanguages: true,
           )
         : candidates;
-    return _diagnostics.run(
-      component: AsrLogComponent.transcription,
-      started: AsrLogEventCode.taskStarted,
-      completed: AsrLogEventCode.taskCompleted,
-      failed: AsrLogEventCode.taskFailed,
-      modelId: _safeModelId(model),
-      backend: _backendName,
-      operation: () => _withTranscriptionModelUses(
-        model,
-        effectiveOptions.paragraphModel,
-        (loadedModel, loadedParagraphModel) => _transcribe(
-          FileAudioSource(file),
-          model: loadedModel,
-          language: language,
-          languageModel: languageModel,
-          candidates: selectedCandidates,
-          options: effectiveOptions.withRecognitionSettings(
-            paragraphModel: loadedParagraphModel,
+    return _runMonitoredTranscription(
+      model,
+      language,
+      (operationId) => _diagnostics.run(
+        component: AsrLogComponent.transcription,
+        started: AsrLogEventCode.taskStarted,
+        completed: AsrLogEventCode.taskCompleted,
+        failed: AsrLogEventCode.taskFailed,
+        modelId: _safeModelId(model),
+        backend: _backendName,
+        operation: () => _withTranscriptionModelUses(
+          model,
+          effectiveOptions.paragraphModel,
+          (loadedModel, loadedParagraphModel) => _transcribe(
+            FileAudioSource(file),
+            monitoringOperationId: operationId,
+            model: loadedModel,
+            language: language,
+            languageModel: languageModel,
+            candidates: selectedCandidates,
+            options: effectiveOptions.withRecognitionSettings(
+              paragraphModel: loadedParagraphModel,
+            ),
           ),
         ),
       ),
@@ -762,24 +904,29 @@ final class TranscriptionNamespace {
             allowUnknownLanguages: true,
           )
         : candidates;
-    return _diagnostics.run(
-      component: AsrLogComponent.transcription,
-      started: AsrLogEventCode.taskStarted,
-      completed: AsrLogEventCode.taskCompleted,
-      failed: AsrLogEventCode.taskFailed,
-      modelId: _safeModelId(model),
-      backend: _backendName,
-      operation: () => _withTranscriptionModelUses(
-        model,
-        effectiveOptions.paragraphModel,
-        (loadedModel, loadedParagraphModel) => _transcribe(
-          PathAudioSource(path),
-          model: loadedModel,
-          language: language,
-          languageModel: languageModel,
-          candidates: selectedCandidates,
-          options: effectiveOptions.withRecognitionSettings(
-            paragraphModel: loadedParagraphModel,
+    return _runMonitoredTranscription(
+      model,
+      language,
+      (operationId) => _diagnostics.run(
+        component: AsrLogComponent.transcription,
+        started: AsrLogEventCode.taskStarted,
+        completed: AsrLogEventCode.taskCompleted,
+        failed: AsrLogEventCode.taskFailed,
+        modelId: _safeModelId(model),
+        backend: _backendName,
+        operation: () => _withTranscriptionModelUses(
+          model,
+          effectiveOptions.paragraphModel,
+          (loadedModel, loadedParagraphModel) => _transcribe(
+            PathAudioSource(path),
+            monitoringOperationId: operationId,
+            model: loadedModel,
+            language: language,
+            languageModel: languageModel,
+            candidates: selectedCandidates,
+            options: effectiveOptions.withRecognitionSettings(
+              paragraphModel: loadedParagraphModel,
+            ),
           ),
         ),
       ),
@@ -814,24 +961,29 @@ final class TranscriptionNamespace {
             allowUnknownLanguages: true,
           )
         : candidates;
-    return _diagnostics.run(
-      component: AsrLogComponent.transcription,
-      started: AsrLogEventCode.taskStarted,
-      completed: AsrLogEventCode.taskCompleted,
-      failed: AsrLogEventCode.taskFailed,
-      modelId: _safeModelId(model),
-      backend: _backendName,
-      operation: () => _withTranscriptionModelUses(
-        model,
-        effectiveOptions.paragraphModel,
-        (loadedModel, loadedParagraphModel) => _transcribe(
-          EncodedAudioSource(encodedAudio, format),
-          model: loadedModel,
-          language: language,
-          languageModel: languageModel,
-          candidates: selectedCandidates,
-          options: effectiveOptions.withRecognitionSettings(
-            paragraphModel: loadedParagraphModel,
+    return _runMonitoredTranscription(
+      model,
+      language,
+      (operationId) => _diagnostics.run(
+        component: AsrLogComponent.transcription,
+        started: AsrLogEventCode.taskStarted,
+        completed: AsrLogEventCode.taskCompleted,
+        failed: AsrLogEventCode.taskFailed,
+        modelId: _safeModelId(model),
+        backend: _backendName,
+        operation: () => _withTranscriptionModelUses(
+          model,
+          effectiveOptions.paragraphModel,
+          (loadedModel, loadedParagraphModel) => _transcribe(
+            EncodedAudioSource(encodedAudio, format),
+            monitoringOperationId: operationId,
+            model: loadedModel,
+            language: language,
+            languageModel: languageModel,
+            candidates: selectedCandidates,
+            options: effectiveOptions.withRecognitionSettings(
+              paragraphModel: loadedParagraphModel,
+            ),
           ),
         ),
       ),
@@ -868,29 +1020,34 @@ final class TranscriptionNamespace {
             allowUnknownLanguages: true,
           )
         : candidates;
-    return _diagnostics.run(
-      component: AsrLogComponent.transcription,
-      started: AsrLogEventCode.taskStarted,
-      completed: AsrLogEventCode.taskCompleted,
-      failed: AsrLogEventCode.taskFailed,
-      modelId: _safeModelId(model),
-      backend: _backendName,
-      operation: () => _withTranscriptionModelUses(
-        model,
-        effectiveOptions.paragraphModel,
-        (loadedModel, loadedParagraphModel) => _transcribe(
-          PcmAudioSource(
-            bytes: pcm,
-            sampleRate: sampleRate,
-            channels: channels,
-            encoding: encoding,
-          ),
-          model: loadedModel,
-          language: language,
-          languageModel: languageModel,
-          candidates: selectedCandidates,
-          options: effectiveOptions.withRecognitionSettings(
-            paragraphModel: loadedParagraphModel,
+    return _runMonitoredTranscription(
+      model,
+      language,
+      (operationId) => _diagnostics.run(
+        component: AsrLogComponent.transcription,
+        started: AsrLogEventCode.taskStarted,
+        completed: AsrLogEventCode.taskCompleted,
+        failed: AsrLogEventCode.taskFailed,
+        modelId: _safeModelId(model),
+        backend: _backendName,
+        operation: () => _withTranscriptionModelUses(
+          model,
+          effectiveOptions.paragraphModel,
+          (loadedModel, loadedParagraphModel) => _transcribe(
+            PcmAudioSource(
+              bytes: pcm,
+              sampleRate: sampleRate,
+              channels: channels,
+              encoding: encoding,
+            ),
+            monitoringOperationId: operationId,
+            model: loadedModel,
+            language: language,
+            languageModel: languageModel,
+            candidates: selectedCandidates,
+            options: effectiveOptions.withRecognitionSettings(
+              paragraphModel: loadedParagraphModel,
+            ),
           ),
         ),
       ),
@@ -965,30 +1122,38 @@ final class TranscriptionNamespace {
             encoding: encoding,
           );
           if (language == 'auto') {
-            return _withOptionalParagraphStreamUse(
-              paragraphModel,
-              () => _autoStream(
-                source,
-                model: model,
-                languageModel: languageModel!,
-                candidates: candidates,
-                lowCpu: lowCpu,
-                context: context,
-                paragraphModel: paragraphModel,
+            return _trackTranscriptionStream(
+              model,
+              null,
+              _withOptionalParagraphStreamUse(
+                paragraphModel,
+                () => _autoStream(
+                  source,
+                  model: model,
+                  languageModel: languageModel!,
+                  candidates: candidates,
+                  lowCpu: lowCpu,
+                  context: context,
+                  paragraphModel: paragraphModel,
+                ),
               ),
             );
           }
-          return _withModelUseStream(
+          return _trackTranscriptionStream(
             model,
-            () => _withOptionalParagraphStreamUse(
-              paragraphModel,
-              () => _backend.stream(
-                source,
-                model: model,
-                language: language,
-                lowCpu: lowCpu,
-                context: context,
-                paragraphModel: paragraphModel,
+            language,
+            _withModelUseStream(
+              model,
+              () => _withOptionalParagraphStreamUse(
+                paragraphModel,
+                () => _backend.stream(
+                  source,
+                  model: model,
+                  language: language,
+                  lowCpu: lowCpu,
+                  context: context,
+                  paragraphModel: paragraphModel,
+                ),
               ),
             ),
           );
@@ -996,6 +1161,55 @@ final class TranscriptionNamespace {
       ),
     );
   }
+
+  Stream<TranscriptUpdate> _trackTranscriptionStream(
+    AsrModel model,
+    String? language,
+    Stream<TranscriptUpdate> source,
+  ) => Stream<TranscriptUpdate>.multi((controller) {
+    final operationId = _monitoring.beginOperation(model, language: language);
+    _monitoring.markOperationActive(operationId);
+    StreamSubscription<TranscriptUpdate>? subscription;
+    var sawFinal = false;
+    var finished = false;
+
+    void finish(bool successful) {
+      if (finished) return;
+      finished = true;
+      _monitoring.finishOperation(operationId, successful: successful);
+    }
+
+    controller.onPause = () => subscription?.pause();
+    controller.onResume = () => subscription?.resume();
+    controller.onCancel = () async {
+      await subscription?.cancel();
+      finish(false);
+    };
+
+    try {
+      subscription = source.listen(
+        (update) {
+          if (update.isFinal) sawFinal = true;
+          controller.add(update);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          finish(false);
+          controller.addError(error, stackTrace);
+        },
+        onDone: () {
+          finish(sawFinal);
+          unawaited(controller.close());
+        },
+        cancelOnError: false,
+      );
+      if (controller.isPaused) subscription.pause();
+    } on Object catch (error, stackTrace) {
+      finish(false);
+      controller
+        ..addError(error, stackTrace)
+        ..close();
+    }
+  }, isBroadcast: false);
 
   Stream<T> _withOptionalParagraphStreamUse<T>(
     AsrModel? paragraphModel,
@@ -1139,7 +1353,7 @@ final class TranscriptionNamespace {
           );
         }
 
-        recognizerLease = await _modelStore.acquireForOperation(model);
+        recognizerLease = await _monitoring.acquireModelUse(_modelStore, model);
         final loadedRecognizer = await _modelStore.get(model.id);
         if (cancelled) {
           await releaseRecognizer();
@@ -1351,6 +1565,7 @@ final class LanguageNamespace {
     this._ensureModelOwned,
     this._diagnostics,
     this._backendName,
+    this._monitoring,
   );
 
   final LanguageBackend _backend;
@@ -1359,6 +1574,7 @@ final class LanguageNamespace {
   final _ModelGuard _ensureModelOwned;
   final AsrDiagnostics _diagnostics;
   final String _backendName;
+  final MonitoringRegistry _monitoring;
 
   Future<List<AsrLanguageInfo>> all({AsrModel? model}) async {
     if (model == null) {
@@ -1399,7 +1615,7 @@ final class LanguageNamespace {
       modelId: _safeModelId(model),
       backend: _backendName,
       operation: () async {
-        final lease = await _modelStore.acquireForOperation(model);
+        final lease = await _monitoring.acquireModelUse(_modelStore, model);
         try {
           final loadedModel = await _modelStore.get(model.id);
           return await _backend.detect(

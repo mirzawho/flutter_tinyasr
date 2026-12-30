@@ -2,6 +2,8 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+enum ModelLifecycleState { idle, loading, loaded, unloading, failed }
+
 @immutable
 final class ProcessMetrics {
   const ProcessMetrics({
@@ -42,6 +44,7 @@ final class ModelSnapshot {
     required this.isLoaded,
     required this.isProcessing,
     required this.activeSessions,
+    this.state = ModelLifecycleState.idle,
     this.configuredThreads,
     this.loadedAt,
     this.loadDuration,
@@ -56,6 +59,7 @@ final class ModelSnapshot {
   final bool isLoaded;
   final bool isProcessing;
   final int activeSessions;
+  final ModelLifecycleState state;
   final int? configuredThreads;
   final DateTime? loadedAt;
   final Duration? loadDuration;
@@ -71,20 +75,28 @@ final class OperationSnapshot {
     required this.id,
     required this.modelId,
     required this.state,
+    required this.startedAt,
     this.language,
     this.progress,
     this.audioDuration,
+    this.processedAudioDuration,
     this.processingDuration,
+    this.elapsedDuration,
+    this.inferenceDuration,
     this.realtimeFactor,
   });
 
   final String id;
   final String modelId;
   final String state;
+  final DateTime startedAt;
   final String? language;
   final double? progress;
   final Duration? audioDuration;
+  final Duration? processedAudioDuration;
   final Duration? processingDuration;
+  final Duration? elapsedDuration;
+  final Duration? inferenceDuration;
   final double? realtimeFactor;
 }
 
@@ -110,4 +122,6 @@ final class AsrSnapshot {
   final UnmodifiableListView<ModelSnapshot> models;
   final UnmodifiableListView<OperationSnapshot> activeTranscriptions;
   final int? wasmLinearMemoryBytes;
+
+  int get activeOperationCount => activeTranscriptions.length;
 }

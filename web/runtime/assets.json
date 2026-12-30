@@ -23,8 +23,8 @@
         "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
       }
     ],
-    "sha256": "3d772cda3983eb254b088f0338b875fa934234b5ff203f8f4531df0ecaa2f27b",
-    "sizeBytes": 278975,
+    "sha256": "53ee1f49ac7ecdce3c73dc139a5ade9e010845bb70f0cc83897c0b3d628c2a97",
+    "sizeBytes": 279006,
     "upstreamCommit": "39021c5372df3d311c9968583c60331e03ab097b"
   },
   "notices": [
@@ -157,12 +157,12 @@
   },
   "worker": {
     "apiVersion": 10,
-    "buildId": "tinyasr-worker-7cf4562b4fc208c2",
+    "buildId": "tinyasr-worker-5f01c975b15b4eab",
     "packageAsset": "packages/flutter_tinyasr/web/workers/tinyasr_worker.js",
     "protocolVersion": 1,
-    "sha256": "cc5e07bd850d0994262b20dbdd5bcc6ace9a196eedf333ecb457b5b99262cbc8",
-    "sizeBytes": 31112,
+    "sha256": "ce81b621073c38f535f4a9bf549d3f3dff99422342ab23ee3b410808dfededbf",
+    "sizeBytes": 31238,
     "urlPath": "assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
   },
-  "workerBuildId": "tinyasr-worker-7cf4562b4fc208c2"
+  "workerBuildId": "tinyasr-worker-5f01c975b15b4eab"
 }

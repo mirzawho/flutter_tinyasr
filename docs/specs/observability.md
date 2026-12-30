@@ -1,6 +1,6 @@
 # Observability specification
 
-**Status:** runtime capability snapshots and bounded opt-in local logs are implemented for the current native/Web paths. Resource monitoring and device measurements remain separate work.
+**Status:** runtime capabilities, bounded opt-in local logs, and opt-in SDK lifecycle snapshots/streams are implemented. Web snapshots report allocated Wasm linear memory. Native process/device measurement adapters remain Issue #28.
 
 **Specification version:** 1.0 (design contract).
 
@@ -21,15 +21,17 @@ The current model and input status fields describe recognizer, TinyLID, TinyPar 
 
 ## Snapshot data
 
-`monitor.snapshot({AsrModel? model})` returns one local `AsrSnapshot`. `monitor.stream({Duration interval = 1 second, AsrModel? model})` validates a positive interval, begins sampling on listen and stops when cancelled/disposed. Filtering affects model/task lists only; process metrics remain process-wide. Samples include a monotonic timestamp and actual sample interval.
+`monitor.snapshot({AsrModel? model})` returns one local `AsrSnapshot`. `monitor.stream({Duration interval = 1 second, AsrModel? model})` validates a positive interval, samples immediately after listen and then at the interval, and stops its timer and pending sample when cancelled/disposed. Paused subscriptions stop scheduling samples. Filtering affects model/task lists only; process metrics and Wasm linear memory remain process/runtime-wide. Samples include a UTC observation time and actual monotonic sample interval; the on-demand snapshot interval is zero.
 
 | Scope | Fields and truth rules |
 | --- | --- |
 | Process | `memoryBytes` is process RSS where available, not heap/model memory. `peakMemoryBytes` may be unavailable. `cpuTime` is process CPU. `cpuPercent` is based on two valid monotonic samples; null for an initial/invalid sample. 100% is one logical core and values may exceed 100. |
 | Device | `cpuCores`, thermal state, low-power mode and comparable available memory only where supported. `processMemoryHeadroomBytes` is separate from system available RAM. Unknown is null. |
-| Model | id/kind, loaded/processing, active sessions, configured threads, load time/duration, managed disk size, successful transcription count and estimated memory with basis. Model allocation is not inferred by subtracting process RSS. |
-| Operation | opaque id, model id, selected/detected language, state, progress, audio/processing duration, optional inference time/realtime factor. Never transcript or source path. |
-| Web | Wasm linear memory is distinct from browser process RSS and model-size estimates. Never label linear memory as device/process memory. |
+| Model | id/kind, lifecycle state (`idle`, `loading`, `loaded`, `unloading`, `failed`), loaded/processing, active sessions, configured threads, last load time/duration, managed disk size, successful transcription count and estimated memory with basis. Model allocation is not inferred by subtracting process RSS. |
+| Operation | opaque SDK-generated id, model id, selected language when explicit, `initializing`/`active` state, processed fraction, total and processed audio duration, elapsed time, processing time, optional inference time and realtime factor. Never transcript or source path. Live PCM has nullable file progress/audio totals; elapsed time does not include an invented file-completion fraction. |
+| Web | `wasmLinearMemoryBytes` is the sum of the most recently worker-reported allocated linear-memory buffer sizes in live TinyASR workers. It is distinct from browser process RSS and model-size estimates. Each worker reply refreshes the measurement; monitoring sends no additional command to the inference worker and therefore does not contend with recognition. |
+
+Model state and operation state come from the SDK's live lifecycle and leases, not the immutable `AsrModel` handle originally returned to the caller. A successful completed one-shot or live transcription increments the per-model counter once; failure/cancellation does not. Active operations disappear from the snapshot after any terminal outcome. After disposal, snapshots reject with `engineDisposed` and active monitoring subscriptions close.
 
 Sampling is opt-in and bounded. Cancelled subscribers stop receiving/scheduling samples. No sampling loop is attached to every audio chunk. No telemetry or remote export.
 
@@ -56,7 +58,7 @@ await asr.dispose();
 
 ## Performance and measurement
 
-Use monotonic clocks for operation durations. `processingDuration` includes active decode/normalization/inference work, excludes queue wait, waiting for stream input and model download. `elapsedDuration` spans the whole operation. Ratios are null if either measurement is unavailable or the denominator is zero. Model memory and per-model CPU are nullable estimates unless the backend exposes a valid direct measurement. Do not invent battery/energy use.
+Use monotonic clocks for operation durations. `elapsedDuration` starts when the public operation begins and includes model admission/warmup and the full operation. `processingDuration` includes active decode/normalization/inference work and excludes model admission/warmup, download, and waiting for live stream input. `inferenceDuration` covers only measured backend pushes/finish calls. The active realtime factor uses processing time divided by processed audio duration, not the unprocessed file total. Ratios are null if either measurement is unavailable or the denominator is zero. Model memory and per-model CPU are nullable estimates unless the backend exposes a valid direct measurement. Do not invent battery/energy use.
 
 ## Acceptance scenarios
 

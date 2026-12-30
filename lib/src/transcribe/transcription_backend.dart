@@ -90,6 +90,8 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
           options.onProgress,
           processedSamples,
           input.sourceDuration,
+          processingDuration: processing.elapsed,
+          inferenceDuration: Duration(microseconds: inferenceMicros),
         );
       }
 
@@ -114,6 +116,8 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
         options.onProgress,
         processedSamples,
         input.sourceDuration,
+        processingDuration: processing.elapsed,
+        inferenceDuration: Duration(microseconds: inferenceMicros),
       );
 
       final audioDuration =
@@ -183,8 +187,10 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
 void _reportProgress(
   TranscriptionProgressCallback? onProgress,
   int processedSamples,
-  Duration? totalDuration,
-) {
+  Duration? totalDuration, {
+  Duration? processingDuration,
+  Duration? inferenceDuration,
+}) {
   if (onProgress == null) return;
   final processed = _durationForSamples(processedSamples);
   final totalMicros = totalDuration?.inMicroseconds;
@@ -196,6 +202,8 @@ void _reportProgress(
       processedDuration: processed,
       totalDuration: totalDuration,
       fraction: fraction,
+      processingDuration: processingDuration,
+      inferenceDuration: inferenceDuration,
     ),
   );
 }
@@ -211,8 +219,10 @@ void _reportWords(
 void _reportCompletedProgress(
   TranscriptionProgressCallback? onProgress,
   int processedSamples,
-  Duration? totalDuration,
-) {
+  Duration? totalDuration, {
+  Duration? processingDuration,
+  Duration? inferenceDuration,
+}) {
   if (onProgress == null) return;
   if (totalDuration case final total? when total > Duration.zero) {
     onProgress(
@@ -220,11 +230,19 @@ void _reportCompletedProgress(
         processedDuration: total,
         totalDuration: total,
         fraction: 1,
+        processingDuration: processingDuration,
+        inferenceDuration: inferenceDuration,
       ),
     );
     return;
   }
-  _reportProgress(onProgress, processedSamples, null);
+  _reportProgress(
+    onProgress,
+    processedSamples,
+    null,
+    processingDuration: processingDuration,
+    inferenceDuration: inferenceDuration,
+  );
 }
 
 Duration _durationForSamples(int samples) =>

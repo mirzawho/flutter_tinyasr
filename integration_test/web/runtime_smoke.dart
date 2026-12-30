@@ -480,13 +480,42 @@ Future<void> _runPublicModelLifecycleSmoke(
       model.languages.contains('en') && model.languages.contains('fa'),
       'The Web runtime did not return pinned model language metadata.',
     );
+    final loadedSnapshot = await owner.monitor.snapshot(model: model);
+    _expect(
+      loadedSnapshot.models.single.isLoaded &&
+          loadedSnapshot.models.single.activeSessions == 0 &&
+          loadedSnapshot.wasmLinearMemoryBytes != null &&
+          loadedSnapshot.wasmLinearMemoryBytes! > 0 &&
+          loadedSnapshot.process.memoryBytes == null,
+      'Monitoring did not report live model state and distinct Wasm memory.',
+    );
 
     final wavBytes = _makeFloat32Wav(pcmBytes);
     final inputFile = _webFileFromBytes(wavBytes, 'fleurs_en.wav');
     final progress = <TranscriptionProgress>[];
     final wordBatches = <List<TranscriptWord>>[];
+    final activeMonitoringSample = Completer<void>();
+    var sawActiveSession = false;
+    var sawWasmMemoryWhileActive = false;
+    final monitoringSubscription = owner.monitor
+        .stream(interval: const Duration(milliseconds: 20), model: model)
+        .listen((snapshot) {
+          if (snapshot.activeOperationCount == 0) return;
+          sawActiveSession =
+              sawActiveSession ||
+              (snapshot.models.isNotEmpty &&
+                  snapshot.models.single.isProcessing);
+          sawWasmMemoryWhileActive =
+              sawWasmMemoryWhileActive ||
+              (snapshot.wasmLinearMemoryBytes ?? 0) > 0;
+          if (sawActiveSession &&
+              sawWasmMemoryWhileActive &&
+              !activeMonitoringSample.isCompleted) {
+            activeMonitoringSample.complete();
+          }
+        });
     try {
-      final fromFile = await owner.transcribe.fromFile(
+      final fromFileFuture = owner.transcribe.fromFile(
         inputFile.file,
         model: model,
         language: 'en',
@@ -495,6 +524,12 @@ Future<void> _runPublicModelLifecycleSmoke(
           onProgress: progress.add,
         ),
       );
+      await activeMonitoringSample.future.timeout(const Duration(seconds: 30));
+      _expect(
+        sawActiveSession && sawWasmMemoryWhileActive,
+        'Monitoring did not report active model use and measured Wasm memory.',
+      );
+      final fromFile = await fromFileFuture;
       final fromBytes = await owner.transcribe.fromBytes(
         wavBytes,
         model: model,
@@ -532,6 +567,13 @@ Future<void> _runPublicModelLifecycleSmoke(
       _expect(
         fromBytes.text == fromFile.text && fromPcm.text == fromFile.text,
         'Equivalent file, encoded-byte and PCM inputs returned different text.',
+      );
+      final completedSnapshot = await owner.monitor.snapshot(model: model);
+      _expect(
+        (completedSnapshot.models.single.totalTranscriptions ?? 0) >= 4 &&
+            completedSnapshot.models.single.activeSessions == 0 &&
+            completedSnapshot.activeOperationCount == 0,
+        'Monitoring did not settle successful file and live operations.',
       );
       _expect(
         _sameWordIdentity(fromBytes.words, fromFile.words) &&
@@ -659,6 +701,7 @@ Future<void> _runPublicModelLifecycleSmoke(
         AsrExceptionCode.unsupportedLanguage,
       );
     } finally {
+      await monitoringSubscription.cancel();
       await _disposeWebFile(inputFile);
     }
 
