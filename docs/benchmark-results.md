@@ -62,11 +62,64 @@ The raw versioned JSON, including per-sample timings, source and patch
 provenance, checksums, runtime state and nullable resource measurements, is
 [`benchmark-results-macos-arm64.json`](benchmark-results-macos-arm64.json).
 
+## Linux and Windows x86_64 hosted baselines — 2026-12-30
+
+Both reports were produced by hosted workflow run [52834588781](https://github.com/mirzawho/flutter_tinyasr/actions/runs/52834588781)
+for reviewed PR head `51757cf429e0aa79b305f0a7087be4bbe57454759d70c90cc139e8dae01e48eb`.
+The runner checked out the pull request merge commit recorded in each JSON
+report. Each target used TinyASR
+`39021c5372df3d311c9968583c60331e03ab097b`, API 10, the same verified 5.64 s
+Google FLEURS English fixture, 20 file samples per mode, 20 cancellation
+settlements and 20 unload/warmup cycles.
+
+| Target | Hosted environment | Native toolchain |
+| --- | --- | --- |
+| Linux x86_64 | Ubuntu 22.04, AMD EPYC 9V74 | Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1; GCC 11.4.0 |
+| Windows x86_64 | Windows Server 2022, AMD64 Family 25 Model 17 | Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1; Visual Studio 17.14.37930.15; MSVC 14.44.35207; Windows SDK 10.0.26100.0 |
+
+| Target | File workload | Median | p95 |
+| --- | --- | ---: | ---: |
+| Linux | Monitoring off | 104.513 ms | 106.983 ms |
+| Linux | Default 1 s monitor | 104.137 ms | 106.805 ms |
+| Linux | Log listener | 103.390 ms | 105.089 ms |
+| Windows | Monitoring off | 107.386 ms | 108.527 ms |
+| Windows | Default 1 s monitor | 108.928 ms | 111.174 ms |
+| Windows | Log listener | 108.428 ms | 110.358 ms |
+
+The measured median deltas from each target's unmonitored run were -0.376 ms
+(-0.36%) and -1.123 ms (-1.07%) for Linux monitoring and logging, and +1.542 ms
+(+1.44%) and +1.042 ms (+0.97%) for Windows. These are sequential samples on
+shared runners; small or negative deltas are noise, not evidence that
+instrumentation improves performance or a stable cross-machine comparison.
+Twenty cancellation settlements had p95 values of 1.396 ms on Linux and
+3.880 ms on Windows. Twenty unload/warmup cycles had p95 values of 146.768 ms
+and 168.811 ms respectively. The unpaced producer reached the documented
+`bufferOverflow` bound on both targets. Snapshots after fast-producer,
+cancellation, rejected-audio and removal checks reported zero active
+operations; removal reported zero tracked models.
+
+Process RSS is process-wide. Linux reported 151,662,592 bytes before the
+workload, a 249,024,512-byte observed high-watermark, and 242,774,016 bytes
+after removal. Windows reported 144,855,040 bytes before the workload, a
+232,947,712-byte high-watermark, and 163,938,304 bytes after removal. Retained
+allocator/runtime capacity means these values do not identify per-model
+allocations or require RSS to return to its initial value. Effective thread
+count and unavailable device-memory fields remain null.
+
+The full per-sample reports are
+[`benchmark-results-linux-x86_64.json`](benchmark-results-linux-x86_64.json)
+and
+[`benchmark-results-windows-x86_64.json`](benchmark-results-windows-x86_64.json).
+Their SHA-256 values are `a701acc5a89b14013b50b492283f263bf08c428c8b1bbc07d210802ae6db1724`
+and `d4ff51ec134b702b22d4c3b24597a145be030496db61742ab95d648ccedb6fc2`.
+The same workflow also passed real JavaScript and Dart-Wasm browser inference;
+that is runtime smoke evidence, not a browser performance result.
+
 ## Remaining evidence
 
-This result covers macOS arm64 host-native inference only. Linux and Windows
-hosted benchmark runs, browser JavaScript and Dart-Wasm runtime benchmarks,
-Android emulator/physical-device results, iOS simulator/physical-device
-results, long-recording measurements, and the file-versus-memory-backed model
-load peak-memory comparison remain pending. No browser, mobile, or
-physical-device performance is inferred from this baseline.
+These native baselines cover macOS arm64, Linux x86_64 and Windows x86_64. Web
+JavaScript and Dart-Wasm performance, Android emulator/physical-device results,
+iOS simulator/physical-device results, long-recording measurements, and the
+file-versus-memory-backed model-load peak-memory comparison remain pending.
+No browser, mobile, or physical-device performance is inferred from these
+native results.
