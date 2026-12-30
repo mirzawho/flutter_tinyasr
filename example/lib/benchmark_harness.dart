@@ -496,6 +496,13 @@ final class BenchmarkHarness {
             .stream(config.livePcm(), model: model, language: config.language)
             .listen((_) {});
         await Future<void>.delayed(config.liveInputChunkInterval * 2);
+        final activeBeforeCancellation = await asr.monitor.snapshot();
+        if (activeBeforeCancellation.activeOperationCount < 1) {
+          await cancelSubscription.cancel();
+          throw StateError(
+            'Cancellation workload did not reach an active operation.',
+          );
+        }
         final cancelWatch = Stopwatch()..start();
         await cancelSubscription.cancel();
         cancellationSamples.add(

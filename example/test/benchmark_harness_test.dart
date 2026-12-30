@@ -228,6 +228,24 @@ Future<void> _runNativeBenchmark() async {
       0,
       reason: 'rejected malformed audio must leave no active operation',
     );
+    for (final snapshot in [
+      report.resourcesAfterFastProducer,
+      report.resourcesAfterCancellation,
+      report.resourcesAfterFailure,
+      report.resourcesAfter,
+      report.resourcesAfterRemoval,
+    ]) {
+      final models = snapshot['models']! as List<Object?>;
+      expect(
+        models.every((entry) {
+          final model = entry! as Map<String, Object?>;
+          return model['activeSessions'] == 0 && model['isProcessing'] == false;
+        }),
+        isTrue,
+        reason:
+            'completed workload snapshots must have no active model session',
+      );
+    }
     final cancellations = report.series.singleWhere(
       (item) => item.name == 'live.cancellationSettlement',
     );
@@ -264,6 +282,7 @@ Future<void> _runNativeBenchmark() async {
       reason: 'only successful file and live operations increment the counter',
     );
     expect(report.resourcesAfterRemoval['trackedModelCount'], 0);
+    expect(report.resourcesAfterRemoval['activeOperationCount'], 0);
     final encoded =
         '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n';
     final outputPath = Platform.environment['TINYASR_BENCHMARK_OUTPUT'];
