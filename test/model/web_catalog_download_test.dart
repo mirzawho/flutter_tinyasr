@@ -19,12 +19,57 @@ import 'package:http/testing.dart';
 import 'model_catalog_fixtures.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Web catalog store', () {
+    test(
+      'an uninstalled catalog TinyPar fails before worker initialization',
+      () async {
+        final storage = await BrowserModelStorage.open(
+          preference: BrowserStoragePreference.indexedDbForTesting,
+        );
+        var workerStarts = 0;
+        final store = WebModelStore(
+          ownerToken: Object(),
+          storageFactory: () async => storage,
+          catalogFactory: () async => ModelCatalog.parse(
+            fixtureModelCatalogJson(includeParagraphFormatting: true),
+          ),
+          workerFactory: () async {
+            workerStarts++;
+            throw StateError(
+              'A missing TinyPar must fail before worker startup.',
+            );
+          },
+        );
+
+        try {
+          final paragraphModel = (await store.all()).singleWhere(
+            (model) => model.kind == ModelKind.paragraphFormatting,
+          );
+          await expectLater(
+            store.acquireForOperation(paragraphModel),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelNotInstalled,
+              ),
+            ),
+          );
+          expect(workerStarts, 0);
+          expect((await store.get(paragraphModel.id)).isInstalled, isFalse);
+        } finally {
+          await store.dispose();
+        }
+      },
+    );
+
     test(
       'installs a verified custom model pair and persists its provenance',
       () async {
         final id = 'custom-web-${DateTime.now().microsecondsSinceEpoch}';
-        final tinypar = Uint8List.fromList([...'TPAR4'.codeUnits, 0, 0, 0, 1]);
+        final tinypar = Uint8List.fromList([...'TPAR4'.codeUnits, 0, 0, 0, 0]);
         final responses = <String, Uint8List>{
           '/recognizer.tzf': fixtureEnglishRecognizer,
           '/vad.onnx': fixtureVad,
@@ -84,6 +129,40 @@ void main() {
             'tinypar',
           ]);
           expect(requests, 4);
+
+          final standaloneTinyPar = await store.downloadFromUrl(
+            tinyparUri,
+            id: 'custom-$id-tinypar',
+            sha256: sha256.convert(tinypar).toString(),
+            revision: 'web-tinypar-revision-1',
+            kind: ModelKind.paragraphFormatting,
+          );
+          expect(standaloneTinyPar.kind, ModelKind.paragraphFormatting);
+          expect(standaloneTinyPar.artifacts.map((item) => item.name), [
+            'tinypar',
+          ]);
+          expect(standaloneTinyPar.isInstalled, isTrue);
+          expect(standaloneTinyPar.isLoaded, isFalse);
+          await store.warmup(standaloneTinyPar);
+          expect((await store.get(standaloneTinyPar.id)).isLoaded, isFalse);
+          final tinyParLease = await store.acquireForOperation(
+            standaloneTinyPar,
+          );
+          expect((await store.get(standaloneTinyPar.id)).isLoaded, isTrue);
+          await expectLater(
+            store.remove(standaloneTinyPar.id),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelInUse,
+              ),
+            ),
+          );
+          await tinyParLease.release();
+          expect((await store.get(standaloneTinyPar.id)).isLoaded, isFalse);
+          expect(requests, 5);
+          await store.remove(standaloneTinyPar.id);
 
           await store.dispose();
           storeDisposed = true;

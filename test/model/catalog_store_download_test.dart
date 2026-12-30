@@ -416,6 +416,8 @@ final class _NoLoadRuntime implements NativeModelRuntime {
     NativeRuntimeModel model,
     String language, {
     required bool lowCpu,
+    String? context,
+    Uint8List? paragraphModel,
   }) => throw UnimplementedError();
 
   @override
@@ -423,6 +425,8 @@ final class _NoLoadRuntime implements NativeModelRuntime {
     NativeRuntimeModel model,
     String language, {
     CancellationToken? cancellation,
+    String? context,
+    Uint8List? paragraphModel,
   }) async =>
       throw StateError('Catalog download tests do not recognize audio.');
 }

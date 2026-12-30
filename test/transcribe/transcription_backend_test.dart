@@ -28,13 +28,19 @@ void main() {
       final wav = makeWave(pcm: pcm);
       final sourceCopy = Uint8List.fromList(wav);
       final session = _RecordingSession();
-      final backend = PcmTranscriptionBackend(
-        (
-          AsrModel model,
-          String language, {
-          CancellationToken? cancellation,
-        }) async => session,
-      );
+      String? receivedContext;
+      AsrModel? receivedParagraphModel;
+      final backend = PcmTranscriptionBackend((
+        AsrModel model,
+        String language, {
+        CancellationToken? cancellation,
+        String? context,
+        AsrModel? paragraphModel,
+      }) async {
+        receivedContext = context;
+        receivedParagraphModel = paragraphModel;
+        return session;
+      });
       final progress = <TranscriptionProgress>[];
       final progressAfterFinish = <bool>[];
       final wordBatches = <List<TranscriptWord>>[];
@@ -44,6 +50,8 @@ void main() {
         model: _model(),
         language: 'en',
         options: TranscriptionOptions(
+          context: 'Audio context',
+          paragraphModel: _model(kind: ModelKind.paragraphFormatting),
           onWords: wordBatches.add,
           onProgress: (value) {
             progress.add(value);
@@ -74,6 +82,8 @@ void main() {
       );
       expect(transcript.audioDuration, const Duration(seconds: 1));
       expect(transcript.language, 'en');
+      expect(receivedContext, 'Audio context');
+      expect(receivedParagraphModel?.kind, ModelKind.paragraphFormatting);
       expect(transcript.hasSpeech, isNull);
       expect(progress, isNotEmpty);
       expect(progress.last.processedDuration, const Duration(seconds: 1));
@@ -105,6 +115,8 @@ void main() {
             AsrModel model,
             String language, {
             CancellationToken? cancellation,
+            String? context,
+            AsrModel? paragraphModel,
           }) async => session,
         );
         final batches = <List<TranscriptWord>>[];
@@ -136,6 +148,8 @@ void main() {
           AsrModel model,
           String language, {
           CancellationToken? cancellation,
+          String? context,
+          AsrModel? paragraphModel,
         }) async => session,
       );
       final pcm = Uint8List(320000 * 2);
@@ -164,6 +178,8 @@ void main() {
           AsrModel model,
           String language, {
           CancellationToken? cancellation,
+          String? context,
+          AsrModel? paragraphModel,
         }) async => session,
       );
       final failure = StateError('progress callback failed');
@@ -196,6 +212,8 @@ void main() {
             AsrModel model,
             String language, {
             CancellationToken? cancellation,
+            String? context,
+            AsrModel? paragraphModel,
           }) async => session,
         );
         final cancellation = CancellationToken();
@@ -241,6 +259,8 @@ void main() {
             AsrModel model,
             String language, {
             CancellationToken? cancellation,
+            String? context,
+            AsrModel? paragraphModel,
           }) async => session,
         );
         final failure = StateError('audio source failed');
@@ -272,6 +292,8 @@ void main() {
           AsrModel model,
           String language, {
           CancellationToken? cancellation,
+          String? context,
+          AsrModel? paragraphModel,
         }) async {
           sessionStarts++;
           return _RecordingSession();
@@ -308,6 +330,8 @@ void main() {
           AsrModel model,
           String language, {
           CancellationToken? cancellation,
+          String? context,
+          AsrModel? paragraphModel,
         }) async {
           sessionStarts++;
           return _RecordingSession();
@@ -352,6 +376,8 @@ void main() {
             AsrModel model,
             String language, {
             CancellationToken? cancellation,
+            String? context,
+            AsrModel? paragraphModel,
           }) async => session,
         );
 

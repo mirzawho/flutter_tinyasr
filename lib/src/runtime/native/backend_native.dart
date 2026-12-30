@@ -108,7 +108,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
         pinnedApiVersion: tinyAsrPinnedApiVersion,
         recognizerModelStatus: CapabilityStatus.unknown,
         languageIdentificationModelStatus: CapabilityStatus.unknown,
-        paragraphFormattingModelStatus: CapabilityStatus.unsupported,
+        paragraphFormattingModelStatus: CapabilityStatus.unknown,
         wavInputStatus: CapabilityStatus.unknown,
         pcmS16LeInputStatus: CapabilityStatus.unknown,
         pcmF32LeInputStatus: CapabilityStatus.unknown,
@@ -131,7 +131,9 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
       languageIdentificationModelStatus: compatible
           ? CapabilityStatus.supported
           : CapabilityStatus.unsupported,
-      paragraphFormattingModelStatus: CapabilityStatus.unsupported,
+      paragraphFormattingModelStatus: compatible
+          ? CapabilityStatus.supported
+          : CapabilityStatus.unsupported,
       wavInputStatus: compatible
           ? CapabilityStatus.supported
           : CapabilityStatus.unsupported,

@@ -56,7 +56,7 @@ Do not add per-word confidence unless the pinned runtime provides it. Preserve t
 
 ## Formatting and result utility increments
 
-Issue #9 owns optional context bias and TinyPar. Context is per operation and cannot mutate or leak into another call. TinyPar is an explicit compatible auxiliary handle attached only to an idle recognizer. Final formatting may replace previously committed text; it never changes the event contract for operations without TinyPar.
+Issue #9 owns optional context bias and TinyPar. Context is passed as the pinned API's description field with title/caption null and score 0 (the upstream default 1.5); it is owned by one file or live session and cannot leak into a later call. TinyPar is an explicit, instance-owned `ModelKind.paragraphFormatting` handle with pinned source revision and compatibility. The worker leases and verifies the artifact, attaches it only while the recognizer is idle, and clears model-level state after completion, cancellation or setup failure. File `onWords` callbacks remain incremental; the returned `Transcript` is authoritative for the complete formatted result. Live final `replace` updates replace the entire committed sequence, including newline tokens and join markers. Consumers render each `TranscriptUpdate.text` as the current snapshot.
 
 Issue #10 owns pure Dart transcript helpers: `toJson()`, `toSrt()`, `toVtt()` and `wordAt(Duration)`. JSON is deterministic and preserves native script/join metadata. SRT/WebVTT use source-relative timestamps, stable cue grouping and escaping. `wordAt` has deterministic half-open interval boundaries and returns no word outside all intervals. Exact grouping and timestamp policy is fixed by #10 before implementation.
 

@@ -8,6 +8,37 @@ The generated project includes Android, iOS, macOS, Windows, Linux and Web
 targets. Platform scaffolding is present; no platform runtime support is claimed
 by this example.
 
+## Optional context and paragraph formatting
+
+The public API supports a per-operation text hint and an explicitly installed
+TinyPar artifact. A context hint biases decoding; it does not guarantee that a
+term will appear or improve accuracy. TinyPar is opt-in and does not download
+implicitly. These snippets assume the app already owns a `FlutterASR asr`
+instance and the user selected an `XFile selectedAudioFile`:
+
+```dart
+final recognizer = await asr.model.download('en-fa');
+final ordinaryTranscript = await asr.transcribe.fromFile(
+  selectedAudioFile,
+  model: recognizer,
+  language: 'en',
+);
+
+final tinypar = await asr.model.download('tinypar');
+final formattedTranscript = await asr.transcribe.fromFile(
+  selectedAudioFile,
+  model: recognizer,
+  language: 'en',
+  context: 'The project name is Flutter TinyASR.',
+  paragraphModel: tinypar,
+);
+```
+
+`ordinaryTranscript` shows the call without context or TinyPar. The
+`formattedTranscript` is the complete final formatted result. For live streams,
+render each `TranscriptUpdate.text` as the current snapshot because a final
+update can replace earlier committed words.
+
 From this directory, run `flutter pub get`, then use `flutter run -d <device>`
 or the platform's standard Flutter build command. Web can be built with
 `flutter build web`; the package issue also checks the Wasm web build. Record

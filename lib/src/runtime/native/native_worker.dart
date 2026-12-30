@@ -338,6 +338,8 @@ final class NativeWorkerClient {
     NativeModelHandle model,
     String language, {
     CancellationToken? cancellation,
+    String? context,
+    Uint8List? paragraphModel,
   }) async {
     _checkModel(model);
     if (language.trim().isEmpty) {
@@ -355,7 +357,15 @@ final class NativeWorkerClient {
     if (cancellation?.isCancelled ?? false) _throwCancelled();
     final request = _request(
       'beginRecognition',
-      arguments: {'modelId': model._id, 'language': language},
+      arguments: {
+        'modelId': model._id,
+        'language': language,
+        if (context != null) 'context': context,
+        if (paragraphModel != null)
+          'paragraphModel': TransferableTypedData.fromList([
+            Uint8List.fromList(paragraphModel),
+          ]),
+      },
       activeModelId: model._id,
     );
     final stopWatching = _watchCancellation(cancellation);
@@ -387,6 +397,8 @@ final class NativeWorkerClient {
     NativeModelHandle model,
     String language, {
     required bool lowCpu,
+    String? context,
+    Uint8List? paragraphModel,
   }) async {
     _checkModel(model);
     if (language.trim().isEmpty) {
@@ -403,7 +415,16 @@ final class NativeWorkerClient {
     }
     final value = await _request(
       'beginLiveSession',
-      arguments: {'modelId': model._id, 'language': language, 'lowCpu': lowCpu},
+      arguments: {
+        'modelId': model._id,
+        'language': language,
+        'lowCpu': lowCpu,
+        if (context != null) 'context': context,
+        if (paragraphModel != null)
+          'paragraphModel': TransferableTypedData.fromList([
+            Uint8List.fromList(paragraphModel),
+          ]),
+      },
       activeModelId: model._id,
     );
     if (value is! int || value <= 0) {

@@ -38,7 +38,7 @@ void main() {
       expect(info.selectedArtifact, isNull);
       expect(info.recognizerModelStatus, CapabilityStatus.unknown);
       expect(info.languageIdentificationModelStatus, CapabilityStatus.unknown);
-      expect(info.paragraphFormattingModelStatus, CapabilityStatus.unsupported);
+      expect(info.paragraphFormattingModelStatus, CapabilityStatus.unknown);
       expect(info.reason, contains('does not start a worker'));
       final models = await asr.model.all();
       expect(
@@ -169,6 +169,182 @@ void main() {
     expect(transcriber.lastLanguage, 'en');
     await asr.dispose();
   });
+
+  test('context and TinyPar are forwarded as per-operation settings', () async {
+    final transcriber = _FakeTranscriber();
+    late _FakeRuntimeBackend backend;
+    final asr = createWithRuntimeBackendForTesting(
+      (ownerToken) => backend = _FakeRuntimeBackend(transcriber, ownerToken),
+      FlutterASR.new,
+    );
+    final compatibility =
+        'tinyasr-api-$tinyAsrPinnedApiVersion@$tinyAsrPinnedRevision';
+    final model = createAsrModel(
+      ownerToken: backend.ownerToken,
+      id: 'test-model',
+      name: 'Test model',
+      kind: ModelKind.recognizer,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['en'],
+      runtimeCompatibility: compatibility,
+    );
+    final paragraphModel = createAsrModel(
+      ownerToken: backend.ownerToken,
+      id: 'tinypar',
+      name: 'TinyPar',
+      kind: ModelKind.paragraphFormatting,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['unk'],
+      runtimeCompatibility: compatibility,
+    );
+
+    try {
+      await asr.transcribe.fromBytes(
+        Uint8List.fromList([1, 2, 3]),
+        model: model,
+        language: 'en',
+        context: 'A domain specific name',
+        paragraphModel: paragraphModel,
+      );
+      expect(transcriber.lastOptions?.context, 'A domain specific name');
+      expect(transcriber.lastOptions?.paragraphModel, same(paragraphModel));
+
+      final wrongKind = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'wrong-kind',
+        name: 'Recognizer, not TinyPar',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        runtimeCompatibility: compatibility,
+      );
+      expect(
+        () => asr.transcribe.fromBytes(
+          Uint8List.fromList([1, 2, 3]),
+          model: model,
+          language: 'en',
+          paragraphModel: wrongKind,
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelIncompatible,
+          ),
+        ),
+      );
+      final incompatible = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'different-tinypar',
+        name: 'Different TinyPar',
+        kind: ModelKind.paragraphFormatting,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['unk'],
+        runtimeCompatibility: 'tinyasr-api-9@old-revision',
+      );
+      expect(
+        () => asr.transcribe.fromBytes(
+          Uint8List.fromList([1, 2, 3]),
+          model: model,
+          language: 'en',
+          paragraphModel: incompatible,
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelIncompatible,
+          ),
+        ),
+      );
+
+      final updates = asr.transcribe.stream(
+        const Stream<Uint8List>.empty(),
+        model: model,
+        language: 'en',
+        context: 'Another operation',
+        paragraphModel: paragraphModel,
+      );
+      await updates.drain<void>();
+      expect(transcriber.lastContext, 'Another operation');
+      expect(transcriber.lastParagraphModel, same(paragraphModel));
+    } finally {
+      await asr.dispose();
+    }
+  });
+
+  test(
+    'a missing TinyPar fails typed and releases the recognizer lease',
+    () async {
+      late _AutoModelStore store;
+      late _FakeTranscriber transcriber;
+      late AsrModel recognizer;
+      late AsrModel paragraphModel;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        recognizer = createAsrModel(
+          ownerToken: ownerToken,
+          id: 'installed-recognizer',
+          name: 'Installed recognizer',
+          kind: ModelKind.recognizer,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const ['en'],
+          isInstalled: true,
+          isLoaded: true,
+        );
+        paragraphModel = createAsrModel(
+          ownerToken: ownerToken,
+          id: 'missing-tinypar',
+          name: 'Missing TinyPar',
+          kind: ModelKind.paragraphFormatting,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const ['unk'],
+          isInstalled: true,
+        );
+        store = _AutoModelStore({recognizer.id: recognizer});
+        transcriber = _FakeTranscriber();
+        return _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          transcriber,
+          _FixedLanguageBackend(),
+        );
+      }, FlutterASR.new);
+
+      try {
+        await expectLater(
+          asr.transcribe.fromPcm(
+            Uint8List.fromList([0, 0]),
+            model: recognizer,
+            language: 'en',
+            sampleRate: 16000,
+            channels: 1,
+            paragraphModel: paragraphModel,
+          ),
+          throwsA(
+            isA<AsrException>().having(
+              (error) => error.code,
+              'code',
+              AsrExceptionCode.modelNotInstalled,
+            ),
+          ),
+        );
+        expect(store.activeLeases, 0);
+        expect(transcriber.lastModel, isNull);
+
+        final result = await asr.transcribe.fromPcm(
+          Uint8List.fromList([0, 0]),
+          model: recognizer,
+          language: 'en',
+          sampleRate: 16000,
+          channels: 1,
+        );
+        expect(result.text, 'fake result');
+        expect(store.activeLeases, 0);
+      } finally {
+        await asr.dispose();
+      }
+    },
+  );
 
   test(
     'auto streaming validates candidates before listening to audio',
@@ -959,6 +1135,7 @@ final class _AutoModelStore extends ModelStore {
   _AutoModelStore(this._models);
 
   final Map<String, AsrModel> _models;
+  int activeLeases = 0;
 
   @override
   Future<AsrModel> get(String id) async {
@@ -973,8 +1150,16 @@ final class _AutoModelStore extends ModelStore {
   }
 
   @override
-  Future<ModelUseLease> acquireForOperation(AsrModel model) async =>
-      ModelUseLease.noop();
+  Future<ModelUseLease> acquireForOperation(AsrModel model) async {
+    if (!_models.containsKey(model.id)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotInstalled,
+        'The test model was not registered.',
+      );
+    }
+    activeLeases++;
+    return ModelUseLease(() async => activeLeases--);
+  }
 
   @override
   Future<List<AsrModel>> all() async => List.unmodifiable(_models.values);
@@ -1052,6 +1237,8 @@ final class _CapturingAutoTranscriber implements TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) async* {
     streamCalls++;
     lastLanguage = language;
@@ -1109,6 +1296,9 @@ class _FakeTranscriber implements TranscriptionBackend {
   AudioSource? lastSource;
   AsrModel? lastModel;
   String? lastLanguage;
+  TranscriptionOptions? lastOptions;
+  String? lastContext;
+  AsrModel? lastParagraphModel;
   bool? lastStreamLowCpu;
   int streamCalls = 0;
 
@@ -1122,6 +1312,7 @@ class _FakeTranscriber implements TranscriptionBackend {
     lastSource = source;
     lastModel = model;
     lastLanguage = language;
+    lastOptions = options;
     return Transcript(
       text: 'fake result',
       words: const [],
@@ -1137,12 +1328,16 @@ class _FakeTranscriber implements TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) {
     streamCalls++;
     lastSource = source;
     lastModel = model;
     lastLanguage = language;
     lastStreamLowCpu = lowCpu;
+    lastContext = context;
+    lastParagraphModel = paragraphModel;
     return liveController?.stream ?? const Stream<TranscriptUpdate>.empty();
   }
 }

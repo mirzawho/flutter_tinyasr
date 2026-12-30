@@ -33,6 +33,12 @@ TINYLID_SOURCE_URL = (
 )
 TINYLID_SOURCE_SHA256 = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
 TINYLID_INSTALLED_SHA256 = "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
+TINYPAR_SOURCE_URL = (
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
+    "fd84d0d9d53869464859e521b7e783ddae89f056/models/tinypar.tpar.gz"
+)
+TINYPAR_SOURCE_SHA256 = "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50"
+TINYPAR_INSTALLED_SHA256 = "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9"
 FIXTURE_NAME = "fleurs_en_test_3529855487992513201.wav"
 FIXTURE_SHA256 = "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
 FIXTURE_URL = (
@@ -115,6 +121,25 @@ def main() -> int:
             TINYLID_INSTALLED_SHA256,
         )
 
+    tinypar_path = output / "tinypar.tpar"
+    if tinypar_path.exists():
+        if sha256(tinypar_path.read_bytes()) != TINYPAR_INSTALLED_SHA256:
+            raise FileExistsError(f"Refusing to replace different file: {tinypar_path}")
+    else:
+        request = urllib.request.Request(
+            TINYPAR_SOURCE_URL,
+            headers={"User-Agent": "flutter-tinyasr-native-smoke/1"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            compressed = response.read()
+        if sha256(compressed) != TINYPAR_SOURCE_SHA256:
+            raise ValueError("Pinned TinyPar source SHA-256 mismatch.")
+        write_verified(
+            tinypar_path,
+            gzip.decompress(compressed),
+            TINYPAR_INSTALLED_SHA256,
+        )
+
     fixture_path = output / FIXTURE_NAME
     if fixture_path.exists():
         if sha256(fixture_path.read_bytes()) != FIXTURE_SHA256:
@@ -159,7 +184,7 @@ def main() -> int:
                     )
 
     print(
-        "Provisioned pinned TinyASR API 10 and TinyLID models with English/Persian FLEURS "
+        "Provisioned pinned TinyASR API 10, TinyLID and TinyPar models with English/Persian FLEURS "
         f"fixtures in {output}"
     )
     print("Both speech fixtures are from Google FLEURS and licensed CC-BY 4.0.")

@@ -273,8 +273,8 @@ final class AsrModelNamespace {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
     ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
@@ -448,6 +448,65 @@ final class TranscriptionNamespace {
       return await operation(loadedModel);
     } finally {
       await lease.release();
+    }
+  }
+
+  Future<Transcript> _withTranscriptionModelUses(
+    AsrModel model,
+    AsrModel? paragraphModel,
+    Future<Transcript> Function(
+      AsrModel loadedModel,
+      AsrModel? loadedParagraphModel,
+    )
+    operation,
+  ) => _withModelUse(model, (loadedModel) async {
+    if (paragraphModel == null) return operation(loadedModel, null);
+    final paragraphLease = await _modelStore.acquireForOperation(
+      paragraphModel,
+    );
+    try {
+      final loadedParagraphModel =
+          paragraphModel.isInstalled || paragraphModel.isLoaded
+          ? await _modelStore.get(paragraphModel.id)
+          : paragraphModel;
+      return await operation(loadedModel, loadedParagraphModel);
+    } finally {
+      await paragraphLease.release();
+    }
+  });
+
+  void _validateParagraphModel(
+    AsrModel recognizer,
+    AsrModel? paragraphModel, {
+    String? language,
+  }) {
+    if (paragraphModel == null) return;
+    _ensureModelOwned(paragraphModel);
+    if (recognizer.kind != ModelKind.recognizer ||
+        paragraphModel.kind != ModelKind.paragraphFormatting) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'paragraphModel must be an instance-owned TinyPar model used with a recognizer.',
+      );
+    }
+    if (recognizer.runtimeCompatibility != null &&
+        paragraphModel.runtimeCompatibility != null &&
+        recognizer.runtimeCompatibility !=
+            paragraphModel.runtimeCompatibility) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyPar model is pinned for a different TinyASR runtime.',
+      );
+    }
+    if (language != null &&
+        language != 'auto' &&
+        paragraphModel.languages.isNotEmpty &&
+        !paragraphModel.languages.contains(language) &&
+        !paragraphModel.languages.contains('unk')) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyPar model does not list the requested recognition language.',
+      );
     }
   }
 
@@ -631,9 +690,20 @@ final class TranscriptionNamespace {
     required String language,
     AsrModel? languageModel,
     List<String>? candidates,
+    String? context,
+    AsrModel? paragraphModel,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final effectiveOptions = options.withRecognitionSettings(
+      context: context,
+      paragraphModel: paragraphModel,
+    );
+    _validateParagraphModel(
+      model,
+      effectiveOptions.paragraphModel,
+      language: language,
+    );
     final selectedCandidates = language == 'auto'
         ? _validateAutoCandidates(
             model,
@@ -648,15 +718,18 @@ final class TranscriptionNamespace {
       failed: AsrLogEventCode.taskFailed,
       modelId: _safeModelId(model),
       backend: _backendName,
-      operation: () => _withModelUse(
+      operation: () => _withTranscriptionModelUses(
         model,
-        (loadedModel) => _transcribe(
+        effectiveOptions.paragraphModel,
+        (loadedModel, loadedParagraphModel) => _transcribe(
           FileAudioSource(file),
           model: loadedModel,
           language: language,
           languageModel: languageModel,
           candidates: selectedCandidates,
-          options: options,
+          options: effectiveOptions.withRecognitionSettings(
+            paragraphModel: loadedParagraphModel,
+          ),
         ),
       ),
     );
@@ -668,9 +741,20 @@ final class TranscriptionNamespace {
     required String language,
     AsrModel? languageModel,
     List<String>? candidates,
+    String? context,
+    AsrModel? paragraphModel,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final effectiveOptions = options.withRecognitionSettings(
+      context: context,
+      paragraphModel: paragraphModel,
+    );
+    _validateParagraphModel(
+      model,
+      effectiveOptions.paragraphModel,
+      language: language,
+    );
     final selectedCandidates = language == 'auto'
         ? _validateAutoCandidates(
             model,
@@ -685,15 +769,18 @@ final class TranscriptionNamespace {
       failed: AsrLogEventCode.taskFailed,
       modelId: _safeModelId(model),
       backend: _backendName,
-      operation: () => _withModelUse(
+      operation: () => _withTranscriptionModelUses(
         model,
-        (loadedModel) => _transcribe(
+        effectiveOptions.paragraphModel,
+        (loadedModel, loadedParagraphModel) => _transcribe(
           PathAudioSource(path),
           model: loadedModel,
           language: language,
           languageModel: languageModel,
           candidates: selectedCandidates,
-          options: options,
+          options: effectiveOptions.withRecognitionSettings(
+            paragraphModel: loadedParagraphModel,
+          ),
         ),
       ),
     );
@@ -705,10 +792,21 @@ final class TranscriptionNamespace {
     required String language,
     AsrModel? languageModel,
     List<String>? candidates,
+    String? context,
+    AsrModel? paragraphModel,
     AudioFormat? format,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final effectiveOptions = options.withRecognitionSettings(
+      context: context,
+      paragraphModel: paragraphModel,
+    );
+    _validateParagraphModel(
+      model,
+      effectiveOptions.paragraphModel,
+      language: language,
+    );
     final selectedCandidates = language == 'auto'
         ? _validateAutoCandidates(
             model,
@@ -723,15 +821,18 @@ final class TranscriptionNamespace {
       failed: AsrLogEventCode.taskFailed,
       modelId: _safeModelId(model),
       backend: _backendName,
-      operation: () => _withModelUse(
+      operation: () => _withTranscriptionModelUses(
         model,
-        (loadedModel) => _transcribe(
+        effectiveOptions.paragraphModel,
+        (loadedModel, loadedParagraphModel) => _transcribe(
           EncodedAudioSource(encodedAudio, format),
           model: loadedModel,
           language: language,
           languageModel: languageModel,
           candidates: selectedCandidates,
-          options: options,
+          options: effectiveOptions.withRecognitionSettings(
+            paragraphModel: loadedParagraphModel,
+          ),
         ),
       ),
     );
@@ -743,12 +844,23 @@ final class TranscriptionNamespace {
     required String language,
     AsrModel? languageModel,
     List<String>? candidates,
+    String? context,
+    AsrModel? paragraphModel,
     required int sampleRate,
     required int channels,
     PcmEncoding encoding = PcmEncoding.s16le,
     TranscriptionOptions options = const TranscriptionOptions(),
   }) {
     _ensureModelOwned(model);
+    final effectiveOptions = options.withRecognitionSettings(
+      context: context,
+      paragraphModel: paragraphModel,
+    );
+    _validateParagraphModel(
+      model,
+      effectiveOptions.paragraphModel,
+      language: language,
+    );
     final selectedCandidates = language == 'auto'
         ? _validateAutoCandidates(
             model,
@@ -763,9 +875,10 @@ final class TranscriptionNamespace {
       failed: AsrLogEventCode.taskFailed,
       modelId: _safeModelId(model),
       backend: _backendName,
-      operation: () => _withModelUse(
+      operation: () => _withTranscriptionModelUses(
         model,
-        (loadedModel) => _transcribe(
+        effectiveOptions.paragraphModel,
+        (loadedModel, loadedParagraphModel) => _transcribe(
           PcmAudioSource(
             bytes: pcm,
             sampleRate: sampleRate,
@@ -776,7 +889,9 @@ final class TranscriptionNamespace {
           language: language,
           languageModel: languageModel,
           candidates: selectedCandidates,
-          options: options,
+          options: effectiveOptions.withRecognitionSettings(
+            paragraphModel: loadedParagraphModel,
+          ),
         ),
       ),
     );
@@ -796,12 +911,15 @@ final class TranscriptionNamespace {
     required String language,
     AsrModel? languageModel,
     List<String>? candidates,
+    String? context,
+    AsrModel? paragraphModel,
     int sampleRate = 16000,
     int channels = 1,
     PcmEncoding encoding = PcmEncoding.s16le,
     bool lowCpu = false,
   }) {
     _ensureModelOwned(model);
+    _validateParagraphModel(model, paragraphModel, language: language);
     if (language != 'auto' && (languageModel != null || candidates != null)) {
       throw const AsrException(
         AsrExceptionCode.unsupportedLanguage,
@@ -847,21 +965,31 @@ final class TranscriptionNamespace {
             encoding: encoding,
           );
           if (language == 'auto') {
-            return _autoStream(
-              source,
-              model: model,
-              languageModel: languageModel!,
-              candidates: candidates,
-              lowCpu: lowCpu,
+            return _withOptionalParagraphStreamUse(
+              paragraphModel,
+              () => _autoStream(
+                source,
+                model: model,
+                languageModel: languageModel!,
+                candidates: candidates,
+                lowCpu: lowCpu,
+                context: context,
+                paragraphModel: paragraphModel,
+              ),
             );
           }
           return _withModelUseStream(
             model,
-            () => _backend.stream(
-              source,
-              model: model,
-              language: language,
-              lowCpu: lowCpu,
+            () => _withOptionalParagraphStreamUse(
+              paragraphModel,
+              () => _backend.stream(
+                source,
+                model: model,
+                language: language,
+                lowCpu: lowCpu,
+                context: context,
+                paragraphModel: paragraphModel,
+              ),
             ),
           );
         },
@@ -869,12 +997,21 @@ final class TranscriptionNamespace {
     );
   }
 
+  Stream<T> _withOptionalParagraphStreamUse<T>(
+    AsrModel? paragraphModel,
+    Stream<T> Function() sourceFactory,
+  ) => paragraphModel == null
+      ? sourceFactory()
+      : _withModelUseStream(paragraphModel, sourceFactory);
+
   Stream<TranscriptUpdate> _autoStream(
     PcmStreamAudioSource source, {
     required AsrModel model,
     required AsrModel languageModel,
     List<String>? candidates,
     required bool lowCpu,
+    String? context,
+    AsrModel? paragraphModel,
   }) => Stream<TranscriptUpdate>.multi((controller) {
     var cancelled = false;
     final broadcastInput = source.chunks.isBroadcast;
@@ -1141,6 +1278,8 @@ final class TranscriptionNamespace {
               model: loadedRecognizer,
               language: detectedLanguage,
               lowCpu: lowCpu,
+              context: context,
+              paragraphModel: paragraphModel,
             )
             .listen(
               controller.add,

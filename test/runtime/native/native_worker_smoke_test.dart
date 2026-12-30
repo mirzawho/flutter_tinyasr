@@ -19,6 +19,8 @@ import 'package:flutter_tinyasr/src/runtime/native/native_model_store.dart';
 import 'package:flutter_tinyasr/src/runtime/native/native_worker.dart';
 import 'package:flutter_tinyasr/src/runtime/runtime_info.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcription_events.dart'
+    show ReplaceTranscriptionEvent;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +44,9 @@ void main() {
     final recognizer =
         '${directory.path}${Platform.pathSeparator}recognizer.tzf';
     final vad = '${directory.path}${Platform.pathSeparator}silero_vad.onnx';
+    final tinypar = await File(
+      '${directory.path}${Platform.pathSeparator}tinypar.tpar',
+    ).readAsBytes();
     final wav =
         '${directory.path}${Platform.pathSeparator}fleurs_en_test_3529855487992513201.wav';
     final pcm = await _readPcm16Mono16Khz(wav);
@@ -191,6 +196,84 @@ void main() {
           expect(
             streamedWords.any((word) => word.text.trim().isNotEmpty),
             isTrue,
+          );
+
+          await expectLater(
+            worker.beginLiveSession(
+              model,
+              'en',
+              lowCpu: false,
+              context: 'A malformed formatter must not poison this recognizer',
+              paragraphModel: Uint8List.fromList([0, 0, 0]),
+            ),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelCorrupted,
+              ),
+            ),
+          );
+
+          final cancelledFormattedSession = await worker.beginLiveSession(
+            model,
+            'en',
+            lowCpu: false,
+            context: 'Cancel this formatter session before recognition',
+            paragraphModel: tinypar,
+          );
+          await cancelledFormattedSession.cancel();
+
+          final formattedSession = await worker.beginLiveSession(
+            model,
+            'en',
+            lowCpu: false,
+            context: 'FLEURS short English speech with a preferred vocabulary',
+            paragraphModel: tinypar,
+          );
+          for (var start = 0; start < pcm.length; start += 32000) {
+            final end = (start + 32000).clamp(0, pcm.length);
+            await formattedSession.push(
+              Float32List.sublistView(pcm, start, end),
+            );
+          }
+          final formattedEvents = await formattedSession.finish();
+          expect(formattedEvents, isNotEmpty);
+
+          final formattedFile = await worker.beginRecognition(
+            model,
+            'en',
+            context: 'FLEURS file transcription with TinyPar formatting',
+            paragraphModel: tinypar,
+          );
+          final formattedFileWords = <TranscriptWord>[];
+          for (var start = 0; start < pcm.length; start += 32000) {
+            final end = (start + 32000).clamp(0, pcm.length);
+            formattedFileWords.addAll(
+              await formattedFile.push(
+                Float32List.sublistView(pcm, start, end),
+              ),
+            );
+          }
+          formattedFileWords.addAll(await formattedFile.finish());
+          expect(
+            formattedFileWords.any((word) => word.text.trim().isNotEmpty),
+            isTrue,
+          );
+
+          final unformattedSession = await worker.beginLiveSession(
+            model,
+            'en',
+            lowCpu: false,
+            context: 'A different per-session vocabulary hint',
+          );
+          await unformattedSession.push(Float32List.sublistView(pcm, 0, 32000));
+          final unformattedEvents = await unformattedSession.finish();
+          expect(
+            unformattedEvents.any(
+              (event) => event is ReplaceTranscriptionEvent,
+            ),
+            isFalse,
           );
         } else {
           final cancellation = CancellationToken();

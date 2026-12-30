@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../cancellation/cancellation_token.dart';
+import '../model/asr_model.dart';
 
 enum PcmEncoding { s16le, f32le }
 
@@ -121,12 +122,31 @@ final class TranscriptionOptions {
     this.onWords,
     this.onProgress,
     this.cancellation,
+    this.context,
+    this.paragraphModel,
   });
 
   /// Receives each non-empty batch of newly available words in source order.
   final TranscriptionWordsCallback? onWords;
   final TranscriptionProgressCallback? onProgress;
   final CancellationToken? cancellation;
+
+  /// Optional raw text sent to TinyASR as a per-operation context bias.
+  final String? context;
+
+  /// Optional instance-owned TinyPar model used for final formatting.
+  final AsrModel? paragraphModel;
+
+  TranscriptionOptions withRecognitionSettings({
+    String? context,
+    AsrModel? paragraphModel,
+  }) => TranscriptionOptions(
+    onWords: onWords,
+    onProgress: onProgress,
+    cancellation: cancellation,
+    context: context ?? this.context,
+    paragraphModel: paragraphModel ?? this.paragraphModel,
+  );
 }
 
 @immutable
