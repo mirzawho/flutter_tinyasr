@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: example/.dart_tool/flutter_build
-          key: ${{ runner.os }}-${{ runner.arch }}-flutter-3.47.9-web-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'lib/**', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/lib/**', 'example/web/**', 'native/upstream/tinyasr.lock.json', 'native/upstream/artifact-manifest.schema.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-3.47.9-web-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'lib/**', 'assets/**', 'web/**', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/lib/**', 'example/web/**', 'integration_test/web/**', 'test/fixtures/audio/**', 'native/upstream/tinyasr.lock.json', 'native/upstream/artifact-manifest.schema.json') }}
 
       - name: Resolve package dependencies
         id: dependencies
@@ -78,10 +78,6 @@ jobs:
           dart pub deps --json > "$RUNNER_TEMP/flutter-tinyasr-pub-deps.json"
           python3 scripts/check_license_inventory.py --pub-deps-json "$RUNNER_TEMP/flutter-tinyasr-pub-deps.json"
           python3 scripts/test_package_tinyasr_corresponding_source.py
-
-      - name: Build independent Web consumer at root and subpath
-        id: web_consumer
-        run: python3 scripts/test_clean_web_consumer.py --build-only
 
       - name: Resolve example dependencies
         id: example_dependencies
@@ -122,7 +118,6 @@ jobs:
           UPSTREAM_LOCK: ${{ steps.upstream_lock.outcome }}
           WEB_ASSETS: ${{ steps.web_assets.outcome }}
           LICENSING: ${{ steps.licensing.outcome }}
-          WEB_CONSUMER: ${{ steps.web_consumer.outcome }}
           EXAMPLE_DEPENDENCIES: ${{ steps.example_dependencies.outcome }}
           EXAMPLE_ANALYSIS: ${{ steps.example_analysis.outcome }}
           CONSUMER_HARNESS_ANALYSIS: ${{ steps.consumer_harness_analysis.outcome }}
@@ -136,9 +131,9 @@ jobs:
             printf 'Run: %s/%s (attempt %s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: %s %s; Flutter 3.47.9 / Dart 3.13.7\n' "$RUNNER_OS" "$RUNNER_ARCH"
             printf 'Check steps before report upload: %s\n' "$JOB_STATUS"
-            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nLicensing/source inventory: %s\nClean Web consumer: %s\nExample dependencies: %s\nExample analysis: %s\nConsumer harness analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
+            printf 'Dependencies: %s\nFormat: %s\nPackage analysis: %s\nUpstream lock: %s\nWeb asset identity: %s\nLicensing/source inventory: %s\nExample dependencies: %s\nExample analysis: %s\nConsumer harness analysis: %s\nNormal Web build: %s\nWasm Web build: %s\nDiff check: %s\n' \
               "$DEPENDENCIES" "$FORMAT" "$PACKAGE_ANALYSIS" "$UPSTREAM_LOCK" \
-              "$WEB_ASSETS" "$LICENSING" "$WEB_CONSUMER" \
+              "$WEB_ASSETS" "$LICENSING" \
               "$EXAMPLE_DEPENDENCIES" "$EXAMPLE_ANALYSIS" \
               "$CONSUMER_HARNESS_ANALYSIS" "$WEB_BUILD" "$WASM_BUILD" "$DIFF_CHECK"
           } > ci-evidence/summary.txt
@@ -227,6 +222,44 @@ jobs:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
         run: python3 scripts/test_linux_clean_consumer.py
 
+      - name: Package immutable Linux runtime candidate
+        id: linux_candidate_package
+        env:
+          ARTIFACT_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-linux-x86_64
+        run: |
+          python3 scripts/package_runtime_candidate.py package \
+            --artifact native/artifacts/linux-x86_64/libtinyasr.so \
+            --source-bundle native/artifacts/linux-x86_64/tinyasr-corresponding-source.zip \
+            --artifact-id "$ARTIFACT_ID" \
+            --platform linux \
+            --triple x86_64-unknown-linux-gnu \
+            --toolchain-name "Rust + GCC + GNU binutils" \
+            --toolchain-version "Rust 1.98.1; GCC 11.4.0; GNU binutils 2.38" \
+            --toolchain-sdk "Ubuntu 22.04; glibc 2.35" \
+            --recipe scripts/build_linux_candidate.sh \
+            --flag "RUSTFLAGS=-C target-cpu=x86-64" \
+            --configuration "release; c-api; x86-64 baseline" \
+            --output "$RUNNER_TEMP/runtime-candidate-linux-x86_64.zip"
+
+      - name: Verify packaged Linux runtime candidate
+        id: linux_candidate_verify
+        run: |
+          python3 scripts/package_runtime_candidate.py verify \
+            "$RUNNER_TEMP/runtime-candidate-linux-x86_64.zip" \
+            --expected-platform linux \
+            --expected-triple x86_64-unknown-linux-gnu
+
+      - name: Upload immutable Linux runtime candidate
+        id: linux_candidate_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/runtime-candidate-linux-x86_64.zip
+            ${{ runner.temp }}/runtime-candidate-linux-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Check patch whitespace
         id: linux_diff_check
         run: git diff --check
@@ -242,6 +275,9 @@ jobs:
           FIXTURE: ${{ steps.linux_fixture.outcome }}
           RUNTIME_TESTS: ${{ steps.linux_runtime_tests.outcome }}
           CONSUMER: ${{ steps.linux_consumer.outcome }}
+          CANDIDATE_PACKAGE: ${{ steps.linux_candidate_package.outcome }}
+          CANDIDATE_VERIFY: ${{ steps.linux_candidate_verify.outcome }}
+          CANDIDATE_UPLOAD: ${{ steps.linux_candidate_upload.outcome }}
           DIFF_CHECK: ${{ steps.linux_diff_check.outcome }}
         run: |
           mkdir -p ci-evidence
@@ -251,9 +287,10 @@ jobs:
               "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
             printf 'Runner: Ubuntu 22.04 x86_64; glibc 2.35; Flutter 3.47.9 / Dart 3.13.7\n'
             printf 'Rust/Cargo 1.98.1; GCC 11.4.0; GNU binutils 2.38; TinyASR API 10\n'
-            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nPackage and native runtime tests: %s\nRelocated read-only consumer: %s\nDiff check: %s\n' \
+            printf 'Job status: %s\nLinux dependencies: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate build and inspection: %s\nSmoke fixture: %s\nPackage and native runtime tests: %s\nRelocated read-only consumer: %s\nCandidate package: %s\nCandidate verification: %s\nCandidate upload: %s\nDiff check: %s\n' \
               "$JOB_STATUS" "$LINUX_DEPENDENCIES" "$RUST_TOOLCHAIN" "$UPSTREAM_CHECKOUT" \
-              "$CANDIDATE" "$FIXTURE" "$RUNTIME_TESTS" "$CONSUMER" "$DIFF_CHECK"
+              "$CANDIDATE" "$FIXTURE" "$RUNTIME_TESTS" "$CONSUMER" \
+              "$CANDIDATE_PACKAGE" "$CANDIDATE_VERIFY" "$CANDIDATE_UPLOAD" "$DIFF_CHECK"
           } > ci-evidence/linux-summary.txt
           cat ci-evidence/linux-summary.txt
 
@@ -337,11 +374,36 @@ jobs:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
         run: flutter test
 
+      - name: Package Windows corresponding source
+        id: windows_source_bundle
+        run: python scripts/package_tinyasr_corresponding_source.py --source-dir (Join-Path $env:RUNNER_TEMP 'tinyasr-source') --artifact 'native/artifacts/windows-x64/tinyasr.dll' --target windows-x64 --output 'native/artifacts/windows-x64/tinyasr-corresponding-source.zip'
+
       - name: Build and run relocated read-only clean consumer without Cargo
         id: windows_consumer
         env:
           TINYASR_SMOKE_DIR: ${{ runner.temp }}\tinyasr-smoke
         run: python scripts/test_windows_clean_consumer.py
+
+      - name: Package immutable Windows runtime candidate
+        id: windows_candidate_package
+        env:
+          ARTIFACT_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-windows-x86_64
+        run: python scripts/package_runtime_candidate.py package --artifact 'native/artifacts/windows-x64/tinyasr.dll' --source-bundle 'native/artifacts/windows-x64/tinyasr-corresponding-source.zip' --artifact-id $env:ARTIFACT_ID --platform windows --triple x86_64-pc-windows-msvc --toolchain-name 'Rust + MSVC' --toolchain-version 'Rust 1.98.1; Visual Studio 17.14.37930.15; MSVC 14.44.35207' --toolchain-sdk 'Windows SDK 10.0.26100.0; Server 2022 build 20348' --recipe scripts/build_windows_candidate.ps1 --flag 'RUSTFLAGS=-C target-cpu=x86-64 -C target-feature=+crt-static' --configuration 'release; c-api; x86_64-pc-windows-msvc' --output (Join-Path $env:RUNNER_TEMP 'runtime-candidate-windows-x86_64.zip')
+
+      - name: Verify packaged Windows runtime candidate
+        id: windows_candidate_verify
+        run: python scripts/package_runtime_candidate.py verify (Join-Path $env:RUNNER_TEMP 'runtime-candidate-windows-x86_64.zip') --expected-platform windows --expected-triple x86_64-pc-windows-msvc
+
+      - name: Upload immutable Windows runtime candidate
+        id: windows_candidate_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/runtime-candidate-windows-x86_64.zip
+            ${{ runner.temp }}/runtime-candidate-windows-x86_64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Check patch whitespace
         id: windows_diff_check
@@ -357,6 +419,10 @@ jobs:
           FIXTURE: ${{ steps.windows_fixture.outcome }}
           RUNTIME_TESTS: ${{ steps.windows_runtime_tests.outcome }}
           CONSUMER: ${{ steps.windows_consumer.outcome }}
+          SOURCE_BUNDLE: ${{ steps.windows_source_bundle.outcome }}
+          CANDIDATE_PACKAGE: ${{ steps.windows_candidate_package.outcome }}
+          CANDIDATE_VERIFY: ${{ steps.windows_candidate_verify.outcome }}
+          CANDIDATE_UPLOAD: ${{ steps.windows_candidate_upload.outcome }}
           DIFF_CHECK: ${{ steps.windows_diff_check.outcome }}
         run: |
           New-Item -ItemType Directory -Force -Path ci-evidence | Out-Null
@@ -371,6 +437,10 @@ jobs:
             "Smoke fixture: $env:FIXTURE"
             "Package and native runtime tests: $env:RUNTIME_TESTS"
             "Relocated read-only consumer: $env:CONSUMER"
+            "Corresponding source package: $env:SOURCE_BUNDLE"
+            "Candidate package: $env:CANDIDATE_PACKAGE"
+            "Candidate verification: $env:CANDIDATE_VERIFY"
+            "Candidate upload: $env:CANDIDATE_UPLOAD"
             "Diff check: $env:DIFF_CHECK"
           ) | Set-Content -Encoding utf8 ci-evidence/windows-summary.txt
           Get-Content ci-evidence/windows-summary.txt
@@ -381,5 +451,148 @@ jobs:
         with:
           name: windows-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ci-evidence/windows-summary.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  web_runtime_candidate:
+    name: WebAssembly candidate and clean browser consumers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: false
+
+      - name: Install pinned WebAssembly Rust toolchain
+        id: web_toolchain
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain 1.98.1
+          rustup run 1.98.1 rustc --version --verbose
+          rustup run 1.98.1 cargo --version
+
+      - name: Check out pinned TinyASR source
+        id: web_upstream
+        env:
+          TINYASR_COMMIT: 39021c5372df3d311c9968583c60331e03ab097b
+        run: |
+          mkdir -p "$RUNNER_TEMP/tinyasr-source"
+          git -C "$RUNNER_TEMP/tinyasr-source" init --object-format=sha1
+          git -C "$RUNNER_TEMP/tinyasr-source" remote add origin https://github.com/dkaraush/tinyasr.git
+          git -C "$RUNNER_TEMP/tinyasr-source" fetch --depth 1 origin "$TINYASR_COMMIT"
+          git -C "$RUNNER_TEMP/tinyasr-source" checkout --detach FETCH_HEAD
+          python3 scripts/check_upstream_lock.py --source-dir "$RUNNER_TEMP/tinyasr-source"
+
+      - name: Build and package pinned Web runtime assets
+        id: web_candidate
+        run: bash scripts/package_web_candidate.sh "$RUNNER_TEMP/tinyasr-source"
+
+      - name: Test candidate provenance package verifier
+        id: candidate_package_tests
+        run: python3 scripts/test_package_runtime_candidate.py
+
+      - name: Package immutable WebAssembly runtime candidate
+        id: web_candidate_package
+        env:
+          ARTIFACT_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-web-wasm32
+        run: |
+          python3 scripts/package_runtime_candidate.py package \
+            --artifact web/runtime/tinyasr.wasm \
+            --source-bundle web/runtime/tinyasr-corresponding-source.zip \
+            --artifact-id "$ARTIFACT_ID" \
+            --platform web \
+            --triple wasm32-unknown-unknown \
+            --toolchain-name Rust \
+            --toolchain-version 1.98.1 \
+            --toolchain-sdk "wasm32-unknown-unknown; SIMD128; single worker" \
+            --recipe scripts/build_web_candidate.sh \
+            --flag "RUSTFLAGS=-C target-feature=+simd128" \
+            --configuration "release; c-api; no shared-memory threads" \
+            --output "$RUNNER_TEMP/runtime-candidate-web-wasm32.zip"
+
+      - name: Verify packaged WebAssembly runtime candidate
+        id: web_candidate_verify
+        run: |
+          python3 scripts/package_runtime_candidate.py verify \
+            "$RUNNER_TEMP/runtime-candidate-web-wasm32.zip" \
+            --expected-platform web \
+            --expected-triple wasm32-unknown-unknown
+
+      - name: Provision pinned Web smoke inputs
+        id: web_fixture
+        run: |
+          python3 scripts/provision_native_smoke_fixture.py \
+            --source-dir "$RUNNER_TEMP/tinyasr-source" \
+            --output-dir "$RUNNER_TEMP/tinyasr-smoke"
+
+      - name: Run normal Flutter Web and Dart Wasm clean-consumer browser inference
+        id: web_consumer_smoke
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+          TINYASR_WEB_SMOKE_FIXTURE_DIR: ${{ runner.temp }}/tinyasr-smoke
+        run: python3 scripts/test_clean_web_consumer.py --fixture-dir "$RUNNER_TEMP/tinyasr-smoke"
+
+      - name: Check patch whitespace
+        id: web_diff_check
+        run: git diff --check
+
+      - name: Upload immutable WebAssembly runtime candidate
+        id: web_candidate_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-web-wasm32-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/runtime-candidate-web-wasm32.zip
+            ${{ runner.temp }}/runtime-candidate-web-wasm32.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write WebAssembly evidence summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          TOOLCHAIN: ${{ steps.web_toolchain.outcome }}
+          UPSTREAM: ${{ steps.web_upstream.outcome }}
+          CANDIDATE: ${{ steps.web_candidate.outcome }}
+          CANDIDATE_PACKAGE_TESTS: ${{ steps.candidate_package_tests.outcome }}
+          CANDIDATE_PACKAGE: ${{ steps.web_candidate_package.outcome }}
+          CANDIDATE_VERIFY: ${{ steps.web_candidate_verify.outcome }}
+          FIXTURE: ${{ steps.web_fixture.outcome }}
+          CONSUMER_SMOKE: ${{ steps.web_consumer_smoke.outcome }}
+          DIFF_CHECK: ${{ steps.web_diff_check.outcome }}
+          CANDIDATE_UPLOAD: ${{ steps.web_candidate_upload.outcome }}
+        run: |
+          mkdir -p ci-evidence
+          {
+            printf 'Workflow: %s\nRun: %s/%s (attempt %s)\n' \
+              "$GITHUB_WORKFLOW" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+            printf 'Runner: Ubuntu 24.04 x86_64; Flutter 3.47.9 / Dart 3.13.7; Rust/Cargo 1.98.1\n'
+            printf 'Web runtime target: wasm32-unknown-unknown; single-worker SIMD128; TinyASR API 10\n'
+            printf 'Job status: %s\nRust toolchain: %s\nPinned upstream checkout: %s\nCandidate and source package: %s\nCandidate provenance tests: %s\nCandidate package: %s\nCandidate verification: %s\nPinned smoke fixtures: %s\nJavaScript and Dart Wasm browser consumers: %s\nDiff check: %s\nCandidate upload: %s\n' \
+              "$JOB_STATUS" "$TOOLCHAIN" "$UPSTREAM" "$CANDIDATE" "$CANDIDATE_PACKAGE_TESTS" \
+              "$CANDIDATE_PACKAGE" "$CANDIDATE_VERIFY" "$FIXTURE" "$CONSUMER_SMOKE" \
+              "$DIFF_CHECK" "$CANDIDATE_UPLOAD"
+          } > ci-evidence/web-summary.txt
+          cat ci-evidence/web-summary.txt
+
+      - name: Upload safe WebAssembly evidence summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/web-summary.txt
           if-no-files-found: warn
           retention-days: 7
