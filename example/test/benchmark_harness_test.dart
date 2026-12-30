@@ -306,6 +306,24 @@ Future<void> _runNativeBenchmark() async {
     expect(report.runtimeAfterModelLoad['state'], 'available');
     expect(report.configuration['modelLoadIncludesRuntimeStartup'], isTrue);
     expect(report.provenance['apiVersion'], 10);
+    if (Platform.isWindows) {
+      final toolchain =
+          report.environment['nativeBuildToolchain']! as Map<String, Object?>;
+      expect(toolchain['rustc'], startsWith('rustc 1.98.1'));
+      expect(toolchain['cargo'], startsWith('cargo 1.98.1'));
+      expect(
+        toolchain['msvcCompiler'],
+        Platform.environment['TINYASR_BENCHMARK_MSVC_TOOLSET_VERSION'],
+      );
+      expect(
+        toolchain['visualStudioInstallVersion'],
+        Platform.environment['TINYASR_BENCHMARK_VISUAL_STUDIO_VERSION'],
+      );
+      expect(
+        toolchain['windowsSdkVersion'],
+        Platform.environment['TINYASR_BENCHMARK_WINDOWS_SDK_VERSION'],
+      );
+    }
   } finally {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathProvider, null);
@@ -341,6 +359,22 @@ Future<Map<String, String?>> _nativeBuildToolchain() async {
           : null;
     } on Object {
       versions[entry.key] = null;
+    }
+  }
+  if (Platform.isWindows) {
+    const environmentFields = {
+      'visualStudioInstallVersion': 'TINYASR_BENCHMARK_VISUAL_STUDIO_VERSION',
+      'msvcToolset': 'TINYASR_BENCHMARK_MSVC_TOOLSET_VERSION',
+      'windowsSdkVersion': 'TINYASR_BENCHMARK_WINDOWS_SDK_VERSION',
+    };
+    for (final entry in environmentFields.entries) {
+      final value = Platform.environment[entry.value];
+      if (value != null && value.isNotEmpty) versions[entry.key] = value;
+    }
+    final msvcToolset =
+        Platform.environment['TINYASR_BENCHMARK_MSVC_TOOLSET_VERSION'];
+    if (msvcToolset != null && msvcToolset.isNotEmpty) {
+      versions['msvcCompiler'] = msvcToolset;
     }
   }
   return versions;
