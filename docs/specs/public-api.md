@@ -125,11 +125,17 @@ Downloads, external file/asset registration, warmup, language detection and one-
 ## Shared value and error types
 
 - `AsrModel`: immutable id, kind, source kind, runtime compatibility, validated language codes, revision, artifact identity/hash metadata, managed-install snapshot, loaded snapshot and private ownership identity. A catalog entry does not prove installation or compatibility.
-- `Transcript`: full text, `List<TranscriptWord>`, nullable `hasSpeech` when the backend has no reliable speech signal, audio duration, processing duration and metrics available from evidence.
+- `Transcript`: full text, `List<TranscriptWord>`, nullable `hasSpeech` when the backend has no reliable speech signal, audio duration, processing duration and metrics available from evidence. The exported `TranscriptResultUtilities` extension adds `toJson()`, `toSrt()`, `toVtt()` and `wordAt(Duration)`.
 - `TranscriptWord`: text, source-relative start/end and join/formatting metadata. No confidence field unless a backend truly supplies one.
 - `TranscriptUpdate`: full current text, committed and replaceable partial text, words, language, final flag and optional end-of-utterance signal.
 - `CancellationToken` is a one-shot caller-owned signal. `DownloadProgress` reports phase, bytes and nullable total/fraction; `TranscriptionProgress` reports monotonic processed duration and nullable total/fraction. `AsrLanguageInfo` carries the exact code, display label and model compatibility. `LanguageDetection` carries nullable language/probability and evidence-based speech state; probability is candidate-relative. `AsrSnapshot`, `RuntimeInfo` and `AsrLogEvent` are typed local data defined in [observability](observability.md).
 - `AsrException` has a stable code and safe message. Planned codes: `modelNotInstalled`, `modelNotOwned`, `modelCorrupted`, `modelIncompatible`, `modelInUse`, `unsupportedLanguage`, `languageUndetermined`, `unsupportedAudioFormat`, `invalidAudio`, `invalidModelSource`, `downloadFailed`, `insufficientStorage`, `resourceBusy`, `bufferOverflow`, `cancelled`, `sessionClosed`, `engineDisposed`, `unsupportedPlatform`, `runtimeUnavailable` and `nativeError`.
+
+`TranscriptResultUtilities.toJson()` returns schema version 1 as a deterministic JSON-compatible map for a `Transcript`. Durations and timed words are exact integer microseconds; nullable language, speech and metric values remain `null`. The result text and each word preserve Unicode code points and `join`; private model ownership, source paths and audio bytes are excluded. Encode it with `jsonEncode(transcript.toJson())` when a JSON string is needed.
+
+SRT and WebVTT exports use only timed words from the final `Transcript`. They group no more than two lines of 42 Unicode code points and target six seconds per cue, ending a cue at sentence punctuation, a paragraph marker or a pause of at least 1.5 seconds. A single word stays intact when it exceeds a target. Positive word times round to the nearest millisecond with carry; timestamps use source-relative hours, minutes, seconds and milliseconds. Words without positive non-negative timing are omitted. Caption text escapes `&`, `<` and `>` without normalizing Unicode. WebVTT includes its header; SRT numbers cues from one. Streaming `TranscriptUpdate` values are provisional until `isFinal`; export the final snapshot so later replacement events cannot leave stale subtitles.
+
+`wordAt(time)` uses half-open word intervals `[start, end)`. It returns `null` for negative times, time at or beyond `audioDuration`, gaps, formatting-only tokens and words without positive non-negative timing. When intervals overlap, the latest-starting word wins; equal starts keep the first word in source order.
 
 ## Acceptance scenarios
 

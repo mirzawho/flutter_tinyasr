@@ -8,3 +8,5 @@ export 'src/model/asr_model.dart'
 export 'src/monitor/asr_snapshot.dart';
 export 'src/runtime/runtime_info.dart';
 export 'src/transcribe/transcript.dart';
+export 'src/transcribe/transcript_exports.dart'
+    show TranscriptResultUtilities, transcriptJsonSchemaVersion;

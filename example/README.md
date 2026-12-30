@@ -39,6 +39,22 @@ final formattedTranscript = await asr.transcribe.fromFile(
 render each `TranscriptUpdate.text` as the current snapshot because a final
 update can replace earlier committed words.
 
+## Save or display a final transcript
+
+`TranscriptResultUtilities` is available from the package's public import:
+
+```dart
+import 'dart:convert';
+
+final json = jsonEncode(formattedTranscript.toJson());
+final subtitles = formattedTranscript.toVtt();
+final word = formattedTranscript.wordAt(const Duration(seconds: 2));
+```
+
+`toJson()` uses schema version 1 and preserves nullable measurements. `toSrt()`
+and `toVtt()` use source-relative word times; call them with the final
+`Transcript`, not a provisional stream snapshot.
+
 From this directory, run `flutter pub get`, then use `flutter run -d <device>`
 or the platform's standard Flutter build command. Web can be built with
 `flutter build web`; the package issue also checks the Wasm web build. Record
