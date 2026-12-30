@@ -103,6 +103,12 @@ void main() {
         vad: XFile.fileSystem(path: vad),
         id: 'android-selected-path',
       );
+      final selectedPathTranscript = await asr.transcribe.fromFile(
+        XFile.fileSystem(path: wav),
+        model: selectedPathModel,
+        language: 'en',
+      );
+      expect(selectedPathTranscript.text.trim(), isNotEmpty);
       await asr.model.warmup(selectedPathModel);
       await asr.model.unload(selectedPathModel);
       await asr.model.remove(selectedPathModel.id);
@@ -130,6 +136,12 @@ void main() {
           vad: XFile.fileSystem(path: selectedBytesVad.path),
           id: 'android-selected-bytes',
         );
+        final selectedBytesTranscript = await asr.transcribe.fromFile(
+          XFile.fileSystem(path: wav),
+          model: selectedBytesModel,
+          language: 'en',
+        );
+        expect(selectedBytesTranscript.text.trim(), isNotEmpty);
         await asr.model.warmup(selectedBytesModel);
         await asr.model.unload(selectedBytesModel);
         await asr.model.remove(selectedBytesModel.id);
