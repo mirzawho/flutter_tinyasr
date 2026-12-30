@@ -1,5 +1,7 @@
 name: flutter_tinyasr
 description: An on-device TinyASR speech recognition SDK for Flutter.
+homepage: https://github.com/mirzawho/flutter_tinyasr
+repository: https://github.com/mirzawho/flutter_tinyasr
 version: 0.1.0
 publish_to: none
 
