@@ -72,6 +72,27 @@ final class WebModelStore extends ModelStore {
   bool _disposing = false;
   bool _disposed = false;
 
+  /// Returns the most recently worker-reported allocated Wasm memory across
+  /// live runtime workers without sending a command to inference workers.
+  Future<int?> readWasmLinearMemoryBytes() async {
+    final workers = <WebWorkerClient>{};
+    for (final record in _records.values) {
+      final runtime = record.runtime;
+      if (runtime != null) workers.add(runtime.worker);
+      final languageRuntime = record.languageRuntime;
+      if (languageRuntime != null) workers.add(languageRuntime.worker);
+    }
+    if (workers.isEmpty) return null;
+
+    var totalBytes = 0;
+    for (final worker in workers) {
+      final bytes = await worker.readWasmLinearMemoryBytes();
+      if (bytes == null) return null;
+      totalBytes += bytes;
+    }
+    return totalBytes;
+  }
+
   @override
   Future<List<AsrModel>> all() => _exclusive(() async {
     final catalog = await _catalog();

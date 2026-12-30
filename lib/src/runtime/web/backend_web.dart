@@ -2,6 +2,8 @@ import '../../errors/asr_exception.dart';
 import '../../language/pcm_language_backend.dart';
 import '../../logs/asr_log_event.dart';
 import '../../logs/local_asr_log_source.dart';
+import '../../monitor/asr_snapshot.dart';
+import '../../model/asr_model.dart';
 import '../../transcribe/transcript.dart';
 import '../runtime_info.dart';
 import '../runtime_backend.dart';
@@ -27,6 +29,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
       onRuntimeReady: _runtimeReady,
       onRuntimeFailure: _runtimeFailed,
     );
+    _metrics = _WebMetricsSource(_modelStore);
   }
 
   final Object _ownerToken;
@@ -34,6 +37,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   final WebRuntimeCapabilities _capabilities;
   late final UnavailableRuntimeBackend _fallback;
   late final WebModelStore _modelStore;
+  late final MetricsSource _metrics;
   late final TranscriptionBackend _transcriber = PcmTranscriptionBackend(
     _modelStore.beginRecognition,
     startLiveSession: _modelStore.beginLiveRecognition,
@@ -86,7 +90,7 @@ final class _WebRuntimeBackend implements RuntimeBackend {
   LanguageBackend get languages => _languageBackend;
 
   @override
-  MetricsSource get metrics => _fallback.metrics;
+  MetricsSource get metrics => _metrics;
 
   @override
   LogSource get logs => _logs;
@@ -243,6 +247,54 @@ final class _WebRuntimeBackend implements RuntimeBackend {
       firstFailure ??= error;
     }
     if (firstFailure != null) throw firstFailure;
+  }
+}
+
+final class _WebMetricsSource implements MetricsSource {
+  _WebMetricsSource(this._models);
+
+  final WebModelStore _models;
+
+  @override
+  Future<AsrSnapshot> snapshot({AsrModel? model}) async {
+    return AsrSnapshot(
+      timestamp: DateTime.now().toUtc(),
+      sampleInterval: Duration.zero,
+      process: const ProcessMetrics(),
+      device: const DeviceMetrics(),
+      models: const [],
+      activeTranscriptions: const [],
+      wasmLinearMemoryBytes: await _models.readWasmLinearMemoryBytes(),
+    );
+  }
+
+  @override
+  Stream<AsrSnapshot> stream({
+    Duration interval = const Duration(seconds: 1),
+    AsrModel? model,
+  }) {
+    if (interval <= Duration.zero) {
+      throw ArgumentError.value(interval, 'interval', 'must be positive');
+    }
+    final clock = Stopwatch()..start();
+    var previous = Duration.zero;
+    return Stream<Duration>.periodic(interval, (_) {
+      final now = clock.elapsed;
+      final sampleInterval = now - previous;
+      previous = now;
+      return sampleInterval;
+    }).asyncMap((sampleInterval) async {
+      final snapshot = await this.snapshot(model: model);
+      return AsrSnapshot(
+        timestamp: snapshot.timestamp,
+        sampleInterval: sampleInterval,
+        process: snapshot.process,
+        device: snapshot.device,
+        models: snapshot.models,
+        activeTranscriptions: snapshot.activeTranscriptions,
+        wasmLinearMemoryBytes: snapshot.wasmLinearMemoryBytes,
+      );
+    });
   }
 }
 

@@ -104,11 +104,15 @@ final class TranscriptionProgress {
     required this.processedDuration,
     this.totalDuration,
     this.fraction,
+    this.processingDuration,
+    this.inferenceDuration,
   });
 
   final Duration processedDuration;
   final Duration? totalDuration;
   final double? fraction;
+  final Duration? processingDuration;
+  final Duration? inferenceDuration;
 }
 
 typedef TranscriptionProgressCallback = void Function(

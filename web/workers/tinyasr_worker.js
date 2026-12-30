@@ -7,7 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-c0f0cd15ab114e1e';
+const WORKER_BUILD_ID = 'tinyasr-worker-0e17c678baf046f0';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
 const MAX_COMPRESSED_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_DECODED_AUDIO_SAMPLES = 16_000 * 60;
@@ -24,11 +24,13 @@ let disposed = false;
 let commandInFlight = false;
 
 function send(id, ok, value, error) {
+  const memoryBytes = exports?.memory?.buffer?.byteLength;
   self.postMessage({
     protocolVersion: PROTOCOL_VERSION,
     instanceId,
     id,
     ok,
+    ...(Number.isSafeInteger(memoryBytes) ? { memoryBytes } : {}),
     ...(ok ? { value } : { error }),
   });
 }
