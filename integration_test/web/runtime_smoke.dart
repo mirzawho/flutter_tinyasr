@@ -606,6 +606,14 @@ Future<void> _runPublicModelLifecycleSmoke(
                 10,
             '$fileName duration differed from the WAV reference by more than 10 ms.',
           );
+          _expect(
+            _sameWordIdentityWithinTolerance(
+              compressedFromFile.words,
+              fromFile.words,
+              const Duration(milliseconds: 150),
+            ),
+            '$fileName word boundaries differed from the WAV reference by more than 150 ms.',
+          );
           final compressedInfo = await owner.runtime.info();
           _expect(
             _compressedStatus(compressedInfo, format) ==
@@ -1209,6 +1217,27 @@ bool _sameWordIdentity(List<TranscriptWord> left, List<TranscriptWord> right) {
         leftWord.start != rightWord.start ||
         leftWord.end != rightWord.end ||
         leftWord.join != rightWord.join) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameWordIdentityWithinTolerance(
+  List<TranscriptWord> left,
+  List<TranscriptWord> right,
+  Duration tolerance,
+) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    final leftWord = left[index];
+    final rightWord = right[index];
+    if (leftWord.text != rightWord.text ||
+        leftWord.join != rightWord.join ||
+        (leftWord.start - rightWord.start).inMicroseconds.abs() >
+            tolerance.inMicroseconds ||
+        (leftWord.end - rightWord.end).inMicroseconds.abs() >
+            tolerance.inMicroseconds) {
       return false;
     }
   }

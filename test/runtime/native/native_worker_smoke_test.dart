@@ -490,6 +490,16 @@ void main() {
             lessThanOrEqualTo(10),
             reason: '$fileName duration differs from the WAV reference',
           );
+          expect(
+            _sameWordIdentityWithinTolerance(
+              compressedFromFile.words,
+              fromFile.words,
+              const Duration(milliseconds: 150),
+            ),
+            isTrue,
+            reason:
+                '$fileName word boundaries differ from the WAV reference by more than 150 ms',
+          );
           final afterDecode = await asr.runtime.info();
           expect(
             _compressedStatus(afterDecode, format),
@@ -1158,3 +1168,24 @@ Uint8List _float32Wav(Uint8List pcmBytes) {
 List<(String, Duration, Duration, bool)> _wordIdentity(
   List<TranscriptWord> words,
 ) => words.map((word) => (word.text, word.start, word.end, word.join)).toList();
+
+bool _sameWordIdentityWithinTolerance(
+  List<TranscriptWord> left,
+  List<TranscriptWord> right,
+  Duration tolerance,
+) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    final leftWord = left[index];
+    final rightWord = right[index];
+    if (leftWord.text != rightWord.text ||
+        leftWord.join != rightWord.join ||
+        (leftWord.start - rightWord.start).inMicroseconds.abs() >
+            tolerance.inMicroseconds ||
+        (leftWord.end - rightWord.end).inMicroseconds.abs() >
+            tolerance.inMicroseconds) {
+      return false;
+    }
+  }
+  return true;
+}

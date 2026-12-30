@@ -18,12 +18,14 @@ Compressed decoding runs in the native or Web worker. Its codec call is synchron
 
 Each supported status below requires successful public-API recognition from MP3, AAC-LC/M4A, Ogg/Opus, WebM/Opus and FLAC byte inputs and file inputs, compared with the source WAV result. Passing Rust decoder tests or a platform build alone is insufficient.
 
+The fixtures must preserve the WAV transcript's word text and join markers, keep each word start/end within 150 ms of the WAV reference, and keep total audio duration within 10 ms. Those tolerances account for codec framing and resampling while catching a decoder that shifts the source timeline.
+
 | Platform/runtime | Artifact and toolchain | MP3 | AAC-LC/M4A | Ogg/Opus | WebM/Opus | FLAC | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | macOS arm64 | Pinned TinyASR `39021c5`, API 10; Rust 1.98.1; `libtinyasr.dylib` 3,953,856 bytes | Supported | Supported | Supported | Supported | Supported | `test/runtime/native/native_worker_smoke_test.dart`; public `fromFile` and `fromBytes` recognition for all five FLEURS fixtures. |
 | Web, Chrome 159 | Pinned TinyASR `39021c5`, API 10; Rust 1.98.1; JavaScript and Dart Wasm; `tinyasr.wasm` 2,278,632 bytes | Supported | Supported | Supported | Supported | Supported | `scripts/test_web_runtime_smoke.sh`; both execution backends passed public `fromFile` and `fromBytes` recognition for all five fixtures. |
-| Android | No decoder-enabled candidate verified | Unknown | Unknown | Unknown | Unknown | Unknown | No platform claim. |
-| iOS | No decoder-enabled candidate verified | Unknown | Unknown | Unknown | Unknown | Unknown | No platform claim. |
+| Android | No decoder-enabled candidate verified | Unknown | Unknown | Unknown | Unknown | Unknown | Debug APK build passed on Flutter 3.47.9/JDK 17; no emulator or runtime inference. |
+| iOS | No decoder-enabled candidate verified | Unknown | Unknown | Unknown | Unknown | Unknown | Simulator app build passed on Flutter 3.47.9/Xcode 27.3; simulator not launched. |
 | Linux x86_64 | Candidate rebuild pending | Unknown | Unknown | Unknown | Unknown | Unknown | Existing evidence predates the decoder patch. |
 | Windows x86_64 | Candidate rebuild pending | Unknown | Unknown | Unknown | Unknown | Unknown | Existing evidence predates the decoder patch. |
 
