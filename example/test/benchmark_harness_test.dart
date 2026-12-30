@@ -46,6 +46,7 @@ void main() {
         runtimeBefore: const {'apiVersion': null},
         runtimeAfter: const {'apiVersion': 10},
         resourcesBefore: const {'processMemoryBytes': null},
+        resourcesAfterFastProducer: const {'activeOperationCount': 0},
         resourcesAfterCancellation: const {'activeOperationCount': 0},
         resourcesAfterFailure: const {'activeOperationCount': 0},
         resourcesAfter: const {'processMemoryBytes': 100},
@@ -214,6 +215,12 @@ Future<void> _runNativeBenchmark() async {
       reason: 'cancelled stream must leave no active operation',
     );
     expect(
+      report.resourcesAfterFastProducer['activeOperationCount'],
+      0,
+      reason:
+          'fast producer completion or overflow must leave no active operation',
+    );
+    expect(
       report.resourcesAfterFailure['activeOperationCount'],
       0,
       reason: 'rejected malformed audio must leave no active operation',
@@ -233,6 +240,14 @@ Future<void> _runNativeBenchmark() async {
           .errorCode,
       'invalidAudio',
     );
+    final fastLive = report.series.singleWhere(
+      (item) => item.name == 'live.fastProducerRecognition',
+    );
+    expect(fastLive.samples, hasLength(1));
+    expect([
+      null,
+      'bufferOverflow',
+    ], contains(fastLive.samples.single.errorCode));
     final afterLifecycle = report.resourcesAfter['models']! as List<Object?>;
     expect(afterLifecycle, hasLength(1));
     final lifecycleModel = afterLifecycle.single! as Map<String, Object?>;
@@ -240,7 +255,9 @@ Future<void> _runNativeBenchmark() async {
     expect(lifecycleModel['activeSessions'], 0);
     expect(
       lifecycleModel['totalTranscriptions'],
-      (report.configuration['sampleCount'] as int) * 3 + 2,
+      (report.configuration['sampleCount'] as int) * 3 +
+          1 +
+          (fastLive.samples.single.errorCode == null ? 1 : 0),
       reason: 'only successful file and live operations increment the counter',
     );
     expect(report.resourcesAfterRemoval['trackedModelCount'], 0);

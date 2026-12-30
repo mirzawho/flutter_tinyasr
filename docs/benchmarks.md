@@ -37,8 +37,11 @@ The runner compares the same verified WAV, model handle and language with no
 monitor, the default one-second monitor, and a log listener. It reports absolute
 samples and median relative overhead, without assuming that timing on a shared
 runner is stable enough for a pass/fail threshold. Lifecycle, live first/final
-update, cancellation settlement, remove and dispose observations are also
-recorded.
+update, an unpaced live producer, repeated cancellation settlement, malformed
+audio rejection, unload/reload, remove and dispose observations are also
+recorded. The unpaced producer may complete or reach the SDK's documented
+`bufferOverflow` bound; either outcome is recorded, and the post-operation
+snapshot checks that no active operation remains.
 
 While each file workload runs, a periodic `Timer` observes scheduling delay on
 the caller Dart isolate. This is an explicit event-loop responsiveness signal;

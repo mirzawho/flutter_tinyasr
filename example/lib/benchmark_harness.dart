@@ -201,6 +201,7 @@ final class BenchmarkReport {
     required this.runtimeBefore,
     required this.runtimeAfter,
     required this.resourcesBefore,
+    required this.resourcesAfterFastProducer,
     required this.resourcesAfterCancellation,
     required this.resourcesAfterFailure,
     required this.resourcesAfter,
@@ -229,6 +230,9 @@ final class BenchmarkReport {
   /// Process/device measurements before measured workloads.
   final Map<String, Object?> resourcesBefore;
 
+  /// Lifecycle state after the unpaced producer completed or overflowed.
+  final Map<String, Object?> resourcesAfterFastProducer;
+
   /// Lifecycle state after the cancellation settlement observation.
   final Map<String, Object?> resourcesAfterCancellation;
 
@@ -253,6 +257,7 @@ final class BenchmarkReport {
     'runtime': {'before': runtimeBefore, 'after': runtimeAfter},
     'resources': {
       'before': resourcesBefore,
+      'afterFastProducer': resourcesAfterFastProducer,
       'afterCancellation': resourcesAfterCancellation,
       'afterFailure': resourcesAfterFailure,
       'afterLifecycleCycles': resourcesAfter,
@@ -429,18 +434,28 @@ final class BenchmarkHarness {
       final fastLiveWatch = Stopwatch()..start();
       int? fastFirstUpdateMicros;
       TranscriptUpdate? fastFinalUpdate;
-      await for (final update in asr.transcribe.stream(
-        config.fastLivePcm(),
-        model: model,
-        language: config.language,
-      )) {
-        fastFirstUpdateMicros ??= fastLiveWatch.elapsedMicroseconds;
-        if (update.isFinal) fastFinalUpdate = update;
+      String? fastLiveErrorCode;
+      try {
+        await for (final update in asr.transcribe.stream(
+          config.fastLivePcm(),
+          model: model,
+          language: config.language,
+        )) {
+          fastFirstUpdateMicros ??= fastLiveWatch.elapsedMicroseconds;
+          if (update.isFinal) fastFinalUpdate = update;
+        }
+      } on AsrException catch (error) {
+        if (error.code != AsrExceptionCode.bufferOverflow) rethrow;
+        fastLiveErrorCode = error.code.name;
       }
       final completedFastUpdate = fastFinalUpdate;
-      if (completedFastUpdate == null || fastFirstUpdateMicros == null) {
+      if (fastLiveErrorCode == null &&
+          (completedFastUpdate == null || fastFirstUpdateMicros == null)) {
         throw StateError('Fast live benchmark ended without a final update.');
       }
+      final resourcesAfterFastProducer = _snapshotJson(
+        await asr.monitor.snapshot(),
+      );
       series.add(
         BenchmarkSeries(
           name: 'live.fastProducerRecognition',
@@ -449,17 +464,18 @@ final class BenchmarkHarness {
               iteration: 0,
               elapsedMicros: fastLiveWatch.elapsedMicroseconds,
               audioMicros:
-                  completedFastUpdate.metrics?.audioDuration.inMicroseconds,
+                  completedFastUpdate?.metrics?.audioDuration.inMicroseconds,
               processingMicros: completedFastUpdate
-                  .metrics
+                  ?.metrics
                   ?.processingDuration
                   .inMicroseconds,
               inferenceMicros: completedFastUpdate
-                  .metrics
+                  ?.metrics
                   ?.inferenceDuration
                   ?.inMicroseconds,
-              realtimeFactor: completedFastUpdate.metrics?.realtimeFactor,
+              realtimeFactor: completedFastUpdate?.metrics?.realtimeFactor,
               firstUpdateMicros: fastFirstUpdateMicros,
+              errorCode: fastLiveErrorCode,
             ),
           ],
         ),
@@ -589,8 +605,7 @@ final class BenchmarkHarness {
           },
           'fileWorkload':
               'same verified WAV, model handle, and explicit language',
-          'fastLiveProducer':
-              'same PCM fixture from a pause-respecting unpaced iterable',
+          'fastLiveProducer': 'same PCM fixture from an unpaced iterable; bufferOverflow is an expected bounded outcome',
         },
         provenance: {
           'sdkCommit': config.sdkCommit,
@@ -617,6 +632,7 @@ final class BenchmarkHarness {
         runtimeBefore: runtimeBefore,
         runtimeAfter: runtimeAfter,
         resourcesBefore: resourcesBefore,
+        resourcesAfterFastProducer: resourcesAfterFastProducer,
         resourcesAfterCancellation: resourcesAfterCancellation,
         resourcesAfterFailure: resourcesAfterFailure,
         resourcesAfter: {
