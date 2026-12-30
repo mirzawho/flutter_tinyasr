@@ -27,5 +27,11 @@ void registerFlutterTinyAsrLicenses() {
         'packages/flutter_tinyasr/LICENSES/SILERO-VAD-MIT.txt',
       ),
     );
+    yield LicenseEntryWithLineBreaks(
+      const ['Symphonia audio decoder'],
+      await rootBundle.loadString(
+        'packages/flutter_tinyasr/LICENSES/MPL-2.0.txt',
+      ),
+    );
   });
 }

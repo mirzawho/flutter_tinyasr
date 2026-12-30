@@ -27,6 +27,7 @@ import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_runtime_assets.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
     show
+        AudioFormat,
         ModelCompression,
         PcmEncoding,
         TranscriptWord,
@@ -473,7 +474,12 @@ Future<void> _runPublicModelLifecycleSmoke(
           initializedInfo.recognizerModelStatus == CapabilityStatus.supported &&
           initializedInfo.paragraphFormattingModelStatus ==
               CapabilityStatus.supported &&
-          initializedInfo.wavInputStatus == CapabilityStatus.supported,
+          initializedInfo.wavInputStatus == CapabilityStatus.supported &&
+          initializedInfo.mp3InputStatus == CapabilityStatus.unknown &&
+          initializedInfo.aacM4aInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.oggOpusInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.webmOpusInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.flacInputStatus == CapabilityStatus.unknown,
       'runtime.info() did not report the checked Web worker identity and thread count.',
     );
     _expect(
@@ -598,6 +604,143 @@ Future<void> _runPublicModelLifecycleSmoke(
         fromFile.hasSpeech == null,
         'The Web backend fabricated a speech-presence result.',
       );
+
+      const compressedFixtures = <(AudioFormat, String)>[
+        (AudioFormat.mp3, 'fleurs_en_test.mp3'),
+        (AudioFormat.aacM4a, 'fleurs_en_test.m4a'),
+        (AudioFormat.opusOgg, 'fleurs_en_test.opus.ogg'),
+        (AudioFormat.opusWebM, 'fleurs_en_test.opus.webm'),
+        (AudioFormat.flac, 'fleurs_en_test.flac'),
+      ];
+      for (final (format, fileName) in compressedFixtures) {
+        final compressedBytes = await _fetchBytes(
+          base.resolve('tinyasr-smoke/$fileName'),
+        );
+        final compressedFile = _webFileFromBytes(compressedBytes, fileName);
+        try {
+          final compressedFromFile = await owner.transcribe.fromFile(
+            compressedFile.file,
+            model: model,
+            language: 'en',
+          );
+          final compressedFromBytes = await owner.transcribe.fromBytes(
+            compressedBytes,
+            model: model,
+            language: 'en',
+            format: format,
+          );
+          _expect(
+            compressedFromFile.text.isNotEmpty,
+            '$fileName did not produce recognized speech.',
+          );
+          _expect(
+            compressedFromBytes.text == compressedFromFile.text &&
+                _sameWordIdentity(
+                  compressedFromBytes.words,
+                  compressedFromFile.words,
+                ),
+            '$fileName byte and file inputs returned different results.',
+          );
+          _expect(
+            (compressedFromFile.audioDuration - fromFile.audioDuration)
+                    .inMilliseconds
+                    .abs() <=
+                10,
+            '$fileName duration differed from the WAV reference by more than 10 ms.',
+          );
+          _expect(
+            _sameWordIdentityWithinTolerance(
+              compressedFromFile.words,
+              fromFile.words,
+              const Duration(milliseconds: 150),
+            ),
+            '$fileName word boundaries differed from the WAV reference by more than 150 ms.',
+          );
+          final compressedInfo = await owner.runtime.info();
+          _expect(
+            _compressedStatus(compressedInfo, format) ==
+                CapabilityStatus.supported,
+            '$fileName did not update its runtime capability to supported.',
+          );
+        } finally {
+          await _disposeWebFile(compressedFile);
+        }
+      }
+
+      final flacBytes = await _fetchBytes(
+        base.resolve('tinyasr-smoke/fleurs_en_test.flac'),
+      );
+      final truncatedFlac = Uint8List.sublistView(flacBytes, 0, 16);
+      final corruptFlac = Uint8List.fromList(flacBytes)
+        ..setRange(5, 8, const [0x7f, 0xff, 0xff]);
+      for (final malformed in [truncatedFlac, corruptFlac]) {
+        await _expectCode(
+          () => owner.transcribe.fromBytes(
+            malformed,
+            model: model,
+            language: 'en',
+            format: AudioFormat.flac,
+          ),
+          AsrExceptionCode.invalidAudio,
+        );
+        final malformedFile = _webFileFromBytes(malformed, 'malformed.flac');
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              malformedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.invalidAudio,
+          );
+        } finally {
+          await _disposeWebFile(malformedFile);
+        }
+      }
+
+      final mp3Bytes = await _fetchBytes(
+        base.resolve('tinyasr-smoke/fleurs_en_test.mp3'),
+      );
+      await _expectCode(
+        () => owner.transcribe.fromBytes(
+          mp3Bytes,
+          model: model,
+          language: 'en',
+          format: AudioFormat.flac,
+        ),
+        AsrExceptionCode.invalidAudio,
+      );
+
+      for (final fileName in [
+        'reject_three_channel.flac',
+        'reject_4khz.flac',
+      ]) {
+        final unsupported = await _fetchBytes(
+          base.resolve('tinyasr-smoke/$fileName'),
+        );
+        await _expectCode(
+          () => owner.transcribe.fromBytes(
+            unsupported,
+            model: model,
+            language: 'en',
+            format: AudioFormat.flac,
+          ),
+          AsrExceptionCode.unsupportedAudioFormat,
+        );
+        final unsupportedFile = _webFileFromBytes(unsupported, fileName);
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              unsupportedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.unsupportedAudioFormat,
+          );
+        } finally {
+          await _disposeWebFile(unsupportedFile);
+        }
+      }
 
       final persianWavBytes = await _fetchBytes(
         base.resolve('tinyasr-smoke/fleurs_fa_test.wav'),
@@ -745,6 +888,16 @@ Future<void> _runPublicModelLifecycleSmoke(
     await owner.dispose();
   }
 }
+
+CapabilityStatus _compressedStatus(info, AudioFormat format) =>
+    switch (format) {
+      AudioFormat.mp3 => info.mp3InputStatus,
+      AudioFormat.aacM4a => info.aacM4aInputStatus,
+      AudioFormat.opusOgg => info.oggOpusInputStatus,
+      AudioFormat.opusWebM => info.webmOpusInputStatus,
+      AudioFormat.flac => info.flacInputStatus,
+      AudioFormat.wav => info.wavInputStatus,
+    };
 
 Future<void> _runCustomUrlSmoke(
   FlutterASR owner,
@@ -1133,6 +1286,27 @@ bool _sameWordIdentity(List<TranscriptWord> left, List<TranscriptWord> right) {
         leftWord.start != rightWord.start ||
         leftWord.end != rightWord.end ||
         leftWord.join != rightWord.join) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameWordIdentityWithinTolerance(
+  List<TranscriptWord> left,
+  List<TranscriptWord> right,
+  Duration tolerance,
+) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    final leftWord = left[index];
+    final rightWord = right[index];
+    if (leftWord.text != rightWord.text ||
+        leftWord.join != rightWord.join ||
+        (leftWord.start - rightWord.start).inMicroseconds.abs() >
+            tolerance.inMicroseconds ||
+        (leftWord.end - rightWord.end).inMicroseconds.abs() >
+            tolerance.inMicroseconds) {
       return false;
     }
   }

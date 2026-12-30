@@ -87,26 +87,31 @@ Invoke-Checked $python @(
   $sourceDir
 )
 
-$patch = Join-Path $repoRoot 'native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch'
 $patchApplied = $true
 $priorRustFlags = $env:RUSTFLAGS
 $env:RUSTFLAGS = '-C target-cpu=x86-64 -C target-feature=+crt-static'
 try {
   Invoke-Checked 'rustup' @(
-    'run', $rustVersion, 'cargo', 'test', '--offline',
+    'run', $rustVersion, 'cargo', 'fetch', '--locked',
+    '--manifest-path', (Join-Path $sourceDir 'Cargo.toml')
+  )
+  Invoke-Checked 'rustup' @(
+    'run', $rustVersion, 'cargo', 'test', '--offline', '--locked',
     '--manifest-path', (Join-Path $sourceDir 'Cargo.toml'),
     '--target', $target, '--features', 'c-api'
   )
   Invoke-Checked 'rustup' @(
-    'run', $rustVersion, 'cargo', 'build', '--offline',
+    'run', $rustVersion, 'cargo', 'build', '--offline', '--locked',
     '--manifest-path', (Join-Path $sourceDir 'Cargo.toml'),
     '--target', $target, '--release', '--features', 'c-api'
   )
 }
 finally {
   if ($patchApplied) {
-    Invoke-Checked $git @('-C', $sourceDir, 'apply', '--reverse', '--check', $patch)
-    Invoke-Checked $git @('-C', $sourceDir, 'apply', '--reverse', $patch)
+    Invoke-Checked $python @(
+      (Join-Path $repoRoot 'scripts/apply_upstream_patches.py'),
+      '--source-dir', $sourceDir, '--reverse'
+    )
     $patchApplied = $false
   }
   if ($null -eq $priorRustFlags) {
@@ -172,8 +177,8 @@ if (($characteristics -band 0x2000) -eq 0) {
 $requiredSymbols = Get-Content -LiteralPath $definition |
   Where-Object { $_ -match '^\s{2}[A-Za-z_][A-Za-z0-9_]*\s*$' } |
   ForEach-Object { $_.Trim() }
-if ($requiredSymbols.Count -ne 39) {
-  throw "Expected 39 pinned C API exports; found $($requiredSymbols.Count)."
+if ($requiredSymbols.Count -ne 40) {
+  throw "Expected 40 pinned C API exports; found $($requiredSymbols.Count)."
 }
 $exportsOutput = (& $dumpbin /nologo /exports $artifact 2>&1 | Out-String)
 if ($LASTEXITCODE -ne 0) {

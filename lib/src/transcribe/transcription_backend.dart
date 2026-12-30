@@ -22,12 +22,24 @@ typedef TranscriptionSessionFactory = Future<TranscriptionSession> Function(
   AsrModel? paragraphModel,
 });
 
+typedef PcmEncodedAudioDecoder = Future<Float32List> Function(
+  Uint8List encoded, {
+  required AudioFormat format,
+  required AsrModel model,
+  CancellationToken? cancellation,
+});
+
 /// Shared bounded audio-to-transcript pipeline for native and Web workers.
 final class PcmTranscriptionBackend implements TranscriptionBackend {
-  PcmTranscriptionBackend(this._startSession, {this.startLiveSession});
+  PcmTranscriptionBackend(
+    this._startSession, {
+    this.startLiveSession,
+    PcmEncodedAudioDecoder? decodeEncodedAudio,
+  }) : _decodeEncodedAudio = decodeEncodedAudio;
 
   final TranscriptionSessionFactory _startSession;
   final TranscriptionLiveSessionFactory? startLiveSession;
+  final PcmEncodedAudioDecoder? _decodeEncodedAudio;
 
   @override
   Future<Transcript> transcribe(
@@ -63,6 +75,14 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
       input = await AudioInputReader.open(
         source,
         cancellation: options.cancellation,
+        decodeEncodedAudio: _decodeEncodedAudio == null
+            ? null
+            : (bytes, {required format, cancellation}) => _decodeEncodedAudio(
+                bytes,
+                format: format,
+                model: model,
+                cancellation: cancellation,
+              ),
       );
       _throwIfCancelled(options.cancellation);
       session = await _startSession(

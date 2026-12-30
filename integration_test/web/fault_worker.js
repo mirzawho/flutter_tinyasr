@@ -14,6 +14,7 @@ self.onmessage = ({ data }) => {
         apiVersion: 10,
         effectiveThreads: 1,
         artifact: 'tinyasr.wasm',
+        compressedAudioDecoderAvailable: false,
         memoryBytes: 65_536,
       },
     });

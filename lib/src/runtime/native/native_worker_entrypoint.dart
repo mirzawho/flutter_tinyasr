@@ -65,10 +65,12 @@ final class _NativeWorker {
     try {
       final value = switch (method) {
         'version' => tinyasr.tinyasr_version(),
+        'decoderAvailable' => _decoderAvailable(),
         'loadModel' => await _loadModel(id, arguments),
         'loadLanguageModel' => await _loadLanguageModel(id, arguments),
         'detectLanguage' => await _detectLanguage(id, arguments),
         'modelLanguages' => _modelLanguages(arguments),
+        'decodeAudio' => await _decodeAudio(id, arguments),
         'transcribePcm' => await _transcribePcm(id, arguments),
         'beginRecognition' => await _beginRecognition(id, arguments),
         'pushRecognition' => await _pushRecognition(id, arguments),
@@ -354,6 +356,116 @@ final class _NativeWorker {
       calloc.free(languageOut);
       calloc.free(speech);
       calloc.free(audio);
+    }
+  }
+
+  bool _decoderAvailable() {
+    final outputLength = calloc<ffi.Size>();
+    final errorBuffer = calloc<ffi.Char>(64);
+    try {
+      try {
+        tinyasr.tinyasr_decode_audio(
+          ffi.nullptr,
+          0,
+          ffi.nullptr,
+          0,
+          outputLength,
+          errorBuffer,
+          64,
+        );
+        return true;
+      } on ArgumentError {
+        return false;
+      }
+    } finally {
+      calloc.free(errorBuffer);
+      calloc.free(outputLength);
+    }
+  }
+
+  Future<TransferableTypedData> _decodeAudio(
+    int requestId,
+    Map arguments,
+  ) async {
+    final transferred = arguments['encoded'];
+    if (transferred is! TransferableTypedData) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received invalid encoded audio.',
+      );
+    }
+    final encoded = transferred.materialize().asUint8List();
+    if (encoded.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'Encoded audio must contain at least one byte.',
+      );
+    }
+    if (encoded.length > 16 * 1024 * 1024) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'Encoded audio is over the 16 MiB complete-file limit.',
+      );
+    }
+    _checkCancelled(requestId);
+
+    const outputCapacity = 16_000 * 60;
+    final encodedPointer = calloc<ffi.Uint8>(encoded.length);
+    final outputPointer = malloc<ffi.Float>(outputCapacity);
+    final outputLength = calloc<ffi.Size>();
+    final errorBuffer = calloc<ffi.Char>(512);
+    try {
+      encodedPointer.asTypedList(encoded.length).setAll(0, encoded);
+      int result;
+      try {
+        result = tinyasr.tinyasr_decode_audio(
+          encodedPointer,
+          encoded.length,
+          outputPointer,
+          outputCapacity,
+          outputLength,
+          errorBuffer,
+          512,
+        );
+      } on ArgumentError {
+        throw const AsrException(
+          AsrExceptionCode.unsupportedAudioFormat,
+          'This native runtime does not include compressed audio decoding.',
+        );
+      }
+      if (result != 1) {
+        throw switch (result) {
+          -1 => const AsrException(
+            AsrExceptionCode.unsupportedAudioFormat,
+            'This audio container and codec pair is not supported.',
+          ),
+          -3 => const AsrException(
+            AsrExceptionCode.bufferOverflow,
+            'Encoded audio is over the decoder size or duration limit.',
+          ),
+          _ => const AsrException(
+            AsrExceptionCode.invalidAudio,
+            'The encoded audio is corrupt or incomplete.',
+          ),
+        };
+      }
+      final sampleCount = outputLength.value;
+      if (sampleCount <= 0 || sampleCount > outputCapacity) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native decoder returned an invalid sample count.',
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      return TransferableTypedData.fromList([
+        Float32List.fromList(outputPointer.asTypedList(sampleCount)),
+      ]);
+    } finally {
+      calloc.free(errorBuffer);
+      calloc.free(outputLength);
+      malloc.free(outputPointer);
+      calloc.free(encodedPointer);
     }
   }
 
