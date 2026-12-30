@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cross_file/cross_file.dart';
+import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
@@ -1036,7 +1038,7 @@ void main() {
 
     final snapshot = await asr.monitor.snapshot();
     expect(snapshot.activeOperationCount, 1);
-    expect(snapshot.activeTranscriptions.single.modelId, 'monitor-model');
+    expect(snapshot.activeTranscriptions.single.modelId, startsWith('model-'));
     expect(snapshot.activeTranscriptions.single.language, 'en');
     expect(snapshot.activeTranscriptions.single.progress, 0.25);
     expect(
@@ -1091,6 +1093,431 @@ void main() {
       ),
     );
   });
+
+  test(
+    'warmup rejects a stale revision when the current model is loaded',
+    () async {
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          _FakeTranscriber(),
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final stale = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'replaced-monitor-model',
+        name: 'Old model revision',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        revision: 'revision-1',
+        isInstalled: true,
+      );
+      final current = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: stale.id,
+        name: 'Current model revision',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        revision: 'revision-2',
+        isInstalled: true,
+        isLoaded: true,
+      );
+      store.register(current);
+
+      await expectLater(
+        asr.model.warmup(stale),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.modelIncompatible,
+          ),
+        ),
+      );
+      await asr.dispose();
+    },
+  );
+
+  test('a rejected concurrent warmup keeps the active loading state', () async {
+    late _AutoRuntimeBackend backend;
+    late _MonitoringModelStore store;
+    final asr = createWithRuntimeBackendForTesting((ownerToken) {
+      store = _MonitoringModelStore(ownerToken);
+      backend = _AutoRuntimeBackend(
+        ownerToken,
+        store,
+        _FakeTranscriber(),
+        _FixedLanguageBackend(),
+      );
+      return backend;
+    }, FlutterASR.new);
+    final model = createAsrModel(
+      ownerToken: backend.ownerToken,
+      id: 'concurrent-monitor-warmup',
+      name: 'Concurrent monitor warmup',
+      kind: ModelKind.recognizer,
+      sourceKind: ModelSourceKind.catalog,
+      languages: const ['en'],
+      isInstalled: true,
+    );
+    store.register(model);
+    final warmupGate = Completer<void>();
+    store.warmupGate = warmupGate;
+    store.warmupStarted = Completer<void>();
+
+    final first = asr.model.warmup(model);
+    final second = asr.model.warmup(model);
+    await store.warmupStarted!.future;
+    await expectLater(
+      second,
+      throwsA(
+        isA<AsrException>().having(
+          (error) => error.code,
+          'code',
+          AsrExceptionCode.resourceBusy,
+        ),
+      ),
+    );
+    final during = await asr.monitor.snapshot(model: model);
+    expect(during.models.single.state, ModelLifecycleState.loading);
+
+    warmupGate.complete();
+    await first;
+    final settled = await asr.monitor.snapshot(model: model);
+    expect(settled.models.single.state, ModelLifecycleState.loaded);
+    await asr.dispose();
+  });
+
+  test(
+    'a rejected concurrent unload cannot restore an active transition',
+    () async {
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          _FakeTranscriber(),
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'concurrent-monitor-unload',
+        name: 'Concurrent monitor unload',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        isInstalled: true,
+        isLoaded: true,
+      );
+      store.register(model);
+      final unloadGate = Completer<void>();
+      store.unloadGate = unloadGate;
+      store.unloadStarted = Completer<void>();
+
+      final first = asr.model.unload(model);
+      final second = asr.model.unload(model);
+      await store.unloadStarted!.future;
+      await expectLater(
+        second,
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.resourceBusy,
+          ),
+        ),
+      );
+      final during = await asr.monitor.snapshot(model: model);
+      expect(during.models.single.state, ModelLifecycleState.unloading);
+
+      unloadGate.complete();
+      await first;
+      final settled = await asr.monitor.snapshot(model: model);
+      expect(settled.models.single.state, ModelLifecycleState.idle);
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'loads without caller IDs expose pending and terminal lifecycle states',
+    () async {
+      CrossFileIO.registerWith();
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          _FakeTranscriber(),
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final sensitiveModel = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'https://user:password@example.invalid/model?token=secret',
+        name: 'Selected model',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.selectedFile,
+        languages: const ['en'],
+        isInstalled: true,
+      );
+      final loadGate = Completer<void>();
+      store.loadResult = sensitiveModel;
+      store.loadGate = loadGate;
+      store.loadStarted = Completer<void>();
+
+      final loading = asr.model.load(
+        XFile.fileSystem(path: 'model.bin'),
+        vad: XFile.fileSystem(path: 'vad.bin'),
+      );
+      await store.loadStarted!.future;
+      final loadingSnapshot = await asr.monitor.snapshot();
+      final temporaryId = loadingSnapshot.models.single.id;
+      expect(loadingSnapshot.models.single.state, ModelLifecycleState.loading);
+      expect(temporaryId, startsWith('model-'));
+      expect(temporaryId, isNot(contains('password')));
+
+      loadGate.complete();
+      final returned = await loading;
+      final registeredSnapshot = await asr.monitor.snapshot(model: returned);
+      expect(registeredSnapshot.models.single.id, temporaryId);
+      expect(registeredSnapshot.models.single.state, ModelLifecycleState.idle);
+
+      store
+        ..loadGate = null
+        ..loadError = const AsrException(
+          AsrExceptionCode.nativeError,
+          'Test load failed.',
+        )
+        ..loadStarted = Completer<void>();
+      await expectLater(
+        asr.model.load(
+          XFile.fileSystem(path: 'failed.bin'),
+          vad: XFile.fileSystem(path: 'vad.bin'),
+        ),
+        throwsA(isA<AsrException>()),
+      );
+      await store.loadStarted!.future;
+      final failedSnapshot = await asr.monitor.snapshot();
+      expect(
+        failedSnapshot.models.any(
+          (model) => model.state == ModelLifecycleState.failed,
+        ),
+        isTrue,
+      );
+
+      final beforeCancelled = failedSnapshot.models
+          .map((model) => model.id)
+          .toSet();
+      store
+        ..loadError = const AsrException(
+          AsrExceptionCode.cancelled,
+          'Test load cancelled.',
+        )
+        ..loadStarted = Completer<void>();
+      await expectLater(
+        asr.model.load(
+          XFile.fileSystem(path: 'cancelled.bin'),
+          vad: XFile.fileSystem(path: 'vad.bin'),
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.cancelled,
+          ),
+        ),
+      );
+      await store.loadStarted!.future;
+      final cancelledSnapshot = await asr.monitor.snapshot();
+      final cancelledModel = cancelledSnapshot.models.firstWhere(
+        (model) => !beforeCancelled.contains(model.id),
+      );
+      expect(cancelledModel.state, ModelLifecycleState.idle);
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'asset loads without caller IDs expose pending lifecycle state',
+    () async {
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          _FakeTranscriber(),
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'asset-load-no-id',
+        name: 'Asset load model',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.asset,
+        languages: const ['en'],
+        isInstalled: true,
+      );
+      final loadGate = Completer<void>();
+      store
+        ..loadResult = model
+        ..loadGate = loadGate
+        ..loadStarted = Completer<void>();
+
+      final loading = asr.model.loadFromAsset(
+        'models/recognizer.tzf',
+        vadAssetKey: 'models/vad.onnx',
+      );
+      await store.loadStarted!.future;
+      final pending = await asr.monitor.snapshot();
+      final pendingId = pending.models.single.id;
+      expect(pending.models.single.state, ModelLifecycleState.loading);
+      expect(pendingId, startsWith('model-'));
+
+      loadGate.complete();
+      final returned = await loading;
+      final settled = await asr.monitor.snapshot(model: returned);
+      expect(settled.models.single.id, pendingId);
+      expect(settled.models.single.state, ModelLifecycleState.idle);
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'monitor counts successful live streams once and not cancelled streams',
+    () async {
+      final transcriber = _FakeTranscriber();
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          transcriber,
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'monitor-live-counter',
+        name: 'Monitor live counter',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        isInstalled: true,
+      );
+      store.register(model);
+
+      final completedInput = StreamController<TranscriptUpdate>();
+      transcriber.liveController = completedInput;
+      final completed = Completer<void>();
+      asr.transcribe
+          .stream(const Stream<Uint8List>.empty(), model: model, language: 'en')
+          .listen((_) {}, onDone: completed.complete);
+      await _waitUntil(() => store.activeLeases == 1);
+      final active = await asr.monitor.snapshot(model: model);
+      expect(active.activeOperationCount, 1);
+      expect(active.models.single.totalTranscriptions, 0);
+
+      completedInput.add(
+        TranscriptUpdate(
+          text: 'done',
+          committedText: 'done',
+          partialText: '',
+          words: const [],
+          isFinal: true,
+          language: 'en',
+        ),
+      );
+      await completedInput.close();
+      await completed.future;
+
+      final cancelledInput = StreamController<TranscriptUpdate>();
+      transcriber.liveController = cancelledInput;
+      final cancelled = asr.transcribe
+          .stream(const Stream<Uint8List>.empty(), model: model, language: 'en')
+          .listen((_) {});
+      await _waitUntil(() => store.activeLeases == 1);
+      await cancelled.cancel();
+      await cancelledInput.close();
+
+      final settled = await asr.monitor.snapshot(model: model);
+      expect(settled.activeOperationCount, 0);
+      expect(settled.models.single.activeSessions, 0);
+      expect(settled.models.single.totalTranscriptions, 1);
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'live operation remains initializing until model admission completes',
+    () async {
+      final transcriber = _FakeTranscriber();
+      late _AutoRuntimeBackend backend;
+      late _MonitoringModelStore store;
+      final asr = createWithRuntimeBackendForTesting((ownerToken) {
+        store = _MonitoringModelStore(ownerToken);
+        backend = _AutoRuntimeBackend(
+          ownerToken,
+          store,
+          transcriber,
+          _FixedLanguageBackend(),
+        );
+        return backend;
+      }, FlutterASR.new);
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'monitor-admission-state',
+        name: 'Monitor admission state',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en'],
+        isInstalled: true,
+      );
+      store.register(model);
+      final admissionGate = Completer<void>();
+      store.acquireGate = admissionGate;
+      store.acquireStarted = Completer<void>();
+      final liveInput = StreamController<TranscriptUpdate>();
+      transcriber.liveController = liveInput;
+
+      final subscription = asr.transcribe
+          .stream(const Stream<Uint8List>.empty(), model: model, language: 'en')
+          .listen((_) {});
+      await store.acquireStarted!.future;
+      final initializing = await asr.monitor.snapshot(model: model);
+      expect(initializing.activeTranscriptions.single.state, 'initializing');
+
+      admissionGate.complete();
+      await _waitUntil(() => transcriber.streamCalls == 1);
+      final active = await asr.monitor.snapshot(model: model);
+      expect(active.activeTranscriptions.single.state, 'active');
+
+      await subscription.cancel();
+      await liveInput.close();
+      await asr.dispose();
+    },
+  );
 
   test('monitor removes cancelled operations without counting them', () async {
     final transcriber = _BlockingMonitoringTranscriber();
@@ -1413,11 +1840,28 @@ final class _MonitoringModelStore extends ModelStore {
   final Object ownerToken;
   final Map<String, AsrModel> _models = {};
   int activeLeases = 0;
+  bool _lifecycleBusy = false;
+  Completer<void>? warmupGate;
+  Completer<void>? warmupStarted;
+  Completer<void>? unloadGate;
+  Completer<void>? unloadStarted;
+  Completer<void>? acquireGate;
+  Completer<void>? acquireStarted;
+  Completer<void>? loadGate;
+  Completer<void>? loadStarted;
+  Object? loadError;
+  AsrModel? loadResult;
 
   void register(AsrModel model) => _models[model.id] = model;
 
   @override
   Future<AsrModel> get(String id) async {
+    if (_lifecycleBusy) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The monitoring test store is transitioning.',
+      );
+    }
     final model = _models[id];
     if (model == null) {
       throw const AsrException(
@@ -1429,15 +1873,72 @@ final class _MonitoringModelStore extends ModelStore {
   }
 
   @override
+  Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) =>
+      _runLifecycleTransition(() async {
+        warmupStarted?.complete();
+        await warmupGate?.future;
+        _models[model.id] = _copy(_models[model.id]!, isLoaded: true);
+      });
+
+  @override
+  Future<AsrModel> load(
+    XFile file, {
+    required XFile vad,
+    String? id,
+    CancellationToken? cancellation,
+  }) => _completeLoad();
+
+  @override
+  Future<AsrModel> loadFromAsset(
+    String assetKey, {
+    required String vadAssetKey,
+    String? package,
+    String? id,
+    CancellationToken? cancellation,
+  }) => _completeLoad();
+
+  Future<AsrModel> _completeLoad() async {
+    loadStarted?.complete();
+    await loadGate?.future;
+    if (loadError case final error?) throw error;
+    final model = loadResult!;
+    _models[model.id] = _copy(model, isLoaded: false);
+    return _models[model.id]!;
+  }
+
+  @override
   Future<ModelUseLease> acquireForOperation(AsrModel model) async {
+    if (acquireGate case final gate?) {
+      acquireStarted?.complete();
+      await gate.future;
+    }
     _models[model.id] = _copy(_models[model.id]!, isLoaded: true);
     activeLeases++;
     return ModelUseLease(() async => activeLeases--);
   }
 
   @override
-  Future<void> unload(AsrModel model) async {
+  Future<void> unload(AsrModel model) => _runLifecycleTransition(() async {
+    unloadStarted?.complete();
+    await unloadGate?.future;
     _models[model.id] = _copy(_models[model.id]!, isLoaded: false);
+  });
+
+  Future<void> _runLifecycleTransition(
+    Future<void> Function() operation,
+  ) async {
+    if (_lifecycleBusy) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The monitoring test store is transitioning.',
+      );
+    }
+    _lifecycleBusy = true;
+    try {
+      await operation();
+    } finally {
+      _lifecycleBusy = false;
+    }
   }
 
   @override

@@ -110,10 +110,14 @@ final class AsrSnapshot {
     required Iterable<ModelSnapshot> models,
     required Iterable<OperationSnapshot> activeTranscriptions,
     this.wasmLinearMemoryBytes,
+    this.modelsTruncated = false,
+    int? activeOperationCount,
+    this.operationsTruncated = false,
   }) : models = UnmodifiableListView(List.of(models)),
        activeTranscriptions = UnmodifiableListView(
          List.of(activeTranscriptions),
-       );
+       ),
+       _reportedActiveOperationCount = activeOperationCount;
 
   final DateTime timestamp;
   final Duration sampleInterval;
@@ -123,5 +127,14 @@ final class AsrSnapshot {
   final UnmodifiableListView<OperationSnapshot> activeTranscriptions;
   final int? wasmLinearMemoryBytes;
 
-  int get activeOperationCount => activeTranscriptions.length;
+  /// Whether model details have been omitted because the registry is bounded.
+  final bool modelsTruncated;
+
+  /// Whether operation detail records have been omitted because they are bounded.
+  final bool operationsTruncated;
+
+  final int? _reportedActiveOperationCount;
+
+  int get activeOperationCount =>
+      _reportedActiveOperationCount ?? activeTranscriptions.length;
 }

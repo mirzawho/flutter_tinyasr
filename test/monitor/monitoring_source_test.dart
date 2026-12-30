@@ -20,10 +20,14 @@ void main() {
 
     registry.observe(unloaded);
     expect(registry.modelSnapshots().single.state, ModelLifecycleState.idle);
-    registry.beginLoading(unloaded);
+    final loadingTransition = registry.beginLoading(unloaded);
     expect(registry.modelSnapshots().single.state, ModelLifecycleState.loading);
     now = now.add(const Duration(milliseconds: 35));
-    registry.finishLoading(loaded, const Duration(milliseconds: 35));
+    registry.finishLoading(
+      loaded,
+      const Duration(milliseconds: 35),
+      transitionId: loadingTransition,
+    );
     expect(registry.modelSnapshots().single.isLoaded, isTrue);
     expect(
       registry.modelSnapshots().single.loadDuration,
@@ -51,28 +55,254 @@ void main() {
     expect(registry.operationSnapshots(), isEmpty);
     expect(registry.modelSnapshots().single.totalTranscriptions, 1);
 
-    registry.beginLoading(loaded);
-    registry.failLoading(loaded);
+    final alreadyLoadedTransition = registry.beginLoading(loaded);
+    registry.failLoading(loaded, transitionId: alreadyLoadedTransition);
     expect(registry.modelSnapshots().single.state, ModelLifecycleState.loaded);
 
-    registry
-      ..beginLoadingById('failed-model')
-      ..failLoadingById('failed-model')
-      ..observe(_model(owner, 'failed-model', loaded: false));
+    final failedTransition = registry.beginLoadingById('failed-model');
+    registry.failLoadingById('failed-model', transitionId: failedTransition);
+    registry..observe(_model(owner, 'failed-model', loaded: false));
     expect(
-      registry
-          .modelSnapshots()
-          .singleWhere((model) => model.id == 'failed-model')
-          .state,
+      registry.modelSnapshots(modelId: 'failed-model').single.state,
       ModelLifecycleState.failed,
     );
-    registry.cancelLoadingById('failed-model');
+    final cancelledTransition = registry.beginLoadingById('failed-model');
+    registry.cancelLoadingById(
+      'failed-model',
+      transitionId: cancelledTransition,
+    );
     expect(
-      registry
-          .modelSnapshots()
-          .singleWhere((model) => model.id == 'failed-model')
-          .state,
+      registry.modelSnapshots(modelId: 'failed-model').single.state,
       ModelLifecycleState.idle,
+    );
+  });
+
+  test('registry caps model records and marks incomplete snapshots', () async {
+    final owner = Object();
+    final unloadedRegistry = MonitoringRegistry();
+    final unloadedModels = [
+      for (var index = 0; index <= MonitoringRegistry.maxTrackedModels; index++)
+        _model(owner, 'unloaded-$index', loaded: false),
+    ];
+    for (final model in unloadedModels) {
+      unloadedRegistry.observe(model);
+    }
+
+    expect(
+      unloadedRegistry.modelSnapshots(),
+      hasLength(MonitoringRegistry.maxTrackedModels),
+    );
+    expect(unloadedRegistry.trackedModelKeys().contains('unloaded-0'), isFalse);
+    expect(unloadedRegistry.modelsTruncated, isTrue);
+
+    final loadedRegistry = MonitoringRegistry();
+    final loadedModels = [
+      for (var index = 0; index <= MonitoringRegistry.maxTrackedModels; index++)
+        _model(owner, 'loaded-$index', loaded: true),
+    ];
+    for (final model in loadedModels) {
+      loadedRegistry.observe(model);
+    }
+
+    expect(
+      loadedRegistry.modelSnapshots(),
+      hasLength(MonitoringRegistry.maxTrackedModels),
+    );
+    expect(
+      loadedRegistry.modelSnapshots().every((snapshot) => snapshot.isLoaded),
+      isTrue,
+    );
+    expect(loadedRegistry.trackedModelKeys(), contains('loaded-0'));
+    expect(
+      loadedRegistry.trackedModelKeys(),
+      isNot(contains('loaded-${MonitoringRegistry.maxTrackedModels}')),
+    );
+    expect(loadedRegistry.modelsTruncated, isTrue);
+
+    final loadedBeforeNewHistory = MonitoringRegistry();
+    for (var index = 0; index < MonitoringRegistry.maxTrackedModels; index++) {
+      loadedBeforeNewHistory.observe(
+        _model(owner, 'kept-loaded-$index', loaded: true),
+      );
+    }
+    loadedBeforeNewHistory.observe(
+      _model(owner, 'new-unloaded-history', loaded: false),
+    );
+    expect(
+      loadedBeforeNewHistory.modelSnapshots(),
+      hasLength(MonitoringRegistry.maxTrackedModels),
+    );
+    expect(
+      loadedBeforeNewHistory.modelSnapshots().every(
+        (snapshot) => snapshot.isLoaded,
+      ),
+      isTrue,
+    );
+    expect(loadedBeforeNewHistory.modelsTruncated, isTrue);
+
+    final snapshot = await LifecycleMetricsSource(
+      platform: _FakeMetricsSource(),
+      models: _FakeModelStore(const []),
+      registry: loadedRegistry,
+    ).snapshot();
+    expect(snapshot.models, hasLength(MonitoringRegistry.maxTrackedModels));
+    expect(snapshot.modelsTruncated, isTrue);
+  });
+
+  test('registry does not throw when all model records are in transition', () {
+    final registry = MonitoringRegistry();
+    for (var index = 0; index <= MonitoringRegistry.maxTrackedModels; index++) {
+      registry.beginLoadingById('transition-$index');
+    }
+
+    expect(
+      registry.modelSnapshots(),
+      hasLength(MonitoringRegistry.maxTrackedModels),
+    );
+    expect(registry.modelsTruncated, isTrue);
+  });
+
+  test(
+    'operation details stay bounded while aggregate counts remain exact',
+    () async {
+      final owner = Object();
+      final model = _model(owner, 'many-operations', loaded: true);
+      final otherModel = _model(owner, 'overflow-model', loaded: true);
+      final registry = MonitoringRegistry();
+      final operationIds = [
+        for (var index = 0; index < 256; index++)
+          registry.beginOperation(model, language: 'en'),
+      ];
+      final overflowOperationId = registry.beginOperation(
+        otherModel,
+        language: 'en',
+      );
+      final monitor = LifecycleMetricsSource(
+        platform: _FakeMetricsSource(),
+        models: _FakeModelStore([model]),
+        registry: registry,
+      );
+
+      final active = await monitor.snapshot();
+      expect(active.activeOperationCount, operationIds.length + 1);
+      expect(
+        active.activeTranscriptions,
+        hasLength(MonitoringRegistry.maxTrackedOperations),
+      );
+      expect(active.operationsTruncated, isTrue);
+      final filteredOverflow = await monitor.snapshot(model: otherModel);
+      expect(filteredOverflow.activeOperationCount, 1);
+      expect(filteredOverflow.activeTranscriptions, isEmpty);
+      expect(filteredOverflow.operationsTruncated, isTrue);
+
+      for (final id in operationIds) {
+        registry.finishOperation(id, successful: true);
+      }
+      registry.finishOperation(overflowOperationId, successful: true);
+      final completed = await monitor.snapshot(model: model);
+      expect(completed.activeOperationCount, 0);
+      expect(completed.activeTranscriptions, isEmpty);
+      expect(completed.models.single.totalTranscriptions, operationIds.length);
+      final completedOverflow = await monitor.snapshot(model: otherModel);
+      expect(completedOverflow.activeOperationCount, 0);
+      expect(completedOverflow.models.single.totalTranscriptions, 1);
+    },
+  );
+
+  test(
+    'monitor snapshots redact caller model IDs and invalid languages',
+    () async {
+      final owner = Object();
+      final secretId =
+          'https://user:password@example.invalid/model?token=secret';
+      final model = _model(
+        owner,
+        secretId,
+        loaded: true,
+        sourceKind: ModelSourceKind.customUrl,
+      );
+      final registry = MonitoringRegistry()..observe(model);
+      final unsafe = registry.beginOperation(
+        model,
+        language: 'private/path?token=secret',
+      );
+      final safe = registry.beginOperation(model, language: 'en');
+      final monitor = LifecycleMetricsSource(
+        platform: _FakeMetricsSource(),
+        models: _FakeModelStore([model]),
+        registry: registry,
+      );
+
+      final snapshot = await monitor.snapshot(model: model);
+      final serialized = snapshot.activeTranscriptions
+          .map((operation) => '${operation.modelId}:${operation.language}')
+          .join('|');
+      expect(snapshot.models.single.id, matches(RegExp(r'^model-\d{6}$')));
+      expect(snapshot.activeTranscriptions.map((item) => item.id), [
+        unsafe.split('|').first,
+        safe.split('|').first,
+      ]);
+      expect(
+        snapshot.activeTranscriptions.first.modelId,
+        snapshot.models.single.id,
+      );
+      expect(snapshot.activeTranscriptions.first.language, isNull);
+      expect(snapshot.activeTranscriptions.last.language, 'en');
+      expect(serialized, isNot(contains('user:password')));
+      expect(serialized, isNot(contains('token=secret')));
+      expect(serialized, isNot(contains('private/path')));
+    },
+  );
+
+  test('a replaced model does not inherit an older operation counter', () {
+    final owner = Object();
+    final original = _model(owner, 'en-fa', loaded: true);
+    final registry = MonitoringRegistry()..observe(original);
+    final operationId = registry.beginOperation(original, language: 'en');
+
+    registry.removeModel(original.id);
+    final replacement = _model(owner, 'en-fa', loaded: true);
+    registry.observe(replacement);
+    registry.finishOperation(operationId, successful: true);
+
+    expect(registry.activeOperationCount(), 0);
+    expect(registry.modelSnapshots().single.id, 'en-fa');
+    expect(registry.modelSnapshots().single.totalTranscriptions, 0);
+  });
+
+  test('a rejected concurrent load cannot replace its owner transition', () {
+    final owner = Object();
+    final model = _model(owner, 'concurrent-load', loaded: false);
+    final loaded = _model(owner, 'concurrent-load', loaded: true);
+    final registry = MonitoringRegistry()..observe(model);
+
+    final firstTransition = registry.beginLoading(model);
+    final rejectedTransition = registry.beginLoading(model);
+    expect(firstTransition, isNotNull);
+    expect(rejectedTransition, isNull);
+    registry.failLoading(model, transitionId: rejectedTransition);
+    expect(registry.modelSnapshots().single.state, ModelLifecycleState.loading);
+    registry.finishLoading(
+      loaded,
+      const Duration(milliseconds: 1),
+      transitionId: rejectedTransition,
+    );
+    expect(registry.modelSnapshots().single.state, ModelLifecycleState.loading);
+
+    registry.finishLoading(
+      loaded,
+      const Duration(milliseconds: 10),
+      transitionId: firstTransition,
+    );
+    expect(registry.modelSnapshots().single.state, ModelLifecycleState.loaded);
+
+    final unloadOwner = registry.beginUnloading(loaded);
+    expect(unloadOwner, isNotNull);
+    expect(registry.beginUnloading(loaded), isNull);
+    registry.finishUnloading(loaded);
+    expect(
+      registry.modelSnapshots().single.state,
+      ModelLifecycleState.unloading,
     );
   });
 
@@ -134,9 +364,9 @@ void main() {
     );
 
     final snapshot = await monitor.snapshot(model: first);
-    expect(snapshot.models.map((model) => model.id), ['first']);
+    expect(snapshot.models.map((model) => model.id), [startsWith('model-')]);
     expect(snapshot.activeTranscriptions.map((item) => item.modelId), [
-      'first',
+      startsWith('model-'),
     ]);
     expect(snapshot.process.memoryBytes, 4096);
     expect(snapshot.device.cpuCores, isNull);
@@ -161,7 +391,7 @@ void main() {
       );
 
       final snapshot = await monitor.snapshot(model: model);
-      expect(snapshot.models.single.id, 'native-model');
+      expect(snapshot.models.single.id, startsWith('model-'));
       expect(snapshot.process.memoryBytes, isNull);
       expect(snapshot.device.cpuCores, isNull);
     },
@@ -186,6 +416,66 @@ void main() {
     final snapshot = await monitor.snapshot(model: staleLoadedHandle);
     expect(snapshot.models.single.isLoaded, isFalse);
     expect(snapshot.models.single.state, ModelLifecycleState.idle);
+  });
+
+  test('a stale model filter cannot replace current model metadata', () async {
+    final owner = Object();
+    final current = _model(
+      owner,
+      'replaced-model',
+      loaded: true,
+      revision: 'revision-2',
+      installedSizeBytes: 8192,
+    );
+    final stale = _model(
+      owner,
+      'replaced-model',
+      loaded: false,
+      revision: 'revision-1',
+      installedSizeBytes: 4096,
+    );
+    final registry = MonitoringRegistry()..observe(current);
+    final monitor = LifecycleMetricsSource(
+      platform: _FakeMetricsSource(),
+      models: _FakeModelStore([current])
+        ..getError = const AsrException(
+          AsrExceptionCode.resourceBusy,
+          'The model store is transitioning.',
+        ),
+      registry: registry,
+    );
+
+    final snapshot = await monitor.snapshot(model: stale);
+
+    expect(snapshot.models.single.id, startsWith('model-'));
+    expect(snapshot.models.single.isLoaded, isTrue);
+    expect(snapshot.models.single.diskSizeBytes, 8192);
+  });
+
+  test('a removed stale filter does not recreate a model snapshot', () async {
+    final owner = Object();
+    final stale = _model(
+      owner,
+      'removed-model',
+      loaded: true,
+      installedSizeBytes: 8192,
+    );
+    final registry = MonitoringRegistry()..observe(stale);
+    registry.removeModel(stale.id);
+    final monitor = LifecycleMetricsSource(
+      platform: _FakeMetricsSource(),
+      models: _FakeModelStore(const [])
+        ..getError = const AsrException(
+          AsrExceptionCode.modelNotInstalled,
+          'The removed model no longer exists.',
+        ),
+      registry: registry,
+    );
+
+    final snapshot = await monitor.snapshot(model: stale);
+
+    expect(snapshot.models, isEmpty);
+    expect(snapshot.activeTranscriptions, isEmpty);
   });
 
   test(
@@ -235,6 +525,53 @@ void main() {
     expect(() => monitor.stream(interval: Duration.zero), throwsArgumentError);
   });
 
+  test(
+    'monitor stream pauses, resumes, and waits for a pending sample on cancel',
+    () async {
+      final platform = _FakeMetricsSource();
+      final pendingSnapshot = Completer<AsrSnapshot>();
+      platform.blockNextSnapshot = pendingSnapshot;
+      final monitor = LifecycleMetricsSource(
+        platform: platform,
+        models: _FakeModelStore(const []),
+        registry: MonitoringRegistry(),
+      );
+      final snapshots = <AsrSnapshot>[];
+      final subscription = monitor
+          .stream(interval: const Duration(milliseconds: 5))
+          .listen(snapshots.add);
+      await _waitUntil(() => platform.snapshotCalls == 1);
+
+      subscription.pause();
+      pendingSnapshot.complete(_emptySnapshot());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(platform.snapshotCalls, 1);
+      expect(snapshots, isEmpty);
+
+      subscription.resume();
+      await _waitUntil(() => platform.snapshotCalls >= 2);
+      await _waitUntil(() => snapshots.isNotEmpty);
+
+      final pendingCancellation = Completer<AsrSnapshot>();
+      final beforeBlockedSample = platform.snapshotCalls;
+      platform.blockNextSnapshot = pendingCancellation;
+      await _waitUntil(() => platform.snapshotCalls > beforeBlockedSample);
+      var cancellationFinished = false;
+      final cancellation = subscription.cancel().then((_) {
+        cancellationFinished = true;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(cancellationFinished, isFalse);
+
+      pendingCancellation.complete(_emptySnapshot());
+      await cancellation;
+      final stoppedAt = platform.snapshotCalls;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(platform.snapshotCalls, stoppedAt);
+      expect(snapshots, hasLength(1));
+    },
+  );
+
   test('a sampling error is reported without stopping later samples', () async {
     final platform = _FakeMetricsSource()..failNextSnapshot = true;
     final monitor = LifecycleMetricsSource(
@@ -257,18 +594,25 @@ void main() {
   });
 }
 
-AsrModel _model(Object owner, String id, {required bool loaded}) =>
-    createAsrModel(
-      ownerToken: owner,
-      id: id,
-      name: id,
-      kind: ModelKind.recognizer,
-      sourceKind: ModelSourceKind.catalog,
-      languages: const ['en'],
-      isInstalled: true,
-      installedSizeBytes: 4096,
-      isLoaded: loaded,
-    );
+AsrModel _model(
+  Object owner,
+  String id, {
+  required bool loaded,
+  ModelSourceKind sourceKind = ModelSourceKind.catalog,
+  String? revision,
+  int? installedSizeBytes = 4096,
+}) => createAsrModel(
+  ownerToken: owner,
+  id: id,
+  name: id,
+  kind: ModelKind.recognizer,
+  sourceKind: sourceKind,
+  languages: const ['en'],
+  isInstalled: true,
+  revision: revision,
+  installedSizeBytes: installedSizeBytes,
+  isLoaded: loaded,
+);
 
 Future<void> _waitUntil(bool Function() condition) async {
   final timeout = DateTime.now().add(const Duration(seconds: 1));
@@ -314,10 +658,14 @@ final class _FakeMetricsSource implements MetricsSource {
   int snapshotCalls = 0;
   bool failNextSnapshot = false;
   AsrException? snapshotError;
+  Completer<AsrSnapshot>? blockNextSnapshot;
 
   @override
   Future<AsrSnapshot> snapshot({AsrModel? model}) async {
     snapshotCalls++;
+    final blocked = blockNextSnapshot;
+    blockNextSnapshot = null;
+    if (blocked != null) return blocked.future;
     if (snapshotError case final error?) {
       snapshotError = null;
       throw error;
@@ -326,14 +674,7 @@ final class _FakeMetricsSource implements MetricsSource {
       failNextSnapshot = false;
       throw StateError('Test sample failure.');
     }
-    return AsrSnapshot(
-      timestamp: DateTime.utc(2026),
-      sampleInterval: Duration.zero,
-      process: const ProcessMetrics(memoryBytes: 4096),
-      device: const DeviceMetrics(),
-      models: const [],
-      activeTranscriptions: const [],
-    );
+    return _emptySnapshot();
   }
 
   @override
@@ -342,3 +683,12 @@ final class _FakeMetricsSource implements MetricsSource {
     AsrModel? model,
   }) => const Stream<AsrSnapshot>.empty();
 }
+
+AsrSnapshot _emptySnapshot() => AsrSnapshot(
+  timestamp: DateTime.utc(2026),
+  sampleInterval: Duration.zero,
+  process: const ProcessMetrics(memoryBytes: 4096),
+  device: const DeviceMetrics(),
+  models: const [],
+  activeTranscriptions: const [],
+);

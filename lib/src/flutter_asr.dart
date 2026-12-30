@@ -336,7 +336,8 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    if (id != null) _monitoring.beginLoadingById(id);
+    final pendingModelId = id ?? _monitoring.newPendingModelId();
+    final transitionId = _monitoring.beginLoadingById(pendingModelId);
     final timer = Stopwatch()..start();
     try {
       final model = await _diagnostics.run(
@@ -349,15 +350,22 @@ final class AsrModelNamespace {
             _store.load(file, vad: vad, id: id, cancellation: cancellation),
       );
       _ensureModelOwned(model);
-      _monitoring.finishLoading(model, timer.elapsed);
+      _monitoring.finishLoading(
+        model,
+        timer.elapsed,
+        transitionId: transitionId,
+        pendingModelId: id == null ? pendingModelId : null,
+        isLoaded: model.isLoaded,
+      );
       return model;
     } on Object catch (error) {
-      if (id != null) {
-        if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
-          _monitoring.cancelLoadingById(id);
-        } else {
-          _monitoring.failLoadingById(id);
-        }
+      if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
+        _monitoring.cancelLoadingById(
+          pendingModelId,
+          transitionId: transitionId,
+        );
+      } else {
+        _monitoring.failLoadingById(pendingModelId, transitionId: transitionId);
       }
       rethrow;
     } finally {
@@ -373,7 +381,8 @@ final class AsrModelNamespace {
     CancellationToken? cancellation,
   }) async {
     _ensureActive();
-    if (id != null) _monitoring.beginLoadingById(id);
+    final pendingModelId = id ?? _monitoring.newPendingModelId();
+    final transitionId = _monitoring.beginLoadingById(pendingModelId);
     final timer = Stopwatch()..start();
     try {
       final model = await _diagnostics.run(
@@ -391,15 +400,22 @@ final class AsrModelNamespace {
         ),
       );
       _ensureModelOwned(model);
-      _monitoring.finishLoading(model, timer.elapsed);
+      _monitoring.finishLoading(
+        model,
+        timer.elapsed,
+        transitionId: transitionId,
+        pendingModelId: id == null ? pendingModelId : null,
+        isLoaded: model.isLoaded,
+      );
       return model;
     } on Object catch (error) {
-      if (id != null) {
-        if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
-          _monitoring.cancelLoadingById(id);
-        } else {
-          _monitoring.failLoadingById(id);
-        }
+      if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
+        _monitoring.cancelLoadingById(
+          pendingModelId,
+          transitionId: transitionId,
+        );
+      } else {
+        _monitoring.failLoadingById(pendingModelId, transitionId: transitionId);
       }
       rethrow;
     } finally {
@@ -425,9 +441,10 @@ final class AsrModelNamespace {
   Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) async {
     _ensureModelOwned(model);
     final before = await _store.get(model.id);
+    _ensureSameModelIdentity(model, before);
     _monitoring.observe(before);
     if (before.isLoaded) return;
-    _monitoring.beginLoading(before);
+    final transitionId = _monitoring.beginLoading(before);
     final timer = Stopwatch()..start();
     try {
       await _diagnostics.run(
@@ -439,12 +456,16 @@ final class AsrModelNamespace {
         backend: _backend,
         operation: () => _store.warmup(model, cancellation: cancellation),
       );
-      _monitoring.finishLoading(before, timer.elapsed);
+      _monitoring.finishLoading(
+        before,
+        timer.elapsed,
+        transitionId: transitionId,
+      );
     } on Object catch (error) {
       if (error is AsrException && error.code == AsrExceptionCode.cancelled) {
-        _monitoring.cancelLoading(before);
+        _monitoring.cancelLoading(before, transitionId: transitionId);
       } else {
-        _monitoring.failLoading(before);
+        _monitoring.failLoading(before, transitionId: transitionId);
       }
       rethrow;
     } finally {
@@ -456,7 +477,7 @@ final class AsrModelNamespace {
     _ensureModelOwned(model);
     final before = await _store.get(model.id);
     _monitoring.observe(before);
-    _monitoring.beginUnloading(before);
+    final transitionId = _monitoring.beginUnloading(before);
     try {
       await _diagnostics.run(
         component: AsrLogComponent.model,
@@ -467,7 +488,7 @@ final class AsrModelNamespace {
         backend: _backend,
         operation: () => _store.unload(model),
       );
-      _monitoring.finishUnloading(model);
+      _monitoring.finishUnloading(model, transitionId: transitionId);
     } on Object {
       AsrModel current = before;
       try {
@@ -475,7 +496,10 @@ final class AsrModelNamespace {
       } on Object {
         // Restore the last known state if the store cannot be read here.
       }
-      _monitoring.restoreAfterFailedUnloading(current);
+      _monitoring.restoreAfterFailedUnloading(
+        current,
+        transitionId: transitionId,
+      );
       rethrow;
     }
   }
@@ -499,6 +523,17 @@ String? _safeModelId(AsrModel model) =>
     model.sourceKind == ModelSourceKind.catalog
     ? safeCatalogModelId(model.id)
     : null;
+
+void _ensureSameModelIdentity(AsrModel requested, AsrModel current) {
+  if (requested.revision != current.revision ||
+      requested.kind != current.kind ||
+      requested.sourceKind != current.sourceKind) {
+    throw const AsrException(
+      AsrExceptionCode.modelIncompatible,
+      'The model handle no longer matches its registered identity.',
+    );
+  }
+}
 
 TranscriptionOptions _withProgress(
   TranscriptionOptions options,
@@ -1125,7 +1160,7 @@ final class TranscriptionNamespace {
             return _trackTranscriptionStream(
               model,
               null,
-              _withOptionalParagraphStreamUse(
+              (operationId) => _withOptionalParagraphStreamUse(
                 paragraphModel,
                 () => _autoStream(
                   source,
@@ -1135,6 +1170,8 @@ final class TranscriptionNamespace {
                   lowCpu: lowCpu,
                   context: context,
                   paragraphModel: paragraphModel,
+                  onRecognitionStarting: () =>
+                      _monitoring.markOperationActive(operationId),
                 ),
               ),
             );
@@ -1142,19 +1179,19 @@ final class TranscriptionNamespace {
           return _trackTranscriptionStream(
             model,
             language,
-            _withModelUseStream(
+            (operationId) => _withModelUseStream(
               model,
-              () => _withOptionalParagraphStreamUse(
-                paragraphModel,
-                () => _backend.stream(
+              () => _withOptionalParagraphStreamUse(paragraphModel, () {
+                _monitoring.markOperationActive(operationId);
+                return _backend.stream(
                   source,
                   model: model,
                   language: language,
                   lowCpu: lowCpu,
                   context: context,
                   paragraphModel: paragraphModel,
-                ),
-              ),
+                );
+              }),
             ),
           );
         },
@@ -1165,10 +1202,9 @@ final class TranscriptionNamespace {
   Stream<TranscriptUpdate> _trackTranscriptionStream(
     AsrModel model,
     String? language,
-    Stream<TranscriptUpdate> source,
+    Stream<TranscriptUpdate> Function(String operationId) sourceFactory,
   ) => Stream<TranscriptUpdate>.multi((controller) {
     final operationId = _monitoring.beginOperation(model, language: language);
-    _monitoring.markOperationActive(operationId);
     StreamSubscription<TranscriptUpdate>? subscription;
     var sawFinal = false;
     var finished = false;
@@ -1187,6 +1223,7 @@ final class TranscriptionNamespace {
     };
 
     try {
+      final source = sourceFactory(operationId);
       subscription = source.listen(
         (update) {
           if (update.isFinal) sawFinal = true;
@@ -1226,6 +1263,7 @@ final class TranscriptionNamespace {
     required bool lowCpu,
     String? context,
     AsrModel? paragraphModel,
+    void Function()? onRecognitionStarting,
   }) => Stream<TranscriptUpdate>.multi((controller) {
     var cancelled = false;
     final broadcastInput = source.chunks.isBroadcast;
@@ -1481,6 +1519,7 @@ final class TranscriptionNamespace {
           }
         }
 
+        onRecognitionStarting?.call();
         subscription = _backend
             .stream(
               PcmStreamAudioSource(
