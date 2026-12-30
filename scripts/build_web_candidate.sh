@@ -26,7 +26,7 @@ if [[ "$rustc_commit" != "$expected_rustc_commit" ]]; then
   exit 2
 fi
 
-if ! rustup target list --installed | rg -Fqx "$target"; then
+if ! rustup target list --installed | grep -Fqx "$target"; then
   echo "Install the target for Rust $expected_rust_version first: rustup target add $target" >&2
   exit 2
 fi
