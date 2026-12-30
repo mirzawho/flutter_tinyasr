@@ -1,13 +1,38 @@
 import 'package:flutter/foundation.dart';
 
-enum AsrLogLevel { debug, info, warning, error }
+/// Severity assigned to a local SDK log event.
+enum AsrLogLevel {
+  /// Detailed diagnostic event.
+  debug,
 
+  /// Ordinary lifecycle or operation event.
+  info,
+
+  /// Recoverable issue or degraded state.
+  warning,
+
+  /// Operation or runtime failure.
+  error,
+}
+
+/// SDK subsystem that emitted a local diagnostic event.
 enum AsrLogComponent {
+  /// Runtime availability and identity checks.
   runtime,
+
+  /// Model lookup, installation and lifecycle operations.
   model,
+
+  /// One-shot and live recognition operations.
   transcription,
+
+  /// Language metadata and detection operations.
   language,
+
+  /// SDK instance lifecycle operations.
   lifecycle,
+
+  /// Bounded diagnostic stream behavior.
   diagnostics,
 }
 
@@ -42,8 +67,13 @@ enum AsrLogEventCode {
   droppedEvents,
 }
 
+/// A bounded, redacted event emitted by the SDK's local log stream.
+///
+/// Events contain stable codes and timings. They do not contain audio,
+/// transcripts, credentials, caller-provided model IDs, or source paths.
 @immutable
 final class AsrLogEvent {
+  /// Creates a diagnostic event.
   const AsrLogEvent({
     required this.timestamp,
     required this.level,
@@ -57,9 +87,16 @@ final class AsrLogEvent {
     this.droppedCount,
   });
 
+  /// Time at which the event was recorded.
   final DateTime timestamp;
+
+  /// Event severity.
   final AsrLogLevel level;
+
+  /// SDK component that emitted the event.
   final AsrLogComponent component;
+
+  /// Stable event identifier.
   final AsrLogEventCode eventCode;
 
   /// Backwards-friendly stable name for [eventCode].
@@ -77,6 +114,9 @@ final class AsrLogEvent {
   /// A stable SDK error code, never an underlying error message.
   final String? errorCode;
 
+  /// Operation duration when this event ends a timed operation.
   final Duration? duration;
+
+  /// Number of events omitted before a `droppedEvents` record, when non-null.
   final int? droppedCount;
 }

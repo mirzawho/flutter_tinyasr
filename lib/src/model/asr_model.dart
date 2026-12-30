@@ -2,10 +2,38 @@ import 'package:flutter/foundation.dart';
 
 import '../transcribe/transcript.dart' show ModelCompression;
 
-enum ModelKind { recognizer, languageIdentification, paragraphFormatting }
+/// Kind of runtime artifact represented by a model handle.
+enum ModelKind {
+  /// A speech recognition model.
+  recognizer,
 
-enum ModelSourceKind { catalog, selectedFile, asset, customUrl }
+  /// A TinyLID language-identification model.
+  languageIdentification,
 
+  /// An optional TinyPar paragraph-formatting model.
+  paragraphFormatting,
+}
+
+/// How a model's bytes were supplied to the SDK.
+enum ModelSourceKind {
+  /// An entry from the SDK's pinned offline model catalog.
+  catalog,
+
+  /// Caller-selected external file or byte-backed input.
+  selectedFile,
+
+  /// An explicitly named application asset.
+  asset,
+
+  /// An explicitly requested HTTPS model source.
+  customUrl,
+}
+
+/// An instance-owned handle to a validated TinyASR model registration.
+///
+/// Handles are returned by `FlutterASR.model`; they cannot be constructed by
+/// callers or shared between `FlutterASR` instances. Installed bytes and a
+/// loaded runtime are distinct states.
 @immutable
 final class AsrModel {
   AsrModel._({
@@ -25,18 +53,43 @@ final class AsrModel {
   }) : languages = List.unmodifiable(languages),
        artifacts = List.unmodifiable(artifacts);
 
+  /// Stable SDK registration ID.
   final String id;
+
+  /// Human-readable name from the model's source metadata.
   final String name;
+
+  /// Runtime role of this model.
   final ModelKind kind;
+
+  /// Source used to register or install the model.
   final ModelSourceKind sourceKind;
+
+  /// Language codes validated or supplied by the model metadata.
   final List<String> languages;
+
+  /// Runtime compatibility identity, when available.
   final String? runtimeCompatibility;
+
+  /// Source revision recorded for this model, when available.
   final String? revision;
+
+  /// SHA-256 identity of the installed primary artifact, when available.
   final String? sha256;
+
+  /// Expected download size, or null when the source does not report it.
   final int? downloadSizeBytes;
+
+  /// Verified installed size, or null when it is unavailable.
   final int? installedSizeBytes;
+
+  /// Artifact provenance for this model and its explicit dependencies.
   final List<AsrModelArtifact> artifacts;
+
+  /// Whether verified bytes are present in SDK-managed storage.
   final bool isInstalled;
+
+  /// Whether the runtime model is currently loaded.
   final bool isLoaded;
 }
 
@@ -47,6 +100,7 @@ final class AsrModel {
 /// verified bytes stored by the SDK.
 @immutable
 final class AsrModelArtifact {
+  /// Creates an artifact provenance record.
   const AsrModelArtifact({
     required this.name,
     required this.sourceUri,
@@ -70,11 +124,22 @@ final class AsrModelArtifact {
   /// An immutable HTTPS artifact URL.
   final Uri sourceUri;
 
+  /// Compression applied to the downloaded source bytes.
   final ModelCompression compression;
+
+  /// SHA-256 of the exact source representation before decompression.
   final String sourceSha256;
+
+  /// Expected byte length of the source representation.
   final int sourceSizeBytes;
+
+  /// SHA-256 of the verified bytes installed for the runtime.
   final String installedSha256;
+
+  /// Expected byte length after decompression and validation.
   final int installedSizeBytes;
+
+  /// Declared artifact format, such as a TinyASR model or ONNX VAD.
   final String format;
 
   /// A format version declared by artifact metadata, if it has one.
@@ -100,6 +165,7 @@ final class AsrModelArtifact {
   /// An immutable HTTPS URL to the source notice or model card.
   final Uri? noticeUri;
 
+  /// Returns a JSON-compatible provenance map with URL query strings removed.
   Map<String, Object?> toJson() => {
     'name': name,
     'sourceUri': stripModelUriQuery(sourceUri).toString(),
@@ -117,6 +183,9 @@ final class AsrModelArtifact {
     'noticeUri': noticeUri?.toString(),
   };
 
+  /// Parses and validates a persisted HTTPS artifact provenance map.
+  ///
+  /// Throws [FormatException] for invalid URLs, digests, sizes, or metadata.
   factory AsrModelArtifact.fromJson(Map<String, Object?> json) {
     final name = json['name'];
     final rawSourceUri = json['sourceUri'];
