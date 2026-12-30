@@ -1,54 +1,114 @@
 # flutter_tinyasr
 
-An independent, on-device speech recognition SDK for Flutter, powered by [TinyASR](https://github.com/dkaraush/tinyasr).
+An independent Flutter SDK for local speech recognition with [TinyASR](https://github.com/dkaraush/tinyasr). The public API keeps native sessions, FFI pointers, Rust and Web Workers private.
 
-> **Status: runtime candidate.** Offline catalog enumeration and verified explicit model downloads are implemented for the native and Web storage backends, alongside bring-your-own model load, warmup, unload and removal. One-shot file, native path, encoded-byte and raw-PCM transcription is implemented and has candidate evidence on macOS arm64 plus Chrome on macOS arm64 with Dart JavaScript and Dart Wasm. This does not establish six-platform runtime support. Android and iOS runtime/device evidence remains separate and incomplete. Windows client minimum and ARM64 remain unverified.
+> **Release status: candidate, not published.** The package is not available from pub.dev. Android, iOS, macOS, Windows, Linux and Web are the approved first-release targets, but a build, runtime, browser, simulator/emulator and physical-device result are separate evidence. See the [current platform matrix](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/SDK.md#platform-and-architecture-evidence) before making a support claim.
 
-## Developer experience
+## Add the package
 
-The API has one entry point and four namespaces. Choose an explicit model source; model load never downloads implicitly. Public recognition and diagnostics remain on device.
+For local development, add the checked-out package as a path dependency:
+
+```yaml
+dependencies:
+  flutter_tinyasr:
+    path: ../flutter_tinyasr
+```
+
+Then run `flutter pub get`. Consumer apps need the normal Flutter platform toolchains, but do not need Rust or Cargo. The package requires Dart 3.13.7 or later and Flutter 3.47.9 or later. Native runtime availability depends on the platform artifact included by the corresponding verified candidate; a successful Flutter compile alone does not establish inference support.
+
+## Explicitly select a model and transcribe
+
+`model.all()` reads bundled catalog metadata without network access. A download happens only when the app calls `model.download`. The example below uses a native local-file reference; Web apps should pass a picker-provided `XFile` or its bytes from the browser file selection.
 
 ```dart
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 
-final asr = FlutterASR();
-final model = await asr.model.loadFromAsset(
-  'models/en-fa.tzf',
-  vadAssetKey: 'models/silero_vad.onnx',
-);
+Future<void> transcribeSelectedWav(String selectedWavPath) async {
+  final asr = FlutterASR();
+  try {
+    await asr.model.all(); // Bundled metadata; no request is made.
+    final recognizer = await asr.model.download(
+      'en-fa',
+      onProgress: (progress) {
+        print('${progress.phase.name}: ${progress.fraction ?? 'unknown'}');
+      },
+    );
 
-print(model.languages);
-await asr.model.unload(model);
-await asr.model.remove(model.id);
-await asr.dispose();
+    // The native file picker supplies this path after the user selects a WAV.
+    final audio = XFile.fileSystem(path: selectedWavPath);
+    final transcript = await asr.transcribe.fromFile(
+      audio,
+      model: recognizer,
+      language: 'en',
+    );
+    print(transcript.text);
+  } finally {
+    await asr.dispose();
+  }
+}
 ```
 
-`model.all` reads the pinned catalog without network access, and `model.download` explicitly verifies and installs a selected catalog entry without loading it. The model lifecycle also supports `loadFromAsset`, `load`, `get`, `installed`, `isInstalled`, `warmup`, `unload` and `remove`. See the [Issue #3 validation record](docs/testing.md#public-transcription-validation-issue-3) for exact one-shot recognition evidence and limits.
+`selectedWavPath` is supplied by the app's native file picker. In a browser, a file picker returns bytes under browser security rules; pass those bytes to `asr.transcribe.fromBytes(..., format: AudioFormat.wav)`. The SDK does not ask a Web app to access an arbitrary filesystem path. Recognition after installation can load the selected model as part of the operation; it does not download a missing model. Model installation and runtime loading are distinct states.
 
-## Platform scope
+The maintained, analyzer-checked version of the native and browser helpers is
+in [`example/lib/quickstart_recipes.dart`](https://github.com/mirzawho/flutter_tinyasr/blob/main/example/lib/quickstart_recipes.dart).
+For a browser file picker that returns a cross-file `XFile`, the public call
+is:
 
-All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux and Web. Platform support will be claimed only as separate build, runtime, emulator/simulator, browser and physical-device evidence is recorded. Minimum OS versions and extra CPU architectures remain open until the corresponding platform proofs establish them.
+```dart
+import 'package:cross_file/cross_file.dart';
+import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 
-## Product boundaries
+Future<Transcript> transcribeSelectedBrowserWav(
+  FlutterASR asr,
+  AsrModel recognizer,
+  XFile selectedAudio,
+) async {
+  final bytes = await selectedAudio.readAsBytes();
+  return asr.transcribe.fromBytes(
+    bytes,
+    model: recognizer,
+    language: 'en',
+    format: AudioFormat.wav,
+  );
+}
+```
 
-- One public package with `FlutterASR()` and `model`, `transcribe`, `language` and `monitor` namespaces.
-- Explicit model and per-operation language selection. No default recognizer or implicit model download.
-- Compatible bring-your-own models from selected files, memory, Flutter assets and explicitly requested HTTPS sources.
-- File, encoded-byte, raw PCM one-shot and live PCM streaming transcription. Native macOS arm64 and Chrome 159 JavaScript/Wasm inference evidence is recorded separately; local monitoring snapshots/streams include live SDK lifecycle and timing, with Web Wasm memory measured separately from unavailable process/device fields.
-- Private native FFI and Web Worker/Wasm execution boundaries. Applications do not manage Rust, pointers, workers or native sessions.
-- No audio, transcripts or metrics uploaded to a service; no mandatory recorder or telemetry dependency.
+Here `selectedAudio` is the `XFile` returned by the application-owned picker.
+The picker and its permissions remain application responsibilities.
+
+For API signatures, cancellation, model ownership, BYOM and Web setup, follow the [SDK guide](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/SDK.md), [model guide](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/model-catalog.md), [Web deployment guide](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/web.md), and [capability specifications](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/specs/README.md). The central API examples are exercised by the maintained package tests and recorded in the [validation matrix](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/testing.md).
+
+## Audio, language and results
+
+- File inputs use `XFile`; byte inputs accept complete encoded audio; PCM inputs require explicit sample rate, channel count and encoding; live streaming consumes caller-owned raw PCM.
+- WAV and raw PCM are the core input paths. Compressed inputs are limited to the tested MP3, AAC-LC/M4A, Ogg/Opus, WebM/Opus and FLAC matrix in [compressed audio support](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/compressed-audio.md).
+- Recognition language is explicit. TinyLID detection and `language: 'auto'` require a compatible, explicitly supplied TinyLID model. TinyPar formatting is opt-in. Context bias is a hint, not an accuracy guarantee.
+- Completed transcripts include text, word timings and nullable measurements. JSON, SRT, VTT and timed word lookup helpers are described in the [SDK guide](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/SDK.md).
+
+The SDK does not capture microphone audio. An application may add its own recorder and must stop it when the live stream ends. Audio, transcript and monitoring data stay local; the SDK does not upload them.
+
+## Web deployment
+
+The package carries its Web Worker and TinyASR Wasm runtime as Flutter assets. Serve Wasm with `application/wasm`, allow the same-origin worker and Wasm fetch in the app's CSP, and deploy assets under the app base path. Web model downloads from an external host require that host to allow the app origin through CORS. A packaged runtime is not proof of offline cold-start behavior: the app must arrange any service-worker or cache policy it needs. See [Web runtime assets and hosting](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/web.md).
+
+## Evidence and limits
+
+The repository records actual candidate builds and inference separately. Current public inference evidence includes macOS arm64 and Chrome 159 on macOS arm64 using both Dart JavaScript and Dart Wasm; hosted Linux and Windows consumer evidence is tied to their exact runner/architecture rows. Android and iOS physical-device acceptance, the full release artifact matrix, Windows client minimums, additional native architectures and other browsers remain unverified. These limits are tracked in [docs/testing.md](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/testing.md), Issues [#22](https://github.com/mirzawho/flutter_tinyasr/issues/22), [#23](https://github.com/mirzawho/flutter_tinyasr/issues/23), [#30](https://github.com/mirzawho/flutter_tinyasr/issues/30), and [#31](https://github.com/mirzawho/flutter_tinyasr/issues/31).
 
 ## Project documents
 
-- [SDK contract](docs/SDK.md)
-- [Model catalog and downloads](docs/model-catalog.md)
-- [Versioned capability specifications](docs/specs/README.md)
-- [Delivery roadmap](docs/ROADMAP.md)
-- [Agent contribution instructions](AGENTS.md)
-- [Contribution, review and handoff workflow](docs/contributing.md)
-- [GitHub backlog and approved scope](https://github.com/mirzawho/flutter_tinyasr/issues/12)
+- [SDK contract and platform matrix](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/SDK.md)
+- [Model catalog, BYOM and downloads](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/model-catalog.md)
+- [Compressed audio matrix](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/compressed-audio.md)
+- [Web assets and hosting](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/web.md)
+- [Test evidence and CI](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/testing.md)
+- [Versioned capability specifications](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/specs/README.md)
+- [Delivery roadmap](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/ROADMAP.md)
+- [Contribution and handoff workflow](https://github.com/mirzawho/flutter_tinyasr/blob/main/docs/contributing.md)
+- [Approved backlog](https://github.com/mirzawho/flutter_tinyasr/issues/12)
 
-## Upstream and licensing
+## Licensing
 
-This is an independent community project, not an official Telegram or TinyASR SDK. MIT applies to original project-owned material only. TinyASR-derived bindings, patches, runtime artifacts and catalog models retain GPL-3.0-or-later and applicable additional permissions; the package is not MIT-only. Models are downloaded only after an explicit call and are not bundled in this repository. Read the [license FAQ](LICENSING.md), [third-party inventory](THIRD_PARTY_NOTICES.md), and [distribution specification](docs/specs/distribution.md) before conveying the package or its runtime.
+This is not an official Telegram or TinyASR SDK. MIT covers original project-owned material only, to the extent contributors can license it. TinyASR-derived bindings, patches and runtime artifacts retain GPL-3.0-or-later and applicable additional permissions. Catalog models and other dependencies keep their own evidenced terms. The package is not MIT-only, and this policy is not a proprietary-linking exception. Read [LICENSING.md](https://github.com/mirzawho/flutter_tinyasr/blob/main/LICENSING.md) and [THIRD_PARTY_NOTICES.md](https://github.com/mirzawho/flutter_tinyasr/blob/main/THIRD_PARTY_NOTICES.md) before conveying the package or runtime. Public package publication and release distribution remain separately gated.

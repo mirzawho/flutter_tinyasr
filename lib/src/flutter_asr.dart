@@ -29,7 +29,13 @@ typedef _StreamGuard = Stream<T> Function<T>(
 );
 typedef _ModelGuard = void Function(AsrModel model);
 
+/// Owns one local TinyASR runtime and its model handles, work, and diagnostics.
+///
+/// Create one instance for an application service or feature lifetime. Model
+/// selection and downloads are explicit; constructing this object does not
+/// select or download a model. Call [dispose] when its owner is finished.
 final class FlutterASR {
+  /// Creates an SDK instance for the current platform.
   FlutterASR() : _ownerToken = Object(), _monitoring = MonitoringRegistry() {
     registerFlutterTinyAsrLicenses();
     _logSource = LocalAsrLogSource();
@@ -60,11 +66,22 @@ final class FlutterASR {
   Future<void>? _disposeFuture;
   final Set<Future<void> Function()> _streamCancellations = {};
 
+  /// Explicit catalog, installation, and runtime model lifecycle operations.
   late final AsrModelNamespace model;
+
+  /// File, byte, PCM, and live transcription operations.
   late final TranscriptionNamespace transcribe;
+
+  /// Language metadata and explicit TinyLID detection operations.
   late final LanguageNamespace language;
+
+  /// Opt-in local lifecycle and resource snapshots.
   late final MonitorNamespace monitor;
+
+  /// Runtime identity and capability inspection.
   late final RuntimeNamespace runtime;
+
+  /// Bounded local diagnostic event stream.
   late final LogsNamespace logs;
 
   void _initializeNamespaces() {
@@ -129,6 +146,10 @@ final class FlutterASR {
     }
   }
 
+  /// Cancels active streams, waits for backend work, and releases owned state.
+  ///
+  /// Disposal is idempotent. Calls made after disposal begins fail with
+  /// [AsrExceptionCode.engineDisposed].
   Future<void> dispose() => _disposeFuture ??= _dispose();
 
   Future<void> _dispose() async {
@@ -223,6 +244,7 @@ final class FlutterASR {
   }
 }
 
+/// Explicit model catalog and model lifecycle operations for one instance.
 final class AsrModelNamespace {
   AsrModelNamespace._(
     this._store,
@@ -240,6 +262,7 @@ final class AsrModelNamespace {
   final String _backend;
   final MonitoringRegistry _monitoring;
 
+  /// Returns local catalog metadata without downloading or loading a model.
   Future<List<AsrModel>> all() async {
     _ensureActive();
     final models = await _store.all();
@@ -250,6 +273,10 @@ final class AsrModelNamespace {
     return models;
   }
 
+  /// Resolves a registered model or catalog entry by stable [id].
+  ///
+  /// Catalog metadata may be returned before its model is installed. Installed
+  /// bytes are verified when an operation needs them.
   Future<AsrModel> get(String id) async {
     _ensureActive();
     final model = await _store.get(id);
@@ -258,6 +285,10 @@ final class AsrModelNamespace {
     return model;
   }
 
+  /// Explicitly downloads, verifies, and installs one catalog model.
+  ///
+  /// This operation does not load the model into runtime memory. Progress
+  /// totals may be null when the source does not report a reliable length.
   Future<AsrModel> download(
     String id, {
     Uri? sourceBaseUri,
@@ -284,6 +315,10 @@ final class AsrModelNamespace {
     return model;
   }
 
+  /// Explicitly downloads a custom HTTPS model with caller-pinned identity.
+  ///
+  /// The recognizer requires a compatible VAD. Source digests and revision
+  /// are required; query strings are not retained in model provenance or logs.
   Future<AsrModel> downloadFromUrl(
     Uri uri, {
     required String id,
@@ -329,6 +364,11 @@ final class AsrModelNamespace {
     return model;
   }
 
+  /// Registers a model and VAD from caller-selected [XFile] inputs.
+  ///
+  /// The SDK may stage private copies, but never changes or deletes the
+  /// caller's source files. A caller-owned [id] must not collide with another
+  /// registered model.
   Future<AsrModel> load(
     XFile file, {
     required XFile vad,
@@ -373,6 +413,10 @@ final class AsrModelNamespace {
     }
   }
 
+  /// Registers a model and VAD from explicitly named Flutter assets.
+  ///
+  /// Asset reads occur only for the supplied keys. The SDK does not download
+  /// catalog models as a fallback and does not delete application assets.
   Future<AsrModel> loadFromAsset(
     String assetKey, {
     required String vadAssetKey,
@@ -423,6 +467,7 @@ final class AsrModelNamespace {
     }
   }
 
+  /// Lists currently verified models in SDK-managed storage.
   Future<List<AsrModel>> installed() async {
     _ensureActive();
     final models = await _store.installed();
@@ -433,11 +478,16 @@ final class AsrModelNamespace {
     return models;
   }
 
+  /// Checks local storage for a verified installation without network access.
   Future<bool> isInstalled(String id) {
     _ensureActive();
     return _store.isInstalled(id);
   }
 
+  /// Loads an installed instance-owned model into runtime memory.
+  ///
+  /// Does not download missing model bytes. Repeated warmup of the current
+  /// matching loaded model is safe.
   Future<void> warmup(AsrModel model, {CancellationToken? cancellation}) async {
     _ensureModelOwned(model);
     final before = await _store.get(model.id);
@@ -473,6 +523,7 @@ final class AsrModelNamespace {
     }
   }
 
+  /// Releases a loaded model after its active uses have completed.
   Future<void> unload(AsrModel model) async {
     _ensureModelOwned(model);
     final before = await _store.get(model.id);
@@ -504,6 +555,11 @@ final class AsrModelNamespace {
     }
   }
 
+  /// Removes an installed model registration and SDK-owned bytes.
+  ///
+  /// Removal is rejected while a model is loaded or in use. Caller-owned
+  /// original files and application assets are not deleted; shared dependency
+  /// artifacts remain while another model refers to them.
   Future<void> remove(String id) async {
     _ensureActive();
     await _diagnostics.run(
@@ -546,6 +602,7 @@ TranscriptionOptions _withProgress(
   paragraphModel: options.paragraphModel,
 );
 
+/// One-shot and streaming recognition operations for one SDK instance.
 final class TranscriptionNamespace {
   TranscriptionNamespace._(
     this._backend,
@@ -856,6 +913,12 @@ final class TranscriptionNamespace {
     }());
   }, isBroadcast: false);
 
+  /// Transcribes a caller-selected encoded audio [XFile].
+  ///
+  /// The supported container/codec set depends on the active runtime and is
+  /// reported by [RuntimeInfo]. The core guaranteed input is WAV; compressed
+  /// formats are documented in `docs/compressed-audio.md` with separate
+  /// platform evidence. [model] and [language] are explicit.
   Future<Transcript> fromFile(
     XFile file, {
     required AsrModel model,
@@ -912,6 +975,10 @@ final class TranscriptionNamespace {
     );
   }
 
+  /// Transcribes a local path on platforms that provide a native file system.
+  ///
+  /// This path-based entry point is unsupported on Web. Use [fromFile] or
+  /// [fromBytes] for portable application-owned file selection.
   Future<Transcript> fromPath(
     String path, {
     required AsrModel model,
@@ -968,6 +1035,10 @@ final class TranscriptionNamespace {
     );
   }
 
+  /// Transcribes a complete encoded audio container held in memory.
+  ///
+  /// The optional [format] is a hint and is validated against the input.
+  /// Encoded-size and decoded-duration limits apply to compressed formats.
   Future<Transcript> fromBytes(
     Uint8List encodedAudio, {
     required AsrModel model,
@@ -1025,6 +1096,10 @@ final class TranscriptionNamespace {
     );
   }
 
+  /// Transcribes raw PCM bytes with explicit sample format and channel layout.
+  ///
+  /// PCM bytes are not a WAV container. The defaults are signed PCM16
+  /// little-endian, 16 kHz, mono.
   Future<Transcript> fromPcm(
     Uint8List pcm, {
     required AsrModel model,
@@ -1596,6 +1671,7 @@ List<String>? _validateAutoCandidates(
   return selected;
 }
 
+/// Validated language metadata and TinyLID operations for one SDK instance.
 final class LanguageNamespace {
   LanguageNamespace._(
     this._backend,
@@ -1615,6 +1691,10 @@ final class LanguageNamespace {
   final String _backendName;
   final MonitoringRegistry _monitoring;
 
+  /// Lists recognized language metadata globally or for [model].
+  ///
+  /// Supply a model to obtain metadata validated for that handle. TinyPar does
+  /// not expose recognition language metadata.
   Future<List<AsrLanguageInfo>> all({AsrModel? model}) async {
     if (model == null) {
       _ensureActive();
@@ -1630,6 +1710,11 @@ final class LanguageNamespace {
     return _backend.all(model: await _modelStore.get(model.id));
   }
 
+  /// Detects a language from a selected audio [XFile] using a TinyLID model.
+  ///
+  /// Detection is an explicit local operation. It does not select or download
+  /// a model automatically; nullable output remains unavailable when the
+  /// backend cannot determine it.
   Future<LanguageDetection> detect(
     XFile file, {
     required AsrModel model,
@@ -1671,6 +1756,7 @@ final class LanguageNamespace {
   }
 }
 
+/// Opt-in local monitoring snapshots and sampling streams.
 final class MonitorNamespace {
   MonitorNamespace._(
     this._source,
@@ -1684,6 +1770,10 @@ final class MonitorNamespace {
   final _StreamGuard _guardStream;
   final _ModelGuard _ensureModelOwned;
 
+  /// Reads one lifecycle and resource snapshot.
+  ///
+  /// Sampling is on demand. Unsupported platform measurements are null, and
+  /// process values are not exact per-model measurements.
   Future<AsrSnapshot> snapshot({AsrModel? model}) {
     if (model == null) {
       _ensureActive();
@@ -1693,6 +1783,11 @@ final class MonitorNamespace {
     return _source.snapshot(model: model);
   }
 
+  /// Samples snapshots at [interval] until the subscription is cancelled.
+  ///
+  /// The default interval is one second. Sampling stops when there are no
+  /// active subscriptions. [model] filters model details while process-wide
+  /// values remain process-wide.
   Stream<AsrSnapshot> stream({
     Duration interval = const Duration(seconds: 1),
     AsrModel? model,
@@ -1706,6 +1801,7 @@ final class MonitorNamespace {
   }
 }
 
+/// Runtime identity and current-platform capability information.
 final class RuntimeNamespace {
   RuntimeNamespace._(
     this._backend,
@@ -1719,6 +1815,10 @@ final class RuntimeNamespace {
   final AsrDiagnostics _diagnostics;
   final String _backendName;
 
+  /// Reads runtime identity and any capabilities verified so far.
+  ///
+  /// It does not select or download a model. Unknown capability values remain
+  /// unknown until the runtime can verify them.
   Future<RuntimeInfo> info() {
     _ensureActive();
     return _diagnostics.run(
@@ -1732,6 +1832,7 @@ final class RuntimeNamespace {
   }
 }
 
+/// Bounded, local, redacted diagnostic events for one SDK instance.
 final class LogsNamespace {
   LogsNamespace._(this._source, this._ensureActive, this._guardStream);
 
@@ -1739,6 +1840,10 @@ final class LogsNamespace {
   final void Function() _ensureActive;
   final _StreamGuard _guardStream;
 
+  /// Streams local diagnostic events until the subscription is cancelled.
+  ///
+  /// Events omit audio, transcript content, credentials, private source paths,
+  /// and caller-provided model identifiers.
   Stream<AsrLogEvent> stream() {
     _ensureActive();
     return _guardStream(_source.stream);
