@@ -481,8 +481,8 @@ jobs:
           set -euo pipefail
           xcodebuild -version | tee "$RUNNER_TEMP/xcode-version.txt"
           xcode_version="$(xcodebuild -version | sed -n 's/^Xcode //p' | head -n 1)"
-          if [[ "$xcode_version" != "27.3" ]]; then
-            echo "Expected pinned Xcode 27.3, found $xcode_version" >&2
+          if [[ "$xcode_version" != "27.1" ]]; then
+            echo "Expected pinned Xcode 27.1 on the xcode-27 runner, found $xcode_version" >&2
             exit 1
           fi
           sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
