@@ -402,8 +402,9 @@ jobs:
             windowsSdkVersion = '10.0.26100.0'
           }
           foreach ($key in $expected.Keys) {
-            if ([string]$metadata.$key -ne $expected[$key]) {
-              throw "Candidate metadata has unexpected $key: $($metadata.$key)"
+            $value = $metadata.$key
+            if ([string]$value -ne $expected[$key]) {
+              throw ('Candidate metadata has unexpected {0}: {1}' -f $key, $value)
             }
           }
           "rust=$($metadata.rustVersion)" >> $env:GITHUB_OUTPUT
