@@ -7,6 +7,7 @@ import '../runtime_info.dart';
 import '../runtime_backend.dart';
 import '../../model/storage/native_model_storage.dart';
 import '../../language/pcm_language_backend.dart';
+import 'native_process_metrics_source.dart';
 import '../../transcribe/transcript.dart';
 import '../../transcribe/transcription_backend.dart';
 import 'native_model_store.dart';
@@ -73,6 +74,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
           }
         },
   );
+  late final MetricsSource _metrics = NativeProcessMetricsSource();
   late final LanguageBackend _languageBackend = PcmLanguageBackend(_modelStore);
   NativeWorkerClient? _worker;
   Future<NativeWorkerClient>? _workerFuture;
@@ -100,7 +102,7 @@ final class NativeBootstrapRuntimeBackend implements RuntimeBackend {
   LanguageBackend get languages => _languageBackend;
 
   @override
-  MetricsSource get metrics => _fallback.metrics;
+  MetricsSource get metrics => _metrics;
 
   @override
   LogSource get logs => _fallback.logs;
