@@ -374,6 +374,44 @@ void main() {
   });
 
   test(
+    'each monitor stream calculates CPU rate over its own sample interval',
+    () async {
+      final store = _FakeModelStore(const []);
+      final platform = _FakeMetricsSource();
+      final registry = MonitoringRegistry();
+      final monitor = LifecycleMetricsSource(
+        platform: platform,
+        models: store,
+        registry: registry,
+      );
+      final processClock = Stopwatch()..start();
+      platform.processCpuTimeReader = () =>
+          Duration(microseconds: processClock.elapsedMicroseconds * 2);
+
+      final samples = <AsrSnapshot>[];
+      final secondSample = Completer<void>();
+      final subscription = monitor
+          .stream(interval: const Duration(milliseconds: 10))
+          .listen((snapshot) {
+            samples.add(snapshot);
+            if (samples.length == 2 && !secondSample.isCompleted) {
+              secondSample.complete();
+            }
+          });
+      try {
+        await secondSample.future.timeout(const Duration(seconds: 2));
+        expect(samples.first.sampleInterval, Duration.zero);
+        expect(samples.first.process.cpuPercent, isNull);
+        expect(samples[1].sampleInterval, greaterThan(Duration.zero));
+        expect(samples[1].process.cpuPercent, closeTo(200, 20));
+      } finally {
+        await subscription.cancel();
+        processClock.stop();
+      }
+    },
+  );
+
+  test(
     'unavailable platform measurements do not hide lifecycle state',
     () async {
       final owner = Object();
@@ -573,24 +611,40 @@ void main() {
   );
 
   test('a sampling error is reported without stopping later samples', () async {
-    final platform = _FakeMetricsSource()..failNextSnapshot = true;
+    final platform = _FakeMetricsSource()..failOnSnapshotCall = 2;
+    final processClock = Stopwatch()..start();
+    platform.processCpuTimeReader = () =>
+        Duration(microseconds: processClock.elapsedMicroseconds * 2);
     final monitor = LifecycleMetricsSource(
       platform: platform,
       models: _FakeModelStore(const []),
       registry: MonitoringRegistry(),
     );
-    final firstData = Completer<void>();
+    final data = <AsrSnapshot>[];
+    final secondData = Completer<void>();
     var errors = 0;
     final subscription = monitor
-        .stream(interval: const Duration(milliseconds: 5))
-        .listen((_) {
-          if (!firstData.isCompleted) firstData.complete();
+        .stream(interval: const Duration(milliseconds: 10))
+        .listen((snapshot) {
+          data.add(snapshot);
+          if (data.length == 2 && !secondData.isCompleted) {
+            secondData.complete();
+          }
         }, onError: (Object _) => errors++);
-
-    await firstData.future.timeout(const Duration(seconds: 1));
-    expect(errors, 1);
-    expect(platform.snapshotCalls, greaterThanOrEqualTo(2));
-    await subscription.cancel();
+    try {
+      await secondData.future.timeout(const Duration(seconds: 1));
+      expect(errors, 1);
+      expect(data.first.process.cpuPercent, isNull);
+      expect(
+        data[1].sampleInterval,
+        greaterThan(const Duration(milliseconds: 10)),
+      );
+      expect(data[1].process.cpuPercent, closeTo(200, 30));
+      expect(platform.snapshotCalls, greaterThanOrEqualTo(3));
+    } finally {
+      await subscription.cancel();
+      processClock.stop();
+    }
   });
 }
 
@@ -656,6 +710,8 @@ final class _FakeModelStore implements ModelStore {
 
 final class _FakeMetricsSource implements MetricsSource {
   int snapshotCalls = 0;
+  int? failOnSnapshotCall;
+  Duration? Function()? processCpuTimeReader;
   bool failNextSnapshot = false;
   AsrException? snapshotError;
   Completer<AsrSnapshot>? blockNextSnapshot;
@@ -674,7 +730,18 @@ final class _FakeMetricsSource implements MetricsSource {
       failNextSnapshot = false;
       throw StateError('Test sample failure.');
     }
-    return _emptySnapshot();
+    if (failOnSnapshotCall == snapshotCalls) {
+      throw StateError('Test sample failure.');
+    }
+    final readProcessCpuTime = processCpuTimeReader;
+    if (readProcessCpuTime == null) return _emptySnapshot();
+    return _emptySnapshot(
+      process: ProcessMetrics(
+        memoryBytes: 4096,
+        cpuTime: readProcessCpuTime(),
+        cpuPercent: 999,
+      ),
+    );
   }
 
   @override
@@ -684,10 +751,12 @@ final class _FakeMetricsSource implements MetricsSource {
   }) => const Stream<AsrSnapshot>.empty();
 }
 
-AsrSnapshot _emptySnapshot() => AsrSnapshot(
+AsrSnapshot _emptySnapshot({
+  ProcessMetrics process = const ProcessMetrics(memoryBytes: 4096),
+}) => AsrSnapshot(
   timestamp: DateTime.utc(2026),
   sampleInterval: Duration.zero,
-  process: const ProcessMetrics(memoryBytes: 4096),
+  process: process,
   device: const DeviceMetrics(),
   models: const [],
   activeTranscriptions: const [],

@@ -392,8 +392,37 @@ void main() {
         expect(loadedSnapshot.models.single.isLoaded, isTrue);
         expect(loadedSnapshot.models.single.activeSessions, 0);
         expect(loadedSnapshot.models.single.loadDuration, isNotNull);
-        expect(loadedSnapshot.process.memoryBytes, isNull);
-        expect(loadedSnapshot.device.cpuCores, isNull);
+        expect(loadedSnapshot.process.memoryBytes, greaterThan(0));
+        expect(loadedSnapshot.process.peakMemoryBytes, greaterThan(0));
+        expect(loadedSnapshot.process.cpuTime, isNotNull);
+        expect(loadedSnapshot.process.cpuPercent, isNull);
+        expect(loadedSnapshot.device.cpuCores, greaterThan(0));
+        if (Platform.isLinux || Platform.isAndroid || Platform.isWindows) {
+          expect(loadedSnapshot.device.availableMemoryBytes, greaterThan(0));
+        } else {
+          expect(loadedSnapshot.device.availableMemoryBytes, isNull);
+        }
+        if (Platform.isIOS) {
+          expect(
+            loadedSnapshot.device.processMemoryHeadroomBytes,
+            anyOf(isNull, greaterThan(0)),
+          );
+        } else {
+          expect(loadedSnapshot.device.processMemoryHeadroomBytes, isNull);
+        }
+
+        var nativeMonitorSamples = 0;
+        final nativeMonitorSamplesReady = Completer<void>();
+        final nativeMonitorSubscription = asr.monitor
+            .stream(interval: const Duration(milliseconds: 20))
+            .listen((snapshot) {
+              nativeMonitorSamples++;
+              expect(snapshot.process.memoryBytes, greaterThan(0));
+              if (nativeMonitorSamples >= 2 &&
+                  !nativeMonitorSamplesReady.isCompleted) {
+                nativeMonitorSamplesReady.complete();
+              }
+            });
 
         final activeInput = StreamController<Uint8List>();
         final activeSubscription = asr.transcribe
@@ -417,10 +446,17 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         expect(activeSnapshot, isNotNull);
+        await nativeMonitorSamplesReady.future.timeout(
+          const Duration(seconds: 3),
+        );
         expect(
           activeSnapshot!.activeTranscriptions.single.elapsedDuration,
           isNotNull,
         );
+        await nativeMonitorSubscription.cancel();
+        final nativeMonitorSamplesAtCancellation = nativeMonitorSamples;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(nativeMonitorSamples, nativeMonitorSamplesAtCancellation);
         await activeSubscription.cancel();
         await activeInput.close();
         final cancelledSnapshot = await asr.monitor.snapshot(model: model);
@@ -430,7 +466,7 @@ void main() {
 
         final progress = <TranscriptionProgress>[];
         final wordBatches = <List<TranscriptWord>>[];
-        final fromFile = await asr.transcribe.fromFile(
+        final fromFileFuture = asr.transcribe.fromFile(
           XFile.fileSystem(path: wav),
           model: model,
           language: 'en',
@@ -439,6 +475,34 @@ void main() {
             onProgress: progress.add,
           ),
         );
+        final recognitionSamples = <AsrSnapshot>[];
+        final recognitionSamplesReady = Completer<void>();
+        var sampledActiveRecognition = false;
+        final recognitionMonitor = asr.monitor
+            .stream(interval: const Duration(milliseconds: 20))
+            .listen((snapshot) {
+              recognitionSamples.add(snapshot);
+              if (snapshot.activeOperationCount > 0) {
+                sampledActiveRecognition = true;
+              }
+              if (recognitionSamples.length >= 2 &&
+                  !recognitionSamplesReady.isCompleted) {
+                recognitionSamplesReady.complete();
+              }
+            });
+        final fromFile = await fromFileFuture;
+        await recognitionSamplesReady.future.timeout(
+          const Duration(seconds: 3),
+        );
+        await recognitionMonitor.cancel();
+        expect(recognitionSamples.first.sampleInterval, Duration.zero);
+        expect(recognitionSamples.first.process.cpuPercent, isNull);
+        expect(
+          recognitionSamples[1].sampleInterval,
+          greaterThan(Duration.zero),
+        );
+        expect(recognitionSamples[1].process.cpuTime, isNotNull);
+        expect(sampledActiveRecognition, isTrue);
         final fromPath = await asr.transcribe.fromPath(
           wav,
           model: model,
@@ -491,6 +555,9 @@ void main() {
         expect(completedSnapshot.activeOperationCount, 0);
         expect(completedSnapshot.models.single.activeSessions, 0);
         expect(completedSnapshot.models.single.totalTranscriptions, 5);
+        expect(completedSnapshot.process.memoryBytes, greaterThan(0));
+        expect(completedSnapshot.process.cpuTime, isNotNull);
+        expect(completedSnapshot.device.cpuCores, greaterThan(0));
 
         const compressedFixtures = <(AudioFormat, String)>[
           (AudioFormat.mp3, 'fleurs_en_test.mp3'),

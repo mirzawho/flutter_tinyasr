@@ -6,6 +6,7 @@ import '../model/asr_model.dart';
 import '../runtime/runtime_backend.dart';
 import '../transcribe/transcript.dart';
 import 'asr_snapshot.dart';
+import 'cpu_rate_calculator.dart';
 
 /// Keeps live SDK lifecycle details separate from immutable model handles.
 final class MonitoringRegistry {
@@ -553,6 +554,7 @@ final class LifecycleMetricsSource implements MetricsSource {
       Future<void>? pending;
       Duration? lastSampleAt;
       final clock = Stopwatch()..start();
+      final cpuRate = CpuRateCalculator();
 
       Future<void> sample() async {
         if (cancelled || paused || pending != null) return;
@@ -560,12 +562,35 @@ final class LifecycleMetricsSource implements MetricsSource {
         final sampleInterval = lastSampleAt == null
             ? Duration.zero
             : now - lastSampleAt!;
-        lastSampleAt = now;
         final current = _sample(model, sampleInterval);
         pending = current;
         try {
           final snapshot = await current;
-          if (!cancelled && !paused) controller.add(snapshot);
+          if (!cancelled && !paused) {
+            lastSampleAt = now;
+            controller.add(
+              AsrSnapshot(
+                timestamp: snapshot.timestamp,
+                sampleInterval: snapshot.sampleInterval,
+                process: ProcessMetrics(
+                  memoryBytes: snapshot.process.memoryBytes,
+                  peakMemoryBytes: snapshot.process.peakMemoryBytes,
+                  cpuTime: snapshot.process.cpuTime,
+                  cpuPercent: cpuRate.addSample(
+                    cpuTime: snapshot.process.cpuTime,
+                    monotonicTime: now,
+                  ),
+                ),
+                device: snapshot.device,
+                models: snapshot.models,
+                activeTranscriptions: snapshot.activeTranscriptions,
+                wasmLinearMemoryBytes: snapshot.wasmLinearMemoryBytes,
+                modelsTruncated: snapshot.modelsTruncated,
+                activeOperationCount: snapshot.activeOperationCount,
+                operationsTruncated: snapshot.operationsTruncated,
+              ),
+            );
+          }
         } on Object catch (error, stackTrace) {
           if (!cancelled && !paused) controller.addError(error, stackTrace);
         } finally {

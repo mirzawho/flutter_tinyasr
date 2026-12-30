@@ -1,6 +1,6 @@
 # Observability specification
 
-**Status:** runtime capabilities, bounded opt-in local logs, and opt-in SDK lifecycle snapshots/streams are implemented. Web snapshots report allocated Wasm linear memory. Native process/device measurement adapters remain Issue #28.
+**Status:** runtime capabilities, bounded opt-in local logs, opt-in SDK lifecycle snapshots/streams, and native process RSS/CPU measurement are implemented. Native available device memory is reported on Linux, Android and Windows; iOS process memory headroom is reported when the OS API is present. Web snapshots report allocated Wasm linear memory. Other device-wide memory, thermal and power measurements remain unavailable where the runtime cannot establish them through a supported API.
 
 **Specification version:** 1.0 (design contract).
 
@@ -25,8 +25,8 @@ The current model and input status fields describe recognizer, TinyLID, TinyPar 
 
 | Scope | Fields and truth rules |
 | --- | --- |
-| Process | `memoryBytes` is process RSS where available, not heap/model memory. `peakMemoryBytes` may be unavailable. `cpuTime` is process CPU. `cpuPercent` is based on two valid monotonic samples; null for an initial/invalid sample. 100% is one logical core and values may exceed 100. |
-| Device | `cpuCores`, thermal state, low-power mode and comparable available memory only where supported. `processMemoryHeadroomBytes` is separate from system available RAM. Unknown is null. |
+| Process | `memoryBytes` is current process RSS, not heap/model memory. `peakMemoryBytes` is the process RSS high-watermark where available. `cpuTime` sums process CPU time across threads. `cpuPercent` is based on two valid monotonic samples; null for an initial/invalid sample. 100% is one logical core and values may exceed 100. |
+| Device | `cpuCores` is the logical processor count reported by the runtime. Thermal state, low-power mode and comparable available memory are reported only where supported. `processMemoryHeadroomBytes` is separate from system available RAM. Unknown is null. |
 | Model | allowlisted catalog id or SDK-generated opaque id, kind, lifecycle state (`idle`, `loading`, `loaded`, `unloading`, `failed`), loaded/processing, active sessions, configured threads, last load time/duration, managed disk size, successful transcription count and estimated memory with basis. Model allocation is not inferred by subtracting process RSS. |
 | Operation | opaque SDK-generated operation id and model id, selected language only when it matches validated model metadata and the language-code form, `initializing`/`active` state, processed fraction, total and processed audio duration, elapsed time, processing time, optional inference time and realtime factor. Never transcript, source path, URL, credentials or arbitrary caller strings. Live PCM has nullable file progress/audio totals; elapsed time does not include an invented file-completion fraction. |
 | Web | `wasmLinearMemoryBytes` is the sum of the most recently worker-reported allocated linear-memory buffer sizes in live TinyASR workers. It is distinct from browser process RSS and model-size estimates. Each worker reply refreshes the measurement; monitoring sends no additional command to the inference worker and therefore does not contend with recognition. |
@@ -34,6 +34,16 @@ The current model and input status fields describe recognizer, TinyLID, TinyPar 
 Model state and operation state come from the SDK's live lifecycle and leases, not the immutable `AsrModel` handle originally returned to the caller. A successful completed one-shot or live transcription increments the per-model counter once; failure/cancellation does not. Active operations disappear from the snapshot after any terminal outcome. Loads without caller IDs use a temporary opaque monitoring identity while pending, then adopt the returned model's identity on success. A stale filtered handle never seeds a record when the model store no longer contains that ID. After disposal, snapshots reject with `engineDisposed` and active monitoring subscriptions close.
 
 Sampling is opt-in and bounded. Cancelled subscribers stop receiving/scheduling samples. No sampling loop is attached to every audio chunk. No telemetry or remote export.
+
+## Native process measurement method
+
+- `ProcessInfo.currentRss` and `ProcessInfo.maxRss` supply the current resident set and high-watermark in bytes. Their OS accounting semantics are platform-dependent; they are process-wide and may include shared pages.
+- POSIX targets read process CPU time with `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)`. Windows reads the sum of process kernel and user time with `GetProcessTimes`. If the API or call fails, CPU time and rate stay null.
+- CPU rate divides a nonnegative process CPU-time delta by a positive monotonic elapsed-time delta. The first sample after startup or an unavailable/reset sample is null. 100% is one logical processor; a multithreaded process may exceed 100%.
+- `device.cpuCores` reports the Dart runtime's logical processor count, not physical cores. Linux and Android read `MemAvailable` from `/proc/meminfo`; Windows uses `GlobalMemoryStatusEx`. macOS does not currently have a device available-memory adapter. On iOS, `os_proc_available_memory()` supplies process memory headroom when exported by the OS (iOS 13 and later); it is distinct from system available RAM. Apple documents zero when no app limit applies or the process has exceeded it, so zero is reported as unavailable. No field is inferred from RSS. Thermal and low-power fields remain null until a supported public API is integrated and exercised.
+- The adapter reads values only when `monitor.snapshot()` or a monitored stream requests a sample. It performs no background polling and does not attribute process values to a model.
+
+Current native adapter evidence is tracked in Issue [#28](https://github.com/mirzawho/flutter_tinyasr/issues/28) and [docs/testing.md](../testing.md). A passing host test does not establish a mobile-device or untested-architecture result.
 
 ## Structured local logs
 
