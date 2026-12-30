@@ -34,6 +34,9 @@ def main() -> int:
         parser.error("--samples must be between 1 and 100.")
     if not 1 <= args.lifecycle_cycles <= 1000:
         parser.error("--lifecycle-cycles must be between 1 and 1000.")
+    flutter = shutil.which("flutter")
+    if flutter is None:
+        parser.error("Flutter executable not found in PATH.")
 
     commit = subprocess.check_output(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
@@ -66,14 +69,21 @@ def main() -> int:
         }
     )
     command = [
-        "flutter",
+        flutter,
         "test",
         "--no-pub",
         "test/benchmark_harness_test.dart",
         "--reporter",
         "expanded",
     ]
-    result = subprocess.run(command, cwd=ROOT / "example", env=environment)
+    # Flutter is a .bat shim on Windows; CreateProcess cannot execute it
+    # directly. Resolve it first, then let cmd.exe dispatch that shim there.
+    result = subprocess.run(
+        command,
+        cwd=ROOT / "example",
+        env=environment,
+        shell=os.name == "nt",
+    )
     if result.returncode != 0:
         return result.returncode
     if not output.is_file():
