@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:cross_file/cross_file.dart';
 import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr_example/benchmark_harness.dart';
 
 void main() {
@@ -164,96 +165,110 @@ Future<void> _runNativeBenchmark() async {
       ) ??
       5;
 
-  final report = await const BenchmarkHarness().run(
-    BenchmarkRequest(
-      sdkCommit: sdkCommit,
-      modelRepository: model['repository'] as String,
-      modelRevision: model['revision'] as String,
-      modelId: 'benchmark-en-fa-r1',
-      recognizer: XFile.fileSystem(path: recognizer.path),
-      vad: XFile.fileSystem(path: vad.path),
-      audio: XFile.fileSystem(path: audioFile.path),
-      audioLicense: audio['license'] as String,
-      modelSource: Map<String, Object?>.from(model),
-      runtimeSource: Map<String, Object?>.from(runtime),
-      audioFixture: Map<String, Object?>.from(audio),
-      expectedSha256: {
-        'recognizer': recognizerMetadata['installedSha256'] as String,
-        'vad': vadMetadata['installedSha256'] as String,
-        'audio': audio['sha256'] as String,
-      },
-      environment: {
-        'os': Platform.operatingSystem,
-        'osVersion': Platform.operatingSystemVersion,
-        'architecture': Abi.current().toString(),
-        'cpuModel': cpuModel,
-        'runnerOs': Platform.environment['RUNNER_OS'],
-        'runnerArchitecture': Platform.environment['RUNNER_ARCH'],
-        'dartVersion': Platform.version,
-        'flutterToolchain': flutterToolchain,
-      },
-      livePcm: () => _pacedPcm(pcm, const Duration(milliseconds: 20)),
-      fastLivePcm: () => _unpacedPcm(pcm),
-      sampleCount: sampleCount,
-      lifecycleCycles: lifecycleCycles,
-    ),
+  final supportDirectory = await Directory.systemTemp.createTemp(
+    'flutter-tinyasr-benchmark-support-',
   );
-  expect(
-    report.resourcesAfterCancellation['activeOperationCount'],
-    0,
-    reason: 'cancelled stream must leave no active operation',
-  );
-  expect(
-    report.resourcesAfterFailure['activeOperationCount'],
-    0,
-    reason: 'rejected malformed audio must leave no active operation',
-  );
-  final cancellations = report.series.singleWhere(
-    (item) => item.name == 'live.cancellationSettlement',
-  );
-  expect(
-    cancellations.samples,
-    hasLength(report.configuration['lifecycleCycles'] as int),
-  );
-  expect(
-    report.series
-        .singleWhere((item) => item.name == 'error.malformedAudio')
-        .samples
-        .single
-        .errorCode,
-    'invalidAudio',
-  );
-  final afterLifecycle = report.resourcesAfter['models']! as List<Object?>;
-  expect(afterLifecycle, hasLength(1));
-  final lifecycleModel = afterLifecycle.single! as Map<String, Object?>;
-  expect(lifecycleModel['isLoaded'], isTrue);
-  expect(lifecycleModel['activeSessions'], 0);
-  expect(
-    lifecycleModel['totalTranscriptions'],
-    (report.configuration['sampleCount'] as int) * 3 + 2,
-    reason: 'only successful file and live operations increment the counter',
-  );
-  expect(report.resourcesAfterRemoval['trackedModelCount'], 0);
-  final encoded =
-      '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n';
-  final outputPath = Platform.environment['TINYASR_BENCHMARK_OUTPUT'];
-  if (outputPath == null || outputPath.isEmpty) {
-    stdout.writeln(encoded);
-  } else {
-    final output = File(outputPath);
-    if (await output.exists()) {
-      throw FileSystemException(
-        'Refusing to overwrite an existing report.',
-        output.path,
-      );
+  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(pathProvider, (call) async {
+        return supportDirectory.path;
+      });
+  try {
+    final report = await const BenchmarkHarness().run(
+      BenchmarkRequest(
+        sdkCommit: sdkCommit,
+        modelRepository: model['repository'] as String,
+        modelRevision: model['revision'] as String,
+        modelId: 'benchmark-en-fa-r1',
+        recognizer: XFile.fileSystem(path: recognizer.path),
+        vad: XFile.fileSystem(path: vad.path),
+        audio: XFile.fileSystem(path: audioFile.path),
+        audioLicense: audio['license'] as String,
+        modelSource: Map<String, Object?>.from(model),
+        runtimeSource: Map<String, Object?>.from(runtime),
+        audioFixture: Map<String, Object?>.from(audio),
+        expectedSha256: {
+          'recognizer': recognizerMetadata['installedSha256'] as String,
+          'vad': vadMetadata['installedSha256'] as String,
+          'audio': audio['sha256'] as String,
+        },
+        environment: {
+          'os': Platform.operatingSystem,
+          'osVersion': Platform.operatingSystemVersion,
+          'architecture': Abi.current().toString(),
+          'cpuModel': cpuModel,
+          'runnerOs': Platform.environment['RUNNER_OS'],
+          'runnerArchitecture': Platform.environment['RUNNER_ARCH'],
+          'dartVersion': Platform.version,
+          'flutterToolchain': flutterToolchain,
+        },
+        livePcm: () => _pacedPcm(pcm, const Duration(milliseconds: 20)),
+        fastLivePcm: () => _unpacedPcm(pcm),
+        sampleCount: sampleCount,
+        lifecycleCycles: lifecycleCycles,
+      ),
+    );
+    expect(
+      report.resourcesAfterCancellation['activeOperationCount'],
+      0,
+      reason: 'cancelled stream must leave no active operation',
+    );
+    expect(
+      report.resourcesAfterFailure['activeOperationCount'],
+      0,
+      reason: 'rejected malformed audio must leave no active operation',
+    );
+    final cancellations = report.series.singleWhere(
+      (item) => item.name == 'live.cancellationSettlement',
+    );
+    expect(
+      cancellations.samples,
+      hasLength(report.configuration['lifecycleCycles'] as int),
+    );
+    expect(
+      report.series
+          .singleWhere((item) => item.name == 'error.malformedAudio')
+          .samples
+          .single
+          .errorCode,
+      'invalidAudio',
+    );
+    final afterLifecycle = report.resourcesAfter['models']! as List<Object?>;
+    expect(afterLifecycle, hasLength(1));
+    final lifecycleModel = afterLifecycle.single! as Map<String, Object?>;
+    expect(lifecycleModel['isLoaded'], isTrue);
+    expect(lifecycleModel['activeSessions'], 0);
+    expect(
+      lifecycleModel['totalTranscriptions'],
+      (report.configuration['sampleCount'] as int) * 3 + 2,
+      reason: 'only successful file and live operations increment the counter',
+    );
+    expect(report.resourcesAfterRemoval['trackedModelCount'], 0);
+    final encoded =
+        '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n';
+    final outputPath = Platform.environment['TINYASR_BENCHMARK_OUTPUT'];
+    if (outputPath == null || outputPath.isEmpty) {
+      stdout.writeln(encoded);
+    } else {
+      final output = File(outputPath);
+      if (await output.exists()) {
+        throw FileSystemException(
+          'Refusing to overwrite an existing report.',
+          output.path,
+        );
+      }
+      await output.parent.create(recursive: true);
+      await output.writeAsString(encoded, flush: true);
+      stdout.writeln('Benchmark JSON written to the configured output file.');
     }
-    await output.parent.create(recursive: true);
-    await output.writeAsString(encoded, flush: true);
-    stdout.writeln('Benchmark JSON written to the configured output file.');
-  }
 
-  expect(runtime['apiVersion'], 10);
-  expect(report.provenance['apiVersion'], 10);
+    expect(runtime['apiVersion'], 10);
+    expect(report.provenance['apiVersion'], 10);
+  } finally {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProvider, null);
+    await supportDirectory.delete(recursive: true);
+  }
 }
 
 Future<String> _flutterToolchain() async {
