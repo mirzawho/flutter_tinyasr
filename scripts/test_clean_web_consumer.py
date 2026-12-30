@@ -27,7 +27,9 @@ FAULT_WORKER = ROOT / "integration_test/web/fault_worker.js"
 EXPECTED_FIXTURES = {
     "recognizer.tzf": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
     "silero_vad.onnx": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+    "tinypar.tpar": "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9",
     "fleurs_en_test_3529855487992513201.wav": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+    "fleurs_fa_test.wav": "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d",
 }
 
 
@@ -115,6 +117,22 @@ def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> Non
             raise RuntimeError(f"smoke input checksum mismatch: {source}")
         shutil.copyfile(source, consumer / "web/tinyasr-smoke" / name)
 
+    audio_root = ROOT / "test/fixtures/audio"
+    audio_manifest = json.loads(
+        (audio_root / "manifest.json").read_text(encoding="utf-8")
+    )
+    for fixture in audio_manifest["fixtures"] + audio_manifest["rejectionFixtures"]:
+        source = audio_root / fixture["file"]
+        if not source.is_file():
+            raise RuntimeError(f"missing checked-in browser audio fixture: {source}")
+        data = source.read_bytes()
+        if (
+            len(data) != fixture["bytes"]
+            or hashlib.sha256(data).hexdigest() != fixture["sha256"]
+        ):
+            raise RuntimeError(f"browser audio fixture differs from its manifest: {source}")
+        shutil.copyfile(source, consumer / "web/tinyasr-smoke" / source.name)
+
     pubspec = consumer / "pubspec.yaml"
     text = pubspec.read_text(encoding="utf-8")
     marker = "  uses-material-design: true\n"
@@ -131,27 +149,31 @@ def provision_fixtures(consumer: pathlib.Path, fixture_dir: pathlib.Path) -> Non
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("ffmpeg is required for the browser inference smoke")
-    wav = consumer / "web/tinyasr-smoke/fleurs_en_test_3529855487992513201.wav"
-    pcm = consumer / "web/tinyasr-smoke/fleurs_en_f32le.pcm"
-    run(
-        [
-            ffmpeg,
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            str(wav),
-            "-f",
-            "f32le",
-            "-acodec",
-            "pcm_f32le",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            str(pcm),
-        ]
-    )
+    for wav_name, pcm_name in (
+        ("fleurs_en_test_3529855487992513201.wav", "fleurs_en_f32le.pcm"),
+        ("fleurs_fa_test.wav", "fleurs_fa_f32le.pcm"),
+    ):
+        run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(consumer / "web/tinyasr-smoke" / wav_name),
+                "-f",
+                "f32le",
+                "-acodec",
+                "pcm_f32le",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                str(consumer / "web/tinyasr-smoke" / pcm_name),
+            ]
+        )
+
+
 def build_and_check(consumer: pathlib.Path, served: pathlib.Path, base: str, backend: str, wasm: bool) -> None:
     command = [
         "flutter",

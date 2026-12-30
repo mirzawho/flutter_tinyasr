@@ -403,8 +403,8 @@ Future<void> _runSmoke() async {
       ),
       AsrExceptionCode.runtimeUnavailable,
     );
-    await _expectFault(base, 'crash');
-    await _expectFault(base, 'invalid-reply');
+    await _expectFault(base, 'crash', wasmUrl);
+    await _expectFault(base, 'invalid-reply', wasmUrl);
 
     _status(
       'pass',
@@ -2085,10 +2085,10 @@ Uint8List _wavChunk(String id, Uint8List data) {
   return chunk;
 }
 
-Future<void> _expectFault(Uri base, String mode) async {
+Future<void> _expectFault(Uri base, String mode, Uri wasmUrl) async {
   final client = await WebWorkerClient.start(
     workerUrl: base.resolve('tinyasr-smoke/fault_worker.js?mode=$mode'),
-    wasmUrl: base.resolve('tinyasr-smoke/tinyasr.wasm'),
+    wasmUrl: wasmUrl,
   );
   await _expectCode(
     () => client.loadModel(
