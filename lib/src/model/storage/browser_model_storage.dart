@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
 import '../asr_model.dart';
+import '../download/artifact_temporary_storage.dart';
 import 'browser_model_storage_stub.dart'
     if (dart.library.js_interop) 'browser_model_storage_web.dart'
     as platform;
@@ -49,11 +50,13 @@ final class BrowserModelArtifactInput {
     required this.name,
     required this.sha256,
     required Uint8List bytes,
+    this.descriptor,
   }) : _bytes = Uint8List.fromList(bytes);
 
   final String name;
   final String sha256;
   final Uint8List _bytes;
+  final AsrModelArtifact? descriptor;
 
   Uint8List get bytes => Uint8List.fromList(_bytes);
 }
@@ -63,10 +66,13 @@ final class BrowserModelInstallation {
   BrowserModelInstallation({
     required this.id,
     required this.sourceKind,
+    required this.kind,
+    required List<String> languages,
     required this.revision,
     required List<BrowserModelArtifactInput> artifacts,
     this.runtimeCompatibility,
-  }) : artifacts = List.unmodifiable(artifacts) {
+  }) : languages = List.unmodifiable(languages),
+       artifacts = List.unmodifiable(artifacts) {
     if (sourceKind != ModelSourceKind.catalog &&
         sourceKind != ModelSourceKind.customUrl) {
       throw const AsrException(
@@ -91,6 +97,8 @@ final class BrowserModelInstallation {
 
   final String id;
   final ModelSourceKind sourceKind;
+  final ModelKind kind;
+  final List<String> languages;
   final String revision;
   final String? runtimeCompatibility;
   final List<BrowserModelArtifactInput> artifacts;
@@ -102,24 +110,42 @@ final class BrowserModelArtifactReference {
     required this.name,
     required this.sha256,
     required this.sizeBytes,
+    this.descriptor,
   });
 
   final String name;
   final String sha256;
   final int sizeBytes;
+  final AsrModelArtifact? descriptor;
 
   Map<String, Object> toJson() => {
     'name': name,
     'sha256': sha256,
     'sizeBytes': sizeBytes,
+    if (descriptor != null) 'descriptor': descriptor!.toJson(),
   };
 
-  factory BrowserModelArtifactReference.fromJson(Map<String, Object?> json) =>
-      BrowserModelArtifactReference(
-        name: json['name']! as String,
-        sha256: json['sha256']! as String,
-        sizeBytes: json['sizeBytes']! as int,
-      );
+  factory BrowserModelArtifactReference.fromJson(Map<String, Object?> json) {
+    final rawDescriptor = json['descriptor'];
+    final descriptor = rawDescriptor == null
+        ? null
+        : AsrModelArtifact.fromJson(
+            (rawDescriptor as Map).cast<String, Object?>(),
+          );
+    final reference = BrowserModelArtifactReference(
+      name: json['name']! as String,
+      sha256: json['sha256']! as String,
+      sizeBytes: json['sizeBytes']! as int,
+      descriptor: descriptor,
+    );
+    if (descriptor != null &&
+        (descriptor.name != reference.name ||
+            descriptor.installedSha256 != reference.sha256 ||
+            descriptor.installedSizeBytes != reference.sizeBytes)) {
+      throw const FormatException('Artifact provenance does not match bytes.');
+    }
+    return reference;
+  }
 }
 
 @immutable
@@ -129,11 +155,14 @@ final class BrowserModelManifest {
     required this.id,
     required this.sourceKind,
     required this.storageAdapter,
+    required this.kind,
+    required List<String> languages,
     required this.revision,
     required List<BrowserModelArtifactReference> artifacts,
     required this.committedAt,
     this.runtimeCompatibility,
-  }) : artifacts = List.unmodifiable(artifacts);
+  }) : languages = List.unmodifiable(languages),
+       artifacts = List.unmodifiable(artifacts);
 
   static const currentSchemaVersion = 1;
 
@@ -141,6 +170,8 @@ final class BrowserModelManifest {
   final String id;
   final ModelSourceKind sourceKind;
   final BrowserStorageAdapter storageAdapter;
+  final ModelKind kind;
+  final List<String> languages;
   final String revision;
   final String? runtimeCompatibility;
   final List<BrowserModelArtifactReference> artifacts;
@@ -151,6 +182,8 @@ final class BrowserModelManifest {
     'id': id,
     'sourceKind': sourceKind.name,
     'storageAdapter': storageAdapter.name,
+    'kind': kind.name,
+    'languages': languages,
     'revision': revision,
     'runtimeCompatibility': runtimeCompatibility,
     'artifacts': artifacts.map((artifact) => artifact.toJson()).toList(),
@@ -177,8 +210,17 @@ final class BrowserModelManifest {
       );
     }
     final rawArtifacts = json['artifacts'];
+    final rawKind = json['kind'];
+    final rawLanguages = json['languages'] ?? const <Object?>[];
     final rawCommittedAt = json['committedAt'];
-    if (rawArtifacts is! List || rawCommittedAt is! String) {
+    final kind = ModelKind.values
+        .where((item) => item.name == rawKind)
+        .firstOrNull;
+    if (rawArtifacts is! List ||
+        rawCommittedAt is! String ||
+        (rawKind != null && kind == null) ||
+        rawLanguages is! List ||
+        rawLanguages.any((language) => language is! String)) {
       throw const AsrException(
         AsrExceptionCode.modelCorrupted,
         'Browser model manifest is incomplete.',
@@ -190,6 +232,8 @@ final class BrowserModelManifest {
         id: json['id']! as String,
         sourceKind: sourceKind,
         storageAdapter: storageAdapter,
+        kind: kind ?? ModelKind.recognizer,
+        languages: rawLanguages.cast<String>(),
         revision: json['revision']! as String,
         runtimeCompatibility: json['runtimeCompatibility'] as String?,
         artifacts: List.unmodifiable(
@@ -210,7 +254,8 @@ final class BrowserModelManifest {
   }
 }
 
-abstract interface class BrowserModelStorage {
+abstract interface class BrowserModelStorage
+    implements ArtifactTemporaryStorage {
   static Future<BrowserModelStorage> open({
     BrowserStoragePreference preference = BrowserStoragePreference.automatic,
     @visibleForTesting BrowserStorageFaultInjector? faultInjector,

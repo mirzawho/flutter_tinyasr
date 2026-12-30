@@ -7,11 +7,17 @@ import 'package:web/web.dart' as web;
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../language/asr_language.dart';
+import '../../transcribe/transcript.dart';
+import '../../transcribe/transcription_events.dart';
+import '../../transcribe/transcription_session.dart';
 import 'web_runtime_assets.dart';
 
 const int _protocolVersion = 1;
 const int _tinyAsrApiVersion = 10;
 const int _maxPcmSamples = 32000;
+const int _maxCompressedAudioBytes = 16 * 1024 * 1024;
+const int _maxCompressedAudioSamples = 16000 * 60;
 
 /// A capability snapshot that does not start a worker or load an artifact.
 final class WebRuntimeCapabilities {
@@ -37,6 +43,20 @@ final class WebWorkerModelHandle {
   bool _released = false;
 }
 
+/// A TinyLID model identity owned by one [WebWorkerClient].
+final class WebWorkerLanguageModelHandle {
+  WebWorkerLanguageModelHandle._(
+    this._ownerToken,
+    this._id,
+    List<String> languages,
+  ) : languages = List.unmodifiable(languages);
+
+  final Object _ownerToken;
+  final int _id;
+  final List<String> languages;
+  bool _released = false;
+}
+
 /// A recognition operation owned by one [WebWorkerClient].
 final class WebWorkerRecognitionHandle {
   WebWorkerRecognitionHandle._(this._ownerToken, this._id, this._modelId);
@@ -52,11 +72,13 @@ final class WebWorkerSegment {
     required this.text,
     required this.start,
     required this.end,
+    this.join = false,
   });
 
   final String text;
   final double start;
   final double end;
+  final bool join;
 }
 
 /// Private static-JS-interop client for the TinyASR classic Web Worker.
@@ -99,10 +121,20 @@ final class WebWorkerClient {
   bool _workerFailed = false;
   int? _initialWasmMemoryBytes;
   int? _wasmMemoryBytesAfterLoad;
+  int? _apiVersion;
+  int? _effectiveThreads;
+  String? _artifact;
+  bool? _compressedAudioDecoderAvailable;
   Future<void>? _disposeFuture;
   Completer<void>? _busySettled;
   WebWorkerRecognitionHandle? _activeRecognition;
   final Set<WebWorkerModelHandle> _models = {};
+  final Set<WebWorkerLanguageModelHandle> _languageModels = {};
+
+  int? get apiVersion => _apiVersion;
+  int? get effectiveThreads => _effectiveThreads;
+  String? get artifact => _artifact;
+  bool? get compressedAudioDecoderAvailable => _compressedAudioDecoderAvailable;
 
   static WebRuntimeCapabilities detectCapabilities() => WebRuntimeCapabilities(
     workerAvailable: globalContext.has('Worker'),
@@ -160,19 +192,27 @@ final class WebWorkerClient {
       final response = await client
           ._send('initialize', arguments: arguments)
           .timeout(const Duration(seconds: 30));
-      final apiVersion = _map(response)['apiVersion'];
+      final value = _map(response);
+      final apiVersion = _integer(value['apiVersion']);
       if (apiVersion != _tinyAsrApiVersion) {
         throw const AsrException(
           AsrExceptionCode.runtimeUnavailable,
           'The TinyASR Wasm API version did not match the pinned API.',
         );
       }
-      final value = _map(response);
-      if (value['effectiveThreads'] != 1 ||
-          value['artifact'] != 'tinyasr.wasm') {
+      final effectiveThreads = _integer(value['effectiveThreads']);
+      if (effectiveThreads != 1 || value['artifact'] != 'tinyasr.wasm') {
         throw const AsrException(
           AsrExceptionCode.runtimeUnavailable,
           'The TinyASR Web Worker selected an unsupported runtime artifact.',
+        );
+      }
+      final compressedAudioDecoderAvailable =
+          value['compressedAudioDecoderAvailable'];
+      if (compressedAudioDecoderAvailable is! bool) {
+        throw AsrException(
+          AsrExceptionCode.runtimeUnavailable,
+          'The TinyASR Web Worker returned an invalid decoder capability type (${compressedAudioDecoderAvailable.runtimeType}).',
         );
       }
       if ((expectedWorkerBuildId != null &&
@@ -184,6 +224,10 @@ final class WebWorkerClient {
           'The TinyASR Web runtime assets did not match the package manifest.',
         );
       }
+      client._apiVersion = apiVersion;
+      client._effectiveThreads = effectiveThreads;
+      client._artifact = value['artifact'] as String;
+      client._compressedAudioDecoderAvailable = compressedAudioDecoderAvailable;
       client._initialWasmMemoryBytes = _integer(value['memoryBytes']);
       return client;
     } catch (error) {
@@ -209,6 +253,65 @@ final class WebWorkerClient {
       expectedWorkerBuildId: assets.workerBuildId,
       expectedWasmSha256: assets.wasmSha256,
     );
+  }
+
+  Future<Float32List> decodeAudio(
+    Uint8List encoded, {
+    CancellationToken? cancellation,
+  }) async {
+    if (encoded.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'Encoded audio must contain at least one byte.',
+      );
+    }
+    if (encoded.length > _maxCompressedAudioBytes) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'Encoded audio is over the 16 MiB complete-file limit.',
+      );
+    }
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      if (_compressedAudioDecoderAvailable == false) {
+        throw const AsrException(
+          AsrExceptionCode.unsupportedAudioFormat,
+          'This Web runtime does not include compressed audio decoding.',
+        );
+      }
+      final response = _map(
+        await _send(
+          'decodeAudio',
+          arguments: {'encoded': Uint8List.fromList(encoded).toJS},
+        ),
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final rawSamples = response['samples'];
+      final Float32List samples;
+      if (rawSamples is Float32List) {
+        samples = rawSamples;
+      } else if (rawSamples is List<Object?> &&
+          rawSamples.every((sample) => sample is num)) {
+        samples = Float32List.fromList(
+          rawSamples.cast<num>().map((sample) => sample.toDouble()).toList(),
+        );
+      } else {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned invalid decoded audio.',
+        );
+      }
+      if (samples.isEmpty || samples.length > _maxCompressedAudioSamples) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned decoded audio outside the supported bound.',
+        );
+      }
+      return samples;
+    } finally {
+      _leaveCommand();
+    }
   }
 
   Future<WebWorkerModelHandle> loadModel(
@@ -245,6 +348,117 @@ final class WebWorkerClient {
       final model = WebWorkerModelHandle._(_ownerToken, modelId, languages);
       _models.add(model);
       return model;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<WebWorkerLanguageModelHandle> loadLanguageModel(
+    Uint8List tinylid,
+    Uint8List vad, {
+    CancellationToken? cancellation,
+  }) async {
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      if (tinylid.isEmpty || vad.isEmpty) {
+        throw const AsrException(
+          AsrExceptionCode.invalidModelSource,
+          'TinyLID and VAD model bytes must not be empty.',
+        );
+      }
+      final value = await _send(
+        'loadLanguageModel',
+        arguments: {
+          'tinylid': Uint8List.fromList(tinylid).toJS,
+          'vad': Uint8List.fromList(vad).toJS,
+        },
+      );
+      final response = _map(value);
+      final modelId = _integer(response['modelId']);
+      final languages = _strings(response['languages']);
+      if (languages.isEmpty) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyLID returned no language codes.',
+        );
+      }
+      final model = WebWorkerLanguageModelHandle._(
+        _ownerToken,
+        modelId,
+        languages,
+      );
+      if (cancellation?.isCancelled ?? false) {
+        await _send(
+          'unloadLanguageModel',
+          arguments: {'modelId': modelId.toJS},
+        );
+        _throwCancelled();
+      }
+      _languageModels.add(model);
+      return model;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<LanguageDetection> detectLanguage(
+    WebWorkerLanguageModelHandle model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    _checkLanguageModel(model);
+    if (samples.isEmpty || samples.length > 30 * 16000) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'TinyLID requires up to 30 seconds of normalized mono PCM.',
+      );
+    }
+    _enterCommand();
+    try {
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final value = await _send(
+        'detectLanguage',
+        arguments: {
+          'modelId': model._id.toJS,
+          'samples': Float32List.fromList(samples).toJS,
+          if (candidates != null) 'candidates': candidates.join(',').toJS,
+        },
+      );
+      final result = _map(value);
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final rawLanguage = result['language'];
+      final rawProbability = result['probability'];
+      final hasSpeech = result['hasSpeech'];
+      if ((rawLanguage != null && rawLanguage is! String) ||
+          (rawProbability != null && rawProbability is! num) ||
+          hasSpeech is! bool) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The Web worker returned an invalid language detection result.',
+        );
+      }
+      return LanguageDetection(
+        language: rawLanguage as String?,
+        probability: (rawProbability as num?)?.toDouble(),
+        hasSpeech: hasSpeech,
+      );
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<void> unloadLanguageModel(WebWorkerLanguageModelHandle model) async {
+    _checkLanguageModel(model);
+    _enterCommand();
+    try {
+      await _send(
+        'unloadLanguageModel',
+        arguments: {'modelId': model._id.toJS},
+      );
+      model._released = true;
+      _languageModels.remove(model);
     } finally {
       _leaveCommand();
     }
@@ -290,7 +504,7 @@ final class WebWorkerClient {
         unawaited(
           cancellation.whenCancelled.then((_) {
             if (!stoppedWatching && !recognition!._released) {
-              unawaited(_cancelRecognition(recognition));
+              _cancelRecognitionInBackground(recognition);
             }
           }),
         );
@@ -337,6 +551,261 @@ final class WebWorkerClient {
     }
   }
 
+  Future<WebWorkerTranscriptionSession> startRecognition(
+    WebWorkerModelHandle model,
+    String language, {
+    CancellationToken? cancellation,
+    String? context,
+    Uint8List? paragraphModel,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    try {
+      if (_activeRecognition != null) {
+        throw const AsrException(
+          AsrExceptionCode.resourceBusy,
+          'The Web worker already has an active recognition session.',
+        );
+      }
+      final begin = await _send(
+        'beginRecognition',
+        arguments: {
+          'modelId': model._id.toJS,
+          'language': language.toJS,
+          if (context != null) 'context': context.toJS,
+          if (paragraphModel != null)
+            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
+        },
+      );
+      final recognition = WebWorkerRecognitionHandle._(
+        _ownerToken,
+        _string(_map(begin)['operationId']),
+        model._id,
+      );
+      _activeRecognition = recognition;
+      if (cancellation?.isCancelled ?? false) {
+        await _cancelRecognition(recognition);
+        _throwCancelled();
+      }
+      return WebWorkerTranscriptionSession._(this, recognition);
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<WebWorkerLiveSession> startLiveSession(
+    WebWorkerModelHandle model,
+    String language, {
+    required bool lowCpu,
+    String? context,
+    Uint8List? paragraphModel,
+  }) async {
+    _checkModel(model);
+    if (language.trim().isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.unsupportedLanguage,
+        'An explicit recognition language is required.',
+      );
+    }
+    if (_activeRecognition != null) {
+      throw const AsrException(
+        AsrExceptionCode.resourceBusy,
+        'The Web worker already has an active recognition session.',
+      );
+    }
+    _enterCommand();
+    try {
+      final begin = await _send(
+        'beginLiveSession',
+        arguments: {
+          'modelId': model._id.toJS,
+          'language': language.toJS,
+          'lowCpu': lowCpu.toJS,
+          if (context != null) 'context': context.toJS,
+          if (paragraphModel != null)
+            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
+        },
+      );
+      final recognition = WebWorkerRecognitionHandle._(
+        _ownerToken,
+        _string(_map(begin)['operationId']),
+        model._id,
+      );
+      _activeRecognition = recognition;
+      return WebWorkerLiveSession._(this, recognition);
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<TranscriptionEvent>> pushLiveSession(
+    WebWorkerRecognitionHandle recognition,
+    Float32List samples,
+  ) async {
+    _checkRecognition(recognition);
+    if (samples.isEmpty || samples.length > _maxPcmSamples) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A Web live PCM chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    _enterCommand();
+    try {
+      final ownedChunk = Float32List.fromList(samples);
+      final value = await _send(
+        'pushLivePcm',
+        arguments: {
+          'operationId': recognition._id.toJS,
+          'samples': ownedChunk.toJS,
+        },
+      );
+      return TranscriptionEvent.parseList(_map(value)['events']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      _leaveCommand();
+    }
+  }
+
+  Future<List<TranscriptionEvent>> finishLiveSession(
+    WebWorkerRecognitionHandle recognition,
+  ) async {
+    _checkRecognition(recognition);
+    _enterCommand();
+    try {
+      final value = await _send(
+        'finishLiveSession',
+        arguments: {'operationId': recognition._id.toJS},
+      );
+      return TranscriptionEvent.parseList(_map(value)['events']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+      _leaveCommand();
+    }
+  }
+
+  Future<void> cancelLiveSession(WebWorkerRecognitionHandle recognition) =>
+      _cancelRecognition(recognition);
+
+  Future<List<WebWorkerSegment>> pushRecognition(
+    WebWorkerRecognitionHandle recognition,
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (samples.isEmpty || samples.length > _maxPcmSamples) {
+      throw const AsrException(
+        AsrExceptionCode.bufferOverflow,
+        'A Web recognition chunk must contain between 1 and 32,000 samples.',
+      );
+    }
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    var stoppedWatching = false;
+    try {
+      if (cancellation != null) {
+        unawaited(
+          cancellation.whenCancelled.then((_) {
+            if (!stoppedWatching && !recognition._released) {
+              _cancelRecognitionInBackground(recognition);
+            }
+          }),
+        );
+      }
+      final ownedChunk = Float32List.fromList(samples);
+      final result = await _send(
+        'pushPcm',
+        arguments: {
+          'operationId': recognition._id.toJS,
+          'samples': ownedChunk.toJS,
+        },
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      return _segments(_map(result)['segments']);
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      stoppedWatching = true;
+      _leaveCommand();
+    }
+  }
+
+  Future<List<WebWorkerSegment>> finishRecognition(
+    WebWorkerRecognitionHandle recognition, {
+    CancellationToken? cancellation,
+  }) async {
+    _checkRecognition(recognition);
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    _enterCommand();
+    var stoppedWatching = false;
+    try {
+      if (cancellation != null) {
+        unawaited(
+          cancellation.whenCancelled.then((_) {
+            if (!stoppedWatching && !recognition._released) {
+              _cancelRecognitionInBackground(recognition);
+            }
+          }),
+        );
+      }
+      final result = await _send(
+        'finishRecognition',
+        arguments: {'operationId': recognition._id.toJS},
+      );
+      if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final segments = _segments(_map(result)['segments']);
+      recognition._released = true;
+      if (identical(_activeRecognition, recognition)) _activeRecognition = null;
+      return segments;
+    } catch (error) {
+      if (!recognition._released && !_workerFailed) {
+        try {
+          await _cancelRecognition(recognition);
+        } on Object {
+          // Keep the request failure visible while releasing the session.
+        }
+      }
+      rethrow;
+    } finally {
+      stoppedWatching = true;
+      _leaveCommand();
+    }
+  }
+
+  Future<void> cancelRecognition(WebWorkerRecognitionHandle recognition) =>
+      _cancelRecognition(recognition);
+
   Future<void> unloadModel(WebWorkerModelHandle model) async {
     _checkModel(model);
     if (_activeRecognition?._modelId == model._id) {
@@ -355,6 +824,10 @@ final class WebWorkerClient {
     }
   }
 
+  Future<int?> readWasmLinearMemoryBytes() async {
+    return _wasmMemoryBytesAfterLoad ?? _initialWasmMemoryBytes;
+  }
+
   Future<void> _cancelRecognition(
     WebWorkerRecognitionHandle recognition,
   ) async {
@@ -370,6 +843,13 @@ final class WebWorkerClient {
       recognition._released = true;
       if (identical(_activeRecognition, recognition)) _activeRecognition = null;
     }
+  }
+
+  void _cancelRecognitionInBackground(WebWorkerRecognitionHandle recognition) {
+    unawaited(
+      _cancelRecognition(recognition)
+          .then<void>((_) {}, onError: (Object _, StackTrace __) {}),
+    );
   }
 
   Future<void> dispose() => _disposeFuture ??= _dispose();
@@ -414,6 +894,10 @@ final class WebWorkerClient {
       model._released = true;
     }
     _models.clear();
+    for (final model in _languageModels) {
+      model._released = true;
+    }
+    _languageModels.clear();
   }
 
   void _enterCommand() {
@@ -446,6 +930,22 @@ final class WebWorkerClient {
       throw const AsrException(
         AsrExceptionCode.sessionClosed,
         'The Web model handle is no longer active.',
+      );
+    }
+  }
+
+  void _checkLanguageModel(WebWorkerLanguageModelHandle model) {
+    _ensureOpen();
+    if (!identical(model._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The Web TinyLID model belongs to a different SDK instance.',
+      );
+    }
+    if (model._released || !_languageModels.contains(model)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The Web TinyLID model handle is no longer active.',
       );
     }
   }
@@ -535,11 +1035,11 @@ final class WebWorkerClient {
       );
       return;
     }
-    final id = decoded['id'];
-    final completer = id is int ? _pending[id] : null;
-    if (decoded['protocolVersion'] != _protocolVersion ||
+    final id = _positiveInteger(decoded['id']);
+    final completer = id == null ? null : _pending[id];
+    if (_positiveInteger(decoded['protocolVersion']) != _protocolVersion ||
         decoded['instanceId'] != _instanceId ||
-        id is! int ||
+        id == null ||
         completer == null ||
         decoded['ok'] is! bool) {
       _failWorker(
@@ -549,6 +1049,10 @@ final class WebWorkerClient {
         ),
       );
       return;
+    }
+    final memoryBytes = _positiveInteger(decoded['memoryBytes']);
+    if (memoryBytes != null) {
+      _wasmMemoryBytesAfterLoad = memoryBytes;
     }
     if (decoded['ok'] == true) {
       _pending.remove(id);
@@ -591,6 +1095,10 @@ final class WebWorkerClient {
       model._released = true;
     }
     _models.clear();
+    for (final model in _languageModels) {
+      model._released = true;
+    }
+    _languageModels.clear();
   }
 
   static AsrExceptionCode _errorCode(String code) => switch (code) {
@@ -606,6 +1114,7 @@ final class WebWorkerClient {
     'sessionClosed' => AsrExceptionCode.sessionClosed,
     'engineDisposed' => AsrExceptionCode.engineDisposed,
     'unsupportedPlatform' => AsrExceptionCode.unsupportedPlatform,
+    'unsupportedAudioFormat' => AsrExceptionCode.unsupportedAudioFormat,
     'runtimeUnavailable' ||
     'protocolMismatch' => AsrExceptionCode.runtimeUnavailable,
     'insufficientStorage' => AsrExceptionCode.insufficientStorage,
@@ -621,11 +1130,25 @@ final class WebWorkerClient {
   }
 
   static int _integer(Object? value) {
-    if (value is int && value > 0) return value;
+    final integer = _positiveInteger(value);
+    if (integer != null) return integer;
     throw const AsrException(
       AsrExceptionCode.runtimeUnavailable,
-      'The TinyASR Web Worker returned an invalid handle.',
+      'The TinyASR Web Worker returned an invalid positive integer.',
     );
+  }
+
+  // JavaScript numbers are doubles after dartify() in Dart Wasm. Accept only
+  // exact positive safe integers for protocol IDs, versions, and measurements.
+  static int? _positiveInteger(Object? value) {
+    if (value is! num ||
+        !value.isFinite ||
+        value < 1 ||
+        value > 9007199254740991) {
+      return null;
+    }
+    final integer = value.toInt();
+    return integer == value ? integer : null;
   }
 
   static List<String> _strings(Object? value) {
@@ -664,10 +1187,23 @@ final class WebWorkerClient {
               'The TinyASR Web Worker returned an invalid transcript segment.',
             );
           }
+          final start = (item['start'] as num).toDouble();
+          final end = (item['end'] as num).toDouble();
+          if (!start.isFinite ||
+              !end.isFinite ||
+              start < 0 ||
+              end < start ||
+              (item['join'] != null && item['join'] is! bool)) {
+            throw const AsrException(
+              AsrExceptionCode.runtimeUnavailable,
+              'The TinyASR Web Worker returned invalid transcript metadata.',
+            );
+          }
           return WebWorkerSegment(
             text: item['text'] as String,
-            start: (item['start'] as num).toDouble(),
-            end: (item['end'] as num).toDouble(),
+            start: start,
+            end: end,
+            join: item['join'] == true,
           );
         })
         .toList(growable: false);
@@ -675,6 +1211,66 @@ final class WebWorkerClient {
 
   static String _newInstanceId() =>
       'flutter-tinyasr-${DateTime.now().microsecondsSinceEpoch}-${_instanceSequence++}';
+}
+
+final class WebWorkerTranscriptionSession implements TranscriptionSession {
+  WebWorkerTranscriptionSession._(this._worker, this._recognition);
+
+  final WebWorkerClient _worker;
+  final WebWorkerRecognitionHandle _recognition;
+
+  @override
+  Future<List<TranscriptWord>> push(
+    Float32List samples, {
+    CancellationToken? cancellation,
+  }) async => _transcriptWords(
+    await _worker.pushRecognition(
+      _recognition,
+      samples,
+      cancellation: cancellation,
+    ),
+  );
+
+  @override
+  Future<List<TranscriptWord>> finish({
+    CancellationToken? cancellation,
+  }) async => _transcriptWords(
+    await _worker.finishRecognition(_recognition, cancellation: cancellation),
+  );
+
+  @override
+  Future<void> cancel() => _worker.cancelRecognition(_recognition);
+
+  static List<TranscriptWord> _transcriptWords(
+    List<WebWorkerSegment> segments,
+  ) => segments
+      .map(
+        (segment) => TranscriptWord(
+          text: segment.text,
+          start: Duration(microseconds: (segment.start * 1000000).round()),
+          end: Duration(microseconds: (segment.end * 1000000).round()),
+          join: segment.join,
+        ),
+      )
+      .toList(growable: false);
+}
+
+final class WebWorkerLiveSession implements LiveTranscriptionSession {
+  WebWorkerLiveSession._(this._worker, this._recognition);
+
+  final WebWorkerClient _worker;
+  final WebWorkerRecognitionHandle _recognition;
+
+  @override
+  Future<List<TranscriptionEvent>> push(Float32List samples) =>
+      _worker.pushLiveSession(_recognition, samples);
+
+  @override
+  Future<List<TranscriptionEvent>> finish() =>
+      _worker.finishLiveSession(_recognition);
+
+  @override
+  Future<void> cancel() => _worker.cancelLiveSession(_recognition);
 }
 
 int _instanceSequence = 0;

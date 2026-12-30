@@ -1,0 +1,580 @@
+{
+  "packages": [
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "efa31b5ac790016736fa9761642b0af16d37cd4fb483de2905adb5258cb89722",
+      "name": "_fe_analyzer_shared",
+      "source": "pub.dev",
+      "version": "112.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "7e124af6a556f045cb3a20cafbdaa31602ac2c82cbcb3c3b15faaaf514b06028",
+      "name": "analyzer",
+      "source": "pub.dev",
+      "version": "14.8.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "MIT",
+      "licenseSha256": "32f97d332eae7453ec4079858e6f1d74be85beeb6d3881068b47d02a379cccea",
+      "name": "archive",
+      "source": "pub.dev",
+      "version": "4.8.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "dfb09c74e29386cd3e2719f32d4995d59526179753931d31840757c77fbf2791",
+      "name": "args",
+      "source": "pub.dev",
+      "version": "2.7.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73",
+      "name": "async",
+      "source": "pub.dev",
+      "version": "2.13.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "b71519245009a3b8f126196a5408ec031e216e8e0d985085958c6543f82a8a2a",
+      "name": "boolean_selector",
+      "source": "pub.dev",
+      "version": "2.1.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744",
+      "name": "characters",
+      "source": "pub.dev",
+      "version": "1.4.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73",
+      "name": "cli_util",
+      "source": "pub.dev",
+      "version": "0.4.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "Apache-2.0",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "name": "clock",
+      "source": "pub.dev",
+      "version": "1.1.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "21ae23b0b9ff67a2dc75ab085d1e8db8ac548c5faf370af17f28dd2ef3b52b7b",
+      "name": "code_assets",
+      "source": "pub.dev",
+      "version": "1.2.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73",
+      "name": "collection",
+      "source": "pub.dev",
+      "version": "1.19.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ad6a71997da90924b2cfb1fb47ec46537f70faf469efe016168794ae45ed6888",
+      "name": "convert",
+      "source": "pub.dev",
+      "version": "3.1.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file",
+      "source": "pub.dev",
+      "version": "0.4.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file_android",
+      "source": "pub.dev",
+      "version": "1.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file_darwin",
+      "source": "pub.dev",
+      "version": "1.1.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file_io",
+      "source": "pub.dev",
+      "version": "1.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file_platform_interface",
+      "source": "pub.dev",
+      "version": "1.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "cross_file_web",
+      "source": "pub.dev",
+      "version": "1.1.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ad6a71997da90924b2cfb1fb47ec46537f70faf469efe016168794ae45ed6888",
+      "name": "crypto",
+      "source": "pub.dev",
+      "version": "3.0.8"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "dart_style",
+      "source": "pub.dev",
+      "version": "3.1.14"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "Apache-2.0",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "name": "fake_async",
+      "source": "pub.dev",
+      "version": "1.3.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744",
+      "name": "ffi",
+      "source": "pub.dev",
+      "version": "2.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "7b0f62043efeab7b541af55c5261069eaef37ca3d2683ff0d4cfa787a26fafc3",
+      "name": "ffigen",
+      "source": "pub.dev",
+      "version": "20.1.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "f6df86b1412172537273e8e80ee2fb8a66aa7307ce0b39ea5ddab47ca41b8c49",
+      "name": "file",
+      "source": "pub.dev",
+      "version": "7.0.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+      "name": "flutter",
+      "source": "Flutter SDK 3.47.9",
+      "version": "0.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+      "name": "flutter_test",
+      "source": "Flutter SDK 3.47.9",
+      "version": "0.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+      "name": "flutter_web_plugins",
+      "source": "Flutter SDK 3.47.9",
+      "version": "0.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "glob",
+      "source": "pub.dev",
+      "version": "2.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "21ae23b0b9ff67a2dc75ab085d1e8db8ac548c5faf370af17f28dd2ef3b52b7b",
+      "name": "hooks",
+      "source": "pub.dev",
+      "version": "2.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "http",
+      "source": "pub.dev",
+      "version": "1.7.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "http_parser",
+      "source": "pub.dev",
+      "version": "4.1.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6",
+      "name": "jni",
+      "source": "pub.dev",
+      "version": "1.3.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "b1fcb475d67817411f335ac92872507011e574c4cb29cfdaaf7707b75641932c",
+      "name": "jni_flutter",
+      "source": "pub.dev",
+      "version": "1.1.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "b1fcb475d67817411f335ac92872507011e574c4cb29cfdaaf7707b75641932c",
+      "name": "jni_util",
+      "source": "pub.dev",
+      "version": "1.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6",
+      "name": "leak_tracker",
+      "source": "pub.dev",
+      "version": "11.0.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6",
+      "name": "leak_tracker_flutter_testing",
+      "source": "pub.dev",
+      "version": "3.0.10"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6",
+      "name": "leak_tracker_testing",
+      "source": "pub.dev",
+      "version": "3.0.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "dfb09c74e29386cd3e2719f32d4995d59526179753931d31840757c77fbf2791",
+      "name": "logging",
+      "source": "pub.dev",
+      "version": "1.3.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "matcher",
+      "source": "pub.dev",
+      "version": "0.12.20"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "Apache-2.0",
+      "licenseSha256": "d103f246ef4c18dab8af0c1dcf6a8af884e5cff554da7261a48ac43c17d98f2e",
+      "name": "material_color_utilities",
+      "source": "pub.dev",
+      "version": "0.13.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "b71519245009a3b8f126196a5408ec031e216e8e0d985085958c6543f82a8a2a",
+      "name": "meta",
+      "source": "pub.dev",
+      "version": "1.19.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "1cda25a8de6880c5338de0b4a06ee89e8537c213eb1379c16a4c035bfd198b5c",
+      "name": "objective_c",
+      "source": "pub.dev",
+      "version": "9.5.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744",
+      "name": "package_config",
+      "source": "pub.dev",
+      "version": "2.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "path",
+      "source": "pub.dev",
+      "version": "1.9.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider",
+      "source": "pub.dev",
+      "version": "2.1.7"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider_android",
+      "source": "pub.dev",
+      "version": "2.3.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider_foundation",
+      "source": "pub.dev",
+      "version": "2.6.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider_linux",
+      "source": "pub.dev",
+      "version": "2.2.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider_platform_interface",
+      "source": "pub.dev",
+      "version": "2.1.3"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "path_provider_windows",
+      "source": "pub.dev",
+      "version": "2.3.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "143839f62c9b7f88143ea9f688361c27050888acde7696b34e04414bd254fafc",
+      "name": "platform",
+      "source": "pub.dev",
+      "version": "3.2.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
+      "name": "plugin_platform_interface",
+      "source": "pub.dev",
+      "version": "2.1.8"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "MIT",
+      "licenseSha256": "aaf6271abd048deb3125828613f1797b7556472de6c7acd7103bd43e9cb6a84b",
+      "name": "posix",
+      "source": "pub.dev",
+      "version": "6.5.4"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "pub_semver",
+      "source": "pub.dev",
+      "version": "2.2.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "Apache-2.0",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "name": "quiver",
+      "source": "pub.dev",
+      "version": "3.2.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "1cda25a8de6880c5338de0b4a06ee89e8537c213eb1379c16a4c035bfd198b5c",
+      "name": "record_use",
+      "source": "pub.dev",
+      "version": "1.1.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+      "name": "sky_engine",
+      "source": "Flutter SDK 3.47.9",
+      "version": "0.0.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "source_span",
+      "source": "pub.dev",
+      "version": "1.10.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff0b91d4f3c32b25cb6ec84985e8da89b0ba2a2b2f7eef353cda5e5423a20390",
+      "name": "stack_trace",
+      "source": "pub.dev",
+      "version": "1.12.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73",
+      "name": "stream_channel",
+      "source": "pub.dev",
+      "version": "2.1.4"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "string_scanner",
+      "source": "pub.dev",
+      "version": "1.4.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ea97a7558a7bd7cee4e2355f7529e3cbebb0dcbb546ddb9a90f10c9eb6b08da5",
+      "name": "term_glyph",
+      "source": "pub.dev",
+      "version": "1.2.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff1b9f0df9036c04be424b1e3ce12789bea880ad5ffc3a48e069ae2d40a087a4",
+      "name": "test_api",
+      "source": "pub.dev",
+      "version": "0.7.12"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73",
+      "name": "typed_data",
+      "source": "pub.dev",
+      "version": "1.4.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d",
+      "name": "vector_math",
+      "source": "pub.dev",
+      "version": "2.4.4"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "ad6a71997da90924b2cfb1fb47ec46537f70faf469efe016168794ae45ed6888",
+      "name": "vm_service",
+      "source": "pub.dev",
+      "version": "15.4.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16",
+      "name": "watcher",
+      "source": "pub.dev",
+      "version": "1.2.1"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "aa913ff50d7542eb8cc35b9f48a80928ac6819ba9057f85d424655e3e8dc271c",
+      "name": "web",
+      "source": "pub.dev",
+      "version": "1.1.2"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
+      "name": "xdg_directories",
+      "source": "pub.dev",
+      "version": "1.1.0"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "MIT",
+      "licenseSha256": "d47b93335401b052d79a2f5a3710e4cf7b5aed782faedf84d40fbdd6eb934ec7",
+      "name": "yaml",
+      "source": "pub.dev",
+      "version": "3.1.4"
+    },
+    {
+      "licenseFile": "LICENSE",
+      "licenseId": "BSD-3-Clause",
+      "licenseSha256": "021c41b9b081664f6ee181aaf4e03602c51591204dabe9ac8c8d736f0965b851",
+      "name": "yaml_edit",
+      "source": "pub.dev",
+      "version": "2.2.4"
+    }
+  ],
+  "schemaVersion": 1,
+  "sdk": {
+    "dart": "3.13.7",
+    "flutter": "3.47.9",
+    "licenseId": "BSD-3-Clause",
+    "licensePath": "LICENSES/FLUTTER-BSD-3-CLAUSE.txt"
+  },
+  "snapshot": "pubspec.lock at issue #54 audit"
+}

@@ -74,6 +74,7 @@ For a required dependency PR, prefer merging the prerequisite first; if a stacke
 - Link implementation and tests to the requirement IDs and named acceptance scenarios. Add tests at the layer that owns the behavior; do not postpone lifecycle or failure tests to a later QA issue.
 - Keep platform claims tied to exact commands, target, toolchain and result. A compile check is not runtime inference. Browser, emulator/simulator and physical-device evidence are separate. If hardware or credentials are absent, finish independent work and record the precise missing evidence.
 - For Flutter TinyASR, review ownership and safe release of model/runtime handles; cancellation and disposal races; bounded admission and PCM backpressure; private native/Web boundaries; offline behavior; checksum and source integrity; truthful nullable metrics; and license, notice and distribution metadata.
+- Treat original project code as MIT only where its contributors have the rights to grant it. Preserve upstream and third-party licenses, notices, patches, generated-source provenance, and matching source for every conveyed binary. Review every new package version, model, generated binding and native/Web asset in [the licensing inventory](../THIRD_PARTY_NOTICES.md) and [license FAQ](../LICENSING.md); never assign an unknown BYOM license or imply a proprietary-use exception.
 - Never include secrets, user audio or transcripts in logs, issue comments, fixtures or CI artifacts. Do not claim a runtime, model, platform, codec or metric that was not exercised.
 
 ## PR, review and merge

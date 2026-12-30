@@ -12,6 +12,28 @@ import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 
 void main() {
   group('Native managed model storage', () {
+    test('startup removes only expired temporary downloads', () async {
+      final root = await Directory.systemTemp.createTemp('tinyasr-storage-');
+      try {
+        final downloads = Directory('${root.path}/downloads');
+        await downloads.create();
+        final expired = File('${downloads.path}/download-expired.part');
+        final active = File('${downloads.path}/download-active.part');
+        await expired.writeAsBytes([1]);
+        await active.writeAsBytes([2]);
+        await expired.setLastModified(
+          DateTime.now().subtract(const Duration(days: 8)),
+        );
+
+        final storage = await NativeModelStorage.open(root: root);
+        expect(await expired.exists(), isFalse);
+        expect(await active.exists(), isTrue);
+        await storage.close();
+      } finally {
+        await root.delete(recursive: true);
+      }
+    });
+
     test(
       'validates, stages and reads complete content-addressed installs',
       () async {
@@ -37,6 +59,14 @@ void main() {
           expect(manifest.sourceKind, ModelSourceKind.customUrl);
           expect(manifest.kind, ModelKind.recognizer);
           expect(manifest.languages, ['en', 'fa']);
+          final legacyManifest = Map<String, Object?>.from(manifest.toJson())
+            ..remove('kind')
+            ..remove('languages');
+          final decodedLegacyManifest = NativeModelManifest.fromJson(
+            legacyManifest,
+          );
+          expect(decodedLegacyManifest.kind, ModelKind.recognizer);
+          expect(decodedLegacyManifest.languages, isEmpty);
           expect(artifact, [1, 2, 3, 4]);
           expect(await storage.isInstalled('custom-en-v1'), isTrue);
           expect((await storage.installed()).map((model) => model.id), [

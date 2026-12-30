@@ -13,10 +13,13 @@ import shutil
 import subprocess
 import tempfile
 
+from package_tinyasr_corresponding_source import verify_source_bundle
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "native/artifacts/macos-arm64/libtinyasr.dylib"
 CHECKSUM = ROOT / "native/artifacts/macos-arm64/libtinyasr.dylib.sha256"
+SOURCE_BUNDLE = ROOT / "native/artifacts/macos-arm64/tinyasr-corresponding-source.zip"
 
 
 def main() -> int:
@@ -34,6 +37,18 @@ def main() -> int:
     actual = hashlib.sha256(ARTIFACT.read_bytes()).hexdigest()
     if actual != expected:
         parser.error("The candidate library does not match its SHA-256 file.")
+    if not SOURCE_BUNDLE.is_file():
+        parser.error("The macOS candidate has no matching corresponding-source ZIP.")
+    lock = json.loads((ROOT / "native/upstream/tinyasr.lock.json").read_text(encoding="utf-8"))
+    try:
+        verify_source_bundle(
+            SOURCE_BUNDLE,
+            expected_artifact_sha256=actual,
+            expected_target="macos-arm64",
+            expected_lock=lock,
+        )
+    except (OSError, ValueError) as error:
+        parser.error(f"The candidate corresponding-source ZIP is invalid: {error}")
 
     env = os.environ.copy()
     env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -71,14 +86,15 @@ def main() -> int:
         test.write_text(
             """import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
+import 'package:flutter_tinyasr/src/runtime/native/tinyasr_bindings_generated.dart' as tinyasr;
 
 void main() {
   test('loads the packaged native API without Cargo', () async {
     final asr = FlutterASR();
     try {
       final info = await asr.runtime.info();
-      expect(info.runtimeAvailable, isTrue);
-      expect(info.apiVersion, 10);
+      expect(info.reason, contains('runtime.info() does not start a worker'));
+      expect(tinyasr.tinyasr_version(), 10);
     } finally {
       await asr.dispose();
     }

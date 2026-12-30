@@ -17,6 +17,8 @@ dependencies:
   ffi: ^2.1.4
   crypto: ^3.0.7
   path_provider: ^2.1.7
+  http: ^1.7.0
+  archive: ^4.8.3
 
 # cross_file supplies portable XFile inputs without dart:io in shared code.
 # web is only imported by the conditional Web runtime boundary. code_assets
@@ -32,6 +34,29 @@ dev_dependencies:
 
 flutter:
   assets:
+    - assets/model_catalog/v1.json
+    - LICENSE
+    - LICENSING.md
+    - THIRD_PARTY_NOTICES.md
+    - LICENSES/GPL-3.0-or-later.txt
+    - LICENSES/MPL-2.0.txt
+    - LICENSES/TinyASR-App-Store-Exception.md
+    - LICENSES/SILERO-VAD-MIT.txt
+    - LICENSES/FLUTTER-BSD-3-CLAUSE.txt
+    - docs/licensing/pub-dependencies.json
+    - native/upstream/README.md
+    - native/upstream/NOTICE.md
+    - native/upstream/tinyasr.lock.json
+    - native/upstream/rust-dependencies.json
+    - native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch
+    - native/upstream/patches/0002-compressed-audio-decoder.patch
+    - scripts/apply_upstream_patches.py
+    - scripts/check_upstream_lock.py
+    - scripts/build_web_candidate.sh
+    - scripts/package_tinyasr_corresponding_source.py
+    - web/runtime/NOTICE.md
+    - web/runtime/TINYASR-LICENSE.txt
     - web/runtime/assets.json
     - web/runtime/tinyasr.wasm
+    - web/runtime/tinyasr-corresponding-source.zip
     - web/workers/tinyasr_worker.js

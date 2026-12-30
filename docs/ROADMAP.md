@@ -11,13 +11,13 @@ Each platform is first-class. Track evidence independently; a result in one colu
 | Android | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
 | iOS | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
 | macOS | Yes | Not verified | Not verified | N/A | N/A | Not verified |
-| Windows | Yes | Not verified | Not verified | N/A | N/A | Not verified |
-| Linux | Yes | Not verified | Not verified | N/A | N/A | Not verified |
+| Windows | Yes | Server 2022 x86_64 candidate built; 39 C API exports and system DLL dependencies verified | Server 2022 x86_64 clean consumer passed real inference and lifecycle smoke | N/A | N/A | Not verified |
+| Linux | Yes | Ubuntu 22.04 x86_64 candidate built; 39 C API exports and `GLIBC_2.34` maximum verified | Ubuntu 22.04 x86_64 clean consumer passed real English inference, cancellation and model lifecycle | N/A | N/A | Not verified |
 | Web | Yes | Not verified | Not verified | N/A | Not verified | N/A |
 
 Build means artifact/link success. Runtime/inference is an executed target-runtime smoke or inference path and is not inferred from build success. Emulator/simulator, browser and physical-device runs are recorded in their own columns and remain distinct.
 
-Minimum OS and toolchain versions, supported CPU architectures, browser capabilities and format limits are intentionally unset until platform-specific proofs establish them. See the [distribution specification](specs/distribution.md).
+The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify another distribution or architecture. Windows evidence applies only to Server 2022 build 20348 x86_64; it does not establish a Windows client minimum or ARM64 support. Minimum support versions, other native architectures, browser capabilities and format limits remain unset until their platform-specific proofs establish them. See the [distribution specification](specs/distribution.md).
 
 ## Delivery increments
 
@@ -34,5 +34,7 @@ Minimum OS and toolchain versions, supported CPU architectures, browser capabili
 ## Completion rules
 
 The first release candidate includes all six platforms, explicit verified catalog and custom model handling, file/WAV/PCM/live recognition, safe lifecycle, diagnostics, the reference example, distribution evidence and documentation. Later feature increments remain visible and independently tracked. Build, emulator/simulator, browser, inference and physical-device evidence must be reported separately. Do not attach dates, performance targets or support claims without measured evidence.
+
+Component licensing is in place: MIT for original project-owned files, preserved GPL-3.0-or-later terms and applicable permissions for TinyASR-derived code/artifacts/models, and preserved third-party notices. The Web runtime carries a versioned corresponding-source bundle and the package license assets. Native release payloads, complete consumer source, model attribution, and target-specific distribution terms remain gates for #30, #33 and #6. See [LICENSING.md](../LICENSING.md), [the third-party inventory](../THIRD_PARTY_NOTICES.md), and [ADR 0004](decisions/0004-component-scoped-licensing.md).
 
 See issue #12 for requirement-to-issue mapping, explicit dependency links and the accepted product contract.

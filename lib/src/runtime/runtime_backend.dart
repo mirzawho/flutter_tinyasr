@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cross_file/cross_file.dart';
 
 import '../audio/audio_source.dart';
@@ -12,6 +14,7 @@ import '../transcribe/transcript.dart';
 
 abstract interface class RuntimeBackend {
   Object get ownerToken;
+  RuntimeBackendKind get kind;
   ModelStore get modelStore;
   TranscriptionBackend get transcriber;
   LanguageBackend get languages;
@@ -40,6 +43,7 @@ abstract class ModelStore {
   Future<AsrModel> get(String id);
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   });
@@ -48,8 +52,13 @@ abstract class ModelStore {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
+    ModelKind kind = ModelKind.recognizer,
+    Uri? tinylidUri,
+    String? tinylidSha256,
+    Uri? tinyparUri,
+    String? tinyparSha256,
     ModelCompression compression = ModelCompression.none,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
@@ -73,6 +82,30 @@ abstract class ModelStore {
   Future<void> unload(AsrModel model);
   Future<void> remove(String id);
   Future<ModelUseLease> acquireForOperation(AsrModel model);
+  Future<List<AsrLanguageInfo>> languageInfo({AsrModel? model}) async {
+    final models = model == null ? await all() : [model];
+    final languages = <String, AsrLanguageInfo>{};
+    for (final item in models) {
+      for (final code in item.languages) {
+        languages.putIfAbsent(
+          code,
+          () => AsrLanguageInfo(code: code, name: code, modelId: item.id),
+        );
+      }
+    }
+    return List.unmodifiable(languages.values);
+  }
+
+  Future<LanguageDetection> detectNormalizedAudio(
+    Float32List samples, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async => throw const AsrException(
+    AsrExceptionCode.runtimeUnavailable,
+    'Language identification is unavailable on this runtime.',
+  );
+
   Future<void> dispose();
 }
 
@@ -88,13 +121,16 @@ abstract interface class TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
+    bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   });
 }
 
 abstract interface class LanguageBackend {
   Future<List<AsrLanguageInfo>> all({AsrModel? model});
   Future<LanguageDetection> detect(
-    XFile file, {
+    AudioSource source, {
     required AsrModel model,
     List<String>? candidates,
     CancellationToken? cancellation,
@@ -118,17 +154,21 @@ class UnavailableRuntimeBackend implements RuntimeBackend {
     this.info, {
     Object? ownerToken,
     TranscriptionBackend? transcriber,
+    LogSource? logs,
   }) : modelStore = _UnavailableModelStore(),
        ownerToken = ownerToken ?? Object(),
        transcriber = transcriber ?? _UnavailableTranscriptionBackend(),
        languages = _UnavailableLanguageBackend(),
        metrics = _UnavailableMetricsSource(),
-       logs = _UnavailableLogSource();
+       logs = logs ?? _UnavailableLogSource();
 
   final RuntimeInfo info;
 
   @override
   final Object ownerToken;
+
+  @override
+  RuntimeBackendKind get kind => info.backend;
 
   @override
   final ModelStore modelStore;
@@ -174,6 +214,7 @@ final class _UnavailableModelStore extends ModelStore {
   @override
   Future<AsrModel> download(
     String id, {
+    Uri? sourceBaseUri,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
   }) async => _runtimeUnavailable();
@@ -184,8 +225,13 @@ final class _UnavailableModelStore extends ModelStore {
     required String id,
     required String sha256,
     required String revision,
-    required Uri vadUri,
-    required String vadSha256,
+    Uri? vadUri,
+    String? vadSha256,
+    ModelKind kind = ModelKind.recognizer,
+    Uri? tinylidUri,
+    String? tinylidSha256,
+    Uri? tinyparUri,
+    String? tinyparSha256,
     ModelCompression compression = ModelCompression.none,
     DownloadProgressCallback? onProgress,
     CancellationToken? cancellation,
@@ -248,6 +294,9 @@ final class _UnavailableTranscriptionBackend implements TranscriptionBackend {
     PcmStreamAudioSource source, {
     required AsrModel model,
     required String language,
+    bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _unavailableStream();
 }
 
@@ -258,7 +307,7 @@ final class _UnavailableLanguageBackend implements LanguageBackend {
 
   @override
   Future<LanguageDetection> detect(
-    XFile file, {
+    AudioSource source, {
     required AsrModel model,
     List<String>? candidates,
     CancellationToken? cancellation,

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "license": "CC-BY-4.0",
+  "attribution": "Conneau et al., FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech (2022), Google FLEURS",
+  "source": {
+    "dataset": "google/fleurs",
+    "fixtureRepository": "https://huggingface.co/datasets/podscripter-project/test-fixtures/resolve/6e1c1eced6e68bb35b1f1d89c56478229201a2f7/en/fleurs_en_test_3529855487992513201.wav",
+    "file": "fleurs_en_test_3529855487992513201.wav",
+    "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+    "bytes": 180558
+  },
+  "encoder": {
+    "tool": "FFmpeg",
+    "version": "9.1",
+    "commonOptions": ["-map_metadata", "-1", "-vn", "-ac", "1", "-ar", "16000"]
+  },
+  "fixtures": [
+    {
+      "file": "fleurs_en_test.mp3",
+      "container": "MPEG audio",
+      "codec": "MP3",
+      "options": ["-c:a", "libmp3lame", "-b:a", "64k"],
+      "bytes": 46125,
+      "sha256": "81100cff9f26f0c2d76328e9117ce155cbf20a7d31a0298c9d1ba429bea77662"
+    },
+    {
+      "file": "fleurs_en_test.m4a",
+      "container": "M4A audio-only ISO BMFF",
+      "codec": "AAC-LC",
+      "options": ["-c:a", "aac", "-b:a", "64k"],
+      "bytes": 46380,
+      "sha256": "acac86c14d02ae34265a4ef9023b632cb265d6d0435edf50f2ef35fac4912f46"
+    },
+    {
+      "file": "fleurs_en_test.opus.ogg",
+      "container": "Ogg",
+      "codec": "Opus",
+      "options": ["-c:a", "libopus", "-b:a", "24k", "-vbr", "off"],
+      "bytes": 17562,
+      "sha256": "45a52bd8e325c0cf046183afe0705d5b5a87693545872ec8b48b7186c7840acc"
+    },
+    {
+      "file": "fleurs_en_test.opus.webm",
+      "container": "WebM audio-only Matroska",
+      "codec": "Opus",
+      "options": ["-c:a", "libopus", "-b:a", "24k", "-vbr", "off", "-f", "webm"],
+      "bytes": 19262,
+      "sha256": "fd8d4e7a1b3d4a53e6dd12692b437299cc92fbd09727fbbc450f436a598cff7f"
+    },
+    {
+      "file": "fleurs_en_test.flac",
+      "container": "FLAC",
+      "codec": "FLAC",
+      "options": ["-c:a", "flac"],
+      "bytes": 47898,
+      "sha256": "ad1af3cd88d358801418d401ddbaac467f16c16b934daead7fcdc3ea2ab0584e"
+    }
+  ],
+  "rejectionFixtures": [
+    {
+      "file": "reject_three_channel.flac",
+      "container": "FLAC",
+      "codec": "FLAC",
+      "sampleRateHz": 16000,
+      "channels": 3,
+      "options": ["pan=3c|c0=c0|c1=c0|c2=c0", "-c:a", "flac"],
+      "bytes": 12810,
+      "sha256": "614db47f2a911eb110cde2b8cda3d8dcba33cbcb6bc9110787afc3d9dffce3ad",
+      "expectedError": "unsupportedAudioFormat"
+    },
+    {
+      "file": "reject_4khz.flac",
+      "container": "FLAC",
+      "codec": "FLAC",
+      "sampleRateHz": 4000,
+      "channels": 1,
+      "options": ["-c:a", "flac"],
+      "bytes": 8707,
+      "sha256": "90cf08c98e2c09ad7a9b0aff1cf46cfb3713537028192c685e7e927697090bcb",
+      "expectedError": "unsupportedAudioFormat"
+    }
+  ]
+}

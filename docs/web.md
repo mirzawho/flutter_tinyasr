@@ -12,8 +12,9 @@ The package explicitly includes these Flutter assets:
 
 ## Public model lifecycle
 
-The Web backend implements `model.load`, `loadFromAsset`, `get`, `installed`,
-`isInstalled`, `warmup`, `unload` and `remove`. It loads explicitly selected
+The Web backend implements offline `model.all`/`get`, explicit verified
+`model.download`, `load`, `loadFromAsset`, `installed`, `isInstalled`,
+`warmup`, `unload` and `remove`. It loads explicitly selected
 model bytes through the package worker, reports language metadata from the
 loaded TinyASR handle, tracks ownership per `FlutterASR` instance and uses the
 browser model store for installation state. Loading an external file or
@@ -21,10 +22,18 @@ Flutter asset does not install or overwrite it. Removing a loaded model fails
 with `modelInUse`; unload is idempotent.
 
 `runtime.info()` reports browser capabilities without fetching the package
-manifest or starting a worker. Explicit `warmup()` performs package identity
-and runtime checks. The catalog and download methods, public transcription,
-and language identification remain unimplemented; private worker inference
-smokes do not establish public transcription support.
+manifest or starting a worker. Catalog listing reads a bundled Flutter asset
+and makes no network request. `model.download` fetches only after an explicit
+call, verifies pinned compressed and installed identities, and writes transfer
+chunks to temporary IndexedDB records before atomically installing artifacts.
+IndexedDB staging and quota-failure paths have controlled Chrome tests. Browser
+fetches to model hosts require that host to allow the app origin with CORS.
+Explicit `warmup()` performs package identity and runtime checks. Public
+one-shot transcription uses this worker for file, encoded-byte and raw-PCM
+inputs. Its one-shot and live PCM public API paths passed on Chrome 159 on
+macOS arm64 with Dart JavaScript and Dart Wasm. Language identification remains
+unimplemented, and these results do not establish support in other browsers or
+platforms.
 
 `WebRuntimeAssets` reads the package manifest through Flutter's asset bundle,
 resolves browser URLs from `document.baseURI`, and adds each SHA-256 as a
@@ -95,5 +104,5 @@ identity, Wasm checksum mismatch and runtime lifecycle behavior.
 The public Web model lifecycle and private worker inference evidence applies
 only to the exact Chrome/macOS/toolchain combination recorded in
 `docs/testing.md`. It does not establish Safari, Firefox, mobile browser, other
-operating systems or device compatibility. Public transcription remains
-unimplemented.
+operating systems or device compatibility. The Issue #3 public transcription
+smoke is documented separately in `docs/testing.md`.

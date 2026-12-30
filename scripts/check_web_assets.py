@@ -19,6 +19,7 @@ EXPECTED_ASSETS = {
     "web/runtime/tinyasr.wasm",
     "web/runtime/TINYASR-LICENSE.txt",
     "web/runtime/NOTICE.md",
+    "web/runtime/tinyasr-corresponding-source.zip",
     "web/workers/tinyasr_worker.js",
 }
 
@@ -94,6 +95,32 @@ def main() -> int:
         require(manifest["build"]["recipeSha256"] == sha256(build_recipe), "Wasm build recipe SHA-256 mismatch")
         require(manifest["build"]["target"] == "wasm32-unknown-unknown", "Wasm target mismatch")
         require(manifest["build"]["toolchain"] == "rustc/cargo 1.98.1", "Wasm toolchain mismatch")
+        require(manifest["build"]["rustcCommit"] == "48a229ceaefd4985c50990b14116b6d856af0985", "Wasm rustc build mismatch")
+        require(manifest["build"]["rustcCommitDate"] == "2026-09-01", "Wasm rustc date mismatch")
+        require(manifest["build"]["llvmVersion"] == "22.1.8", "Wasm LLVM version mismatch")
+        require(manifest["build"]["cargoVersion"].startswith("cargo 1.98.1"), "Wasm Cargo version mismatch")
+
+        source_record = manifest["correspondingSource"]
+        source_bundle = ROOT / source_record["archive"]
+        require(source_record["archive"] == "web/runtime/tinyasr-corresponding-source.zip", "corresponding-source archive path mismatch")
+        require(source_bundle.is_file(), "corresponding-source archive is missing")
+        require(source_record["sha256"] == sha256(source_bundle), "corresponding-source archive SHA-256 mismatch")
+        require(source_record["sizeBytes"] == source_bundle.stat().st_size, "corresponding-source archive size mismatch")
+        require(source_record["upstreamCommit"] == lock["commit"], "corresponding-source upstream commit mismatch")
+        require(source_record["cApiVersion"] == lock["runtime"]["cApiVersion"], "corresponding-source API mismatch")
+        require(source_record["patchInventory"] == lock["localPatches"], "corresponding-source patch inventory mismatch")
+        require(source_record["artifactSha256"] == wasm["sha256"], "corresponding-source artifact identity mismatch")
+        from package_tinyasr_corresponding_source import verify_source_bundle
+        source_manifest = verify_source_bundle(
+            source_bundle,
+            expected_artifact_sha256=wasm["sha256"],
+            expected_target="web",
+            expected_lock=lock,
+        )
+        for item in source_manifest["wrapperFiles"]:
+            path = ROOT / item["path"]
+            require(path.is_file(), f"corresponding-source wrapper file is missing: {item['path']}")
+            require(sha256(path) == item["sha256"], f"corresponding-source wrapper file differs from repository: {item['path']}")
 
         for patch in lock["localPatches"]:
             path = ROOT / patch["path"]
@@ -104,7 +131,14 @@ def main() -> int:
             require((ROOT / notice).is_file(), f"packaged source/notice reference is missing: {notice}")
 
         pubspec = (ROOT / "pubspec.yaml").read_text(encoding="utf-8")
-        for path in ("web/runtime/assets.json", "web/runtime/tinyasr.wasm", "web/workers/tinyasr_worker.js"):
+        required_package_assets = {
+            "web/runtime/assets.json",
+            "web/runtime/tinyasr.wasm",
+            "web/runtime/tinyasr-corresponding-source.zip",
+            "web/workers/tinyasr_worker.js",
+            *manifest["notices"],
+        }
+        for path in required_package_assets:
             require(re.search(rf"^\s*-\s*{re.escape(path)}\s*$", pubspec, re.MULTILINE) is not None, f"pubspec.yaml omits packaged asset: {path}")
 
         actual_runtime_files = {

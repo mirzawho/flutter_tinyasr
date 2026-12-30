@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import json
 import pathlib
 import subprocess
 import sys
+import tarfile
 import urllib.request
 
 
@@ -26,11 +28,31 @@ ASSETS = {
         "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
     ),
 }
+TINYLID_SOURCE_URL = (
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
+    "fd84d0d9d53869464859e521b7e783ddae89f056/models/tinylid.bin.gz"
+)
+TINYLID_SOURCE_SHA256 = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
+TINYLID_INSTALLED_SHA256 = "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
+TINYPAR_SOURCE_URL = (
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
+    "fd84d0d9d53869464859e521b7e783ddae89f056/models/tinypar.tpar.gz"
+)
+TINYPAR_SOURCE_SHA256 = "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50"
+TINYPAR_INSTALLED_SHA256 = "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9"
 FIXTURE_NAME = "fleurs_en_test_3529855487992513201.wav"
 FIXTURE_SHA256 = "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
 FIXTURE_URL = (
     "https://huggingface.co/datasets/podscripter-project/test-fixtures/resolve/"
     "6e1c1eced6e68bb35b1f1d89c56478229201a2f7/en/" + FIXTURE_NAME
+)
+FLEURS_COMMIT = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
+PERSIAN_FIXTURE_NAME = "fleurs_fa_test.wav"
+PERSIAN_FIXTURE_MEMBER = "test/10039392309700583023.wav"
+PERSIAN_FIXTURE_SHA256 = "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
+PERSIAN_FIXTURE_ARCHIVE_URL = (
+    "https://huggingface.co/datasets/google/fleurs/resolve/"
+    f"{FLEURS_COMMIT}/data/fa_ir/audio/test.tar.gz"
 )
 
 
@@ -81,6 +103,44 @@ def main() -> int:
             raise ValueError(f"Pinned upstream model hash mismatch: {git_path}")
         write_verified(output / destination_name, gzip.decompress(compressed), raw_hash)
 
+    tinylid_path = output / "tinylid.bin"
+    if tinylid_path.exists():
+        if sha256(tinylid_path.read_bytes()) != TINYLID_INSTALLED_SHA256:
+            raise FileExistsError(f"Refusing to replace different file: {tinylid_path}")
+    else:
+        request = urllib.request.Request(
+            TINYLID_SOURCE_URL,
+            headers={"User-Agent": "flutter-tinyasr-native-smoke/1"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            compressed = response.read()
+        if sha256(compressed) != TINYLID_SOURCE_SHA256:
+            raise ValueError("Pinned TinyLID source SHA-256 mismatch.")
+        write_verified(
+            tinylid_path,
+            gzip.decompress(compressed),
+            TINYLID_INSTALLED_SHA256,
+        )
+
+    tinypar_path = output / "tinypar.tpar"
+    if tinypar_path.exists():
+        if sha256(tinypar_path.read_bytes()) != TINYPAR_INSTALLED_SHA256:
+            raise FileExistsError(f"Refusing to replace different file: {tinypar_path}")
+    else:
+        request = urllib.request.Request(
+            TINYPAR_SOURCE_URL,
+            headers={"User-Agent": "flutter-tinyasr-native-smoke/1"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            compressed = response.read()
+        if sha256(compressed) != TINYPAR_SOURCE_SHA256:
+            raise ValueError("Pinned TinyPar source SHA-256 mismatch.")
+        write_verified(
+            tinypar_path,
+            gzip.decompress(compressed),
+            TINYPAR_INSTALLED_SHA256,
+        )
+
     fixture_path = output / FIXTURE_NAME
     if fixture_path.exists():
         if sha256(fixture_path.read_bytes()) != FIXTURE_SHA256:
@@ -92,8 +152,60 @@ def main() -> int:
         with urllib.request.urlopen(request, timeout=60) as response:
             write_verified(fixture_path, response.read(), FIXTURE_SHA256)
 
-    print(f"Provisioned pinned TinyASR API 10 models and {FIXTURE_NAME} in {output}")
-    print("The speech fixture is from Google FLEURS and is licensed CC-BY 4.0.")
+    persian_fixture_path = output / PERSIAN_FIXTURE_NAME
+    if persian_fixture_path.exists():
+        if sha256(persian_fixture_path.read_bytes()) != PERSIAN_FIXTURE_SHA256:
+            raise FileExistsError(
+                f"Refusing to replace different file: {persian_fixture_path}"
+            )
+    else:
+        request = urllib.request.Request(
+            PERSIAN_FIXTURE_ARCHIVE_URL,
+            headers={"User-Agent": "flutter-tinyasr-native-smoke/1"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            with tarfile.open(fileobj=response, mode="r|gz") as archive:
+                for member in archive:
+                    if member.name != PERSIAN_FIXTURE_MEMBER or not member.isfile():
+                        continue
+                    source_file = archive.extractfile(member)
+                    if source_file is None:
+                        raise ValueError(
+                            "Pinned FLEURS Persian sample could not be extracted."
+                        )
+                    write_verified(
+                        persian_fixture_path,
+                        source_file.read(),
+                        PERSIAN_FIXTURE_SHA256,
+                    )
+                    break
+                else:
+                    raise ValueError(
+                        "Pinned FLEURS Persian sample was not found in its test archive."
+                    )
+
+    audio_fixture_dir = ROOT / "test/fixtures/audio"
+    audio_manifest = json.loads((audio_fixture_dir / "manifest.json").read_text())
+    for fixture in audio_manifest["fixtures"]:
+        source_path = audio_fixture_dir / fixture["file"]
+        write_verified(
+            output / fixture["file"],
+            source_path.read_bytes(),
+            fixture["sha256"],
+        )
+    for fixture in audio_manifest.get("rejectionFixtures", []):
+        source_path = audio_fixture_dir / fixture["file"]
+        write_verified(
+            output / fixture["file"],
+            source_path.read_bytes(),
+            fixture["sha256"],
+        )
+
+    print(
+        "Provisioned pinned TinyASR API 10, TinyLID and TinyPar models with English/Persian FLEURS "
+        f"fixtures in {output}"
+    )
+    print("Both speech fixtures are from Google FLEURS and licensed CC-BY 4.0.")
     return 0
 
 

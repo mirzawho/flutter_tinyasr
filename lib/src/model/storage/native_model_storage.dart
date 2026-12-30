@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
 import '../asr_model.dart';
+import '../download/artifact_temporary_storage.dart';
 
 const String _storageDirectoryName = 'flutter_tinyasr_models_v1';
 
@@ -30,11 +31,13 @@ final class NativeModelArtifactInput {
     required this.name,
     required this.sha256,
     required Uint8List bytes,
+    this.descriptor,
   }) : _bytes = Uint8List.fromList(bytes);
 
   final String name;
   final String sha256;
   final Uint8List _bytes;
+  final AsrModelArtifact? descriptor;
 
   Uint8List get bytes => Uint8List.fromList(_bytes);
 }
@@ -89,24 +92,42 @@ final class NativeModelArtifactReference {
     required this.name,
     required this.sha256,
     required this.sizeBytes,
+    this.descriptor,
   });
 
   final String name;
   final String sha256;
   final int sizeBytes;
+  final AsrModelArtifact? descriptor;
 
   Map<String, Object> toJson() => {
     'name': name,
     'sha256': sha256,
     'sizeBytes': sizeBytes,
+    if (descriptor != null) 'descriptor': descriptor!.toJson(),
   };
 
-  factory NativeModelArtifactReference.fromJson(Map<String, Object?> json) =>
-      NativeModelArtifactReference(
-        name: json['name']! as String,
-        sha256: json['sha256']! as String,
-        sizeBytes: json['sizeBytes']! as int,
-      );
+  factory NativeModelArtifactReference.fromJson(Map<String, Object?> json) {
+    final rawDescriptor = json['descriptor'];
+    final descriptor = rawDescriptor == null
+        ? null
+        : AsrModelArtifact.fromJson(
+            (rawDescriptor as Map).cast<String, Object?>(),
+          );
+    final reference = NativeModelArtifactReference(
+      name: json['name']! as String,
+      sha256: json['sha256']! as String,
+      sizeBytes: json['sizeBytes']! as int,
+      descriptor: descriptor,
+    );
+    if (descriptor != null &&
+        (descriptor.name != reference.name ||
+            descriptor.installedSha256 != reference.sha256 ||
+            descriptor.installedSizeBytes != reference.sizeBytes)) {
+      throw const FormatException('Artifact provenance does not match bytes.');
+    }
+    return reference;
+  }
 }
 
 @immutable
@@ -152,16 +173,17 @@ final class NativeModelManifest {
     final sourceKind = ModelSourceKind.values
         .where((item) => item.name == json['sourceKind'])
         .firstOrNull;
+    final rawKind = json['kind'];
     final kind = ModelKind.values
-        .where((item) => item.name == json['kind'])
+        .where((item) => item.name == rawKind)
         .firstOrNull;
-    final rawLanguages = json['languages'];
+    final rawLanguages = json['languages'] ?? const <Object?>[];
     final rawArtifacts = json['artifacts'];
     final rawCommittedAt = json['committedAt'];
     if (json['schemaVersion'] != currentSchemaVersion ||
         (sourceKind != ModelSourceKind.catalog &&
             sourceKind != ModelSourceKind.customUrl) ||
-        kind == null ||
+        (rawKind != null && kind == null) ||
         rawLanguages is! List ||
         rawLanguages.any((language) => language is! String) ||
         rawArtifacts is! List ||
@@ -176,7 +198,7 @@ final class NativeModelManifest {
         schemaVersion: currentSchemaVersion,
         id: json['id']! as String,
         sourceKind: sourceKind!,
-        kind: kind,
+        kind: kind ?? ModelKind.recognizer,
         revision: json['revision']! as String,
         runtimeCompatibility: json['runtimeCompatibility'] as String?,
         languages: rawLanguages.cast<String>(),
@@ -202,11 +224,12 @@ final class NativeModelManifest {
 ///
 /// External XFiles and Flutter assets are never installed here unless a caller
 /// explicitly constructs a managed installation from owned bytes.
-final class NativeModelStorage {
+final class NativeModelStorage implements ArtifactTemporaryStorage {
   NativeModelStorage._({required Directory root, required this._faultInjector})
     : _manifests = Directory('${root.path}/manifests'),
       _payloads = Directory('${root.path}/payloads'),
       _staging = Directory('${root.path}/staging'),
+      _downloads = Directory('${root.path}/downloads'),
       _lockFile = File('${root.path}/storage.lock');
 
   static final Set<String> _locallyLockedPaths = {};
@@ -215,6 +238,7 @@ final class NativeModelStorage {
   final Directory _manifests;
   final Directory _payloads;
   final Directory _staging;
+  final Directory _downloads;
   final File _lockFile;
   final NativeModelStorageFaultInjector? _faultInjector;
   int _nextStageId = 0;
@@ -237,8 +261,21 @@ final class NativeModelStorage {
     await storage._manifests.create(recursive: true);
     await storage._payloads.create(recursive: true);
     await storage._staging.create(recursive: true);
+    await storage._downloads.create(recursive: true);
     await storage.recover();
+    await storage._removeExpiredTemporaryArtifacts();
     return storage;
+  }
+
+  Future<ArtifactTemporaryFile> createTemporaryArtifact() async {
+    _ensureOpen();
+    try {
+      final file = File('${_downloads.path}/download-${_newStageId()}.part');
+      final handle = await file.open(mode: FileMode.writeOnlyAppend);
+      return _NativeArtifactTemporaryFile(file, handle);
+    } on Object catch (error, stackTrace) {
+      Error.throwWithStackTrace(_mappedFailure(error), stackTrace);
+    }
   }
 
   Future<NativeModelManifest?> manifest(String id) => _withLock(() async {
@@ -269,7 +306,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path != entity.path ||
+        if (!_isManifestFileFor(manifest.id, entity) ||
             !await _verifyManifest(manifest)) {
           await entity.delete();
           await _cleanUnreferenced(
@@ -306,7 +343,11 @@ final class NativeModelStorage {
       final bytes = artifact.bytes;
       final expected = artifact.sha256.toLowerCase();
       if (!_validDigest(expected) ||
-          sha256.convert(bytes).toString() != expected) {
+          sha256.convert(bytes).toString() != expected ||
+          (artifact.descriptor != null &&
+              (artifact.descriptor!.name != artifact.name ||
+                  artifact.descriptor!.installedSha256 != expected ||
+                  artifact.descriptor!.installedSizeBytes != bytes.length))) {
         throw const AsrException(
           AsrExceptionCode.modelCorrupted,
           'Native model artifact did not match its declared SHA-256.',
@@ -323,6 +364,7 @@ final class NativeModelStorage {
           name: artifact.name,
           sha256: digest,
           sizeBytes: bytes.length,
+          descriptor: artifact.descriptor,
         ),
     ];
     final stage = File('${_staging.path}/$stageId.json');
@@ -505,7 +547,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path != entity.path ||
+        if (!_isManifestFileFor(manifest.id, entity) ||
             !await _verifyManifest(manifest)) {
           candidates.addAll(
             manifest.artifacts.map((artifact) => artifact.sha256),
@@ -521,6 +563,23 @@ final class NativeModelStorage {
   });
 
   Future<void> close() async => _closed = true;
+
+  Future<void> _removeExpiredTemporaryArtifacts() async {
+    final expiredBefore = DateTime.now().subtract(const Duration(days: 7));
+    await for (final entity in _downloads.list(followLinks: false)) {
+      if (entity is! File ||
+          !entity.uri.pathSegments.last.startsWith('download-')) {
+        continue;
+      }
+      try {
+        if ((await entity.stat()).modified.isBefore(expiredBefore)) {
+          await entity.delete();
+        }
+      } on FileSystemException {
+        // A temporary artifact may have been removed by another SDK instance.
+      }
+    }
+  }
 
   Future<void> _writePayload(String digest, Uint8List bytes) async {
     final target = _payloadFile(digest);
@@ -583,7 +642,7 @@ final class NativeModelStorage {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
         final manifest = _decodeManifest(await entity.readAsString());
-        if (_manifestFile(manifest.id).path == entity.path) {
+        if (_isManifestFileFor(manifest.id, entity)) {
           referenced.addAll(
             manifest.artifacts.map((artifact) => artifact.sha256),
           );
@@ -642,6 +701,14 @@ final class NativeModelStorage {
   File _manifestFile(String id) =>
       File('${_manifests.path}/${sha256.convert(utf8.encode(id))}.json');
 
+  bool _isManifestFileFor(String id, File file) {
+    final actualSegments = file.uri.pathSegments;
+    final expectedSegments = _manifestFile(id).uri.pathSegments;
+    return actualSegments.isNotEmpty &&
+        expectedSegments.isNotEmpty &&
+        actualSegments.last == expectedSegments.last;
+  }
+
   File _payloadFile(String digest) => File('${_payloads.path}/$digest');
 
   String _newStageId() =>
@@ -691,6 +758,57 @@ final class NativeModelStorage {
         AsrExceptionCode.sessionClosed,
         'Native model storage is closed.',
       );
+    }
+  }
+}
+
+final class _NativeArtifactTemporaryFile implements ArtifactTemporaryFile {
+  _NativeArtifactTemporaryFile(this._file, this._handle);
+
+  final File _file;
+  final RandomAccessFile _handle;
+  var _closed = false;
+
+  @override
+  Future<void> write(List<int> bytes) async {
+    if (_closed) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The temporary model artifact is closed.',
+      );
+    }
+    try {
+      await _handle.writeFrom(bytes);
+    } on Object catch (error, stackTrace) {
+      Error.throwWithStackTrace(_mappedFailure(error), stackTrace);
+    }
+  }
+
+  @override
+  Future<Uint8List> readAll() async {
+    if (_closed) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The temporary model artifact is closed.',
+      );
+    }
+    try {
+      await _handle.flush();
+      return await _file.readAsBytes();
+    } on Object catch (error, stackTrace) {
+      Error.throwWithStackTrace(_mappedFailure(error), stackTrace);
+    }
+  }
+
+  @override
+  Future<void> closeAndDelete() async {
+    if (_closed) return;
+    _closed = true;
+    try {
+      await _handle.close();
+      if (await _file.exists()) await _file.delete();
+    } on Object catch (error, stackTrace) {
+      Error.throwWithStackTrace(_mappedFailure(error), stackTrace);
     }
   }
 }

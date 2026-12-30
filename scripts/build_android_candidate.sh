@@ -55,16 +55,11 @@ fi
 
 python3 "$repo_root/scripts/check_upstream_lock.py" --source-dir "$source_dir"
 python3 "$repo_root/scripts/apply_upstream_patches.py" --source-dir "$source_dir"
-patch="$repo_root/native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
-restore_patch() {
-  if git -C "$source_dir" apply --reverse --check "$patch"; then
-    git -C "$source_dir" apply --reverse "$patch"
-  else
-    echo "Could not restore the local upstream patch in $source_dir." >&2
-    return 1
-  fi
+restore_patches() {
+  python3 "$repo_root/scripts/apply_upstream_patches.py" \
+    --source-dir "$source_dir" --reverse
 }
-trap restore_patch EXIT
+trap restore_patches EXIT
 
 cargo test --offline --locked --manifest-path "$source_dir/Cargo.toml" --features c-api
 
