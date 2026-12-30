@@ -31,11 +31,13 @@ final class NativeModelArtifactInput {
     required this.name,
     required this.sha256,
     required Uint8List bytes,
+    this.descriptor,
   }) : _bytes = Uint8List.fromList(bytes);
 
   final String name;
   final String sha256;
   final Uint8List _bytes;
+  final AsrModelArtifact? descriptor;
 
   Uint8List get bytes => Uint8List.fromList(_bytes);
 }
@@ -90,24 +92,42 @@ final class NativeModelArtifactReference {
     required this.name,
     required this.sha256,
     required this.sizeBytes,
+    this.descriptor,
   });
 
   final String name;
   final String sha256;
   final int sizeBytes;
+  final AsrModelArtifact? descriptor;
 
   Map<String, Object> toJson() => {
     'name': name,
     'sha256': sha256,
     'sizeBytes': sizeBytes,
+    if (descriptor != null) 'descriptor': descriptor!.toJson(),
   };
 
-  factory NativeModelArtifactReference.fromJson(Map<String, Object?> json) =>
-      NativeModelArtifactReference(
-        name: json['name']! as String,
-        sha256: json['sha256']! as String,
-        sizeBytes: json['sizeBytes']! as int,
-      );
+  factory NativeModelArtifactReference.fromJson(Map<String, Object?> json) {
+    final rawDescriptor = json['descriptor'];
+    final descriptor = rawDescriptor == null
+        ? null
+        : AsrModelArtifact.fromJson(
+            (rawDescriptor as Map).cast<String, Object?>(),
+          );
+    final reference = NativeModelArtifactReference(
+      name: json['name']! as String,
+      sha256: json['sha256']! as String,
+      sizeBytes: json['sizeBytes']! as int,
+      descriptor: descriptor,
+    );
+    if (descriptor != null &&
+        (descriptor.name != reference.name ||
+            descriptor.installedSha256 != reference.sha256 ||
+            descriptor.installedSizeBytes != reference.sizeBytes)) {
+      throw const FormatException('Artifact provenance does not match bytes.');
+    }
+    return reference;
+  }
 }
 
 @immutable
@@ -323,7 +343,11 @@ final class NativeModelStorage implements ArtifactTemporaryStorage {
       final bytes = artifact.bytes;
       final expected = artifact.sha256.toLowerCase();
       if (!_validDigest(expected) ||
-          sha256.convert(bytes).toString() != expected) {
+          sha256.convert(bytes).toString() != expected ||
+          (artifact.descriptor != null &&
+              (artifact.descriptor!.name != artifact.name ||
+                  artifact.descriptor!.installedSha256 != expected ||
+                  artifact.descriptor!.installedSizeBytes != bytes.length))) {
         throw const AsrException(
           AsrExceptionCode.modelCorrupted,
           'Native model artifact did not match its declared SHA-256.',
@@ -340,6 +364,7 @@ final class NativeModelStorage implements ArtifactTemporaryStorage {
           name: artifact.name,
           sha256: digest,
           sizeBytes: bytes.length,
+          descriptor: artifact.descriptor,
         ),
     ];
     final stage = File('${_staging.path}/$stageId.json');

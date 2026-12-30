@@ -57,6 +57,11 @@ final class AsrModelArtifact {
     required this.installedSizeBytes,
     required this.format,
     this.version,
+    this.license,
+    this.licenseStatus,
+    this.licenseUri,
+    this.additionalPermissionUri,
+    this.noticeUri,
   });
 
   /// The installation role, such as `recognizer`, `vad`, or `tinylid`.
@@ -74,6 +79,125 @@ final class AsrModelArtifact {
 
   /// A format version declared by artifact metadata, if it has one.
   final String? version;
+
+  /// The catalog's recorded license statement, or null when it is unknown.
+  ///
+  /// Custom BYOM artifacts stay null unless verified information is provided.
+  final String? license;
+
+  /// A concise provenance state for the catalog license evidence.
+  ///
+  /// This describes recorded evidence; it is not a legal clearance or a
+  /// guarantee that the artifact's full history is known.
+  final String? licenseStatus;
+
+  /// An immutable HTTPS URL to the license text, when one is verified.
+  final Uri? licenseUri;
+
+  /// An immutable HTTPS URL to an additional permission, when applicable.
+  final Uri? additionalPermissionUri;
+
+  /// An immutable HTTPS URL to the source notice or model card.
+  final Uri? noticeUri;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'sourceUri': stripModelUriQuery(sourceUri).toString(),
+    'compression': compression.name,
+    'sourceSha256': sourceSha256,
+    'sourceSizeBytes': sourceSizeBytes,
+    'installedSha256': installedSha256,
+    'installedSizeBytes': installedSizeBytes,
+    'format': format,
+    'version': version,
+    'license': license,
+    'licenseStatus': licenseStatus,
+    'licenseUri': licenseUri?.toString(),
+    'additionalPermissionUri': additionalPermissionUri?.toString(),
+    'noticeUri': noticeUri?.toString(),
+  };
+
+  factory AsrModelArtifact.fromJson(Map<String, Object?> json) {
+    final name = json['name'];
+    final rawSourceUri = json['sourceUri'];
+    final compressionName = json['compression'];
+    final sourceSha256 = json['sourceSha256'];
+    final sourceSizeBytes = json['sourceSizeBytes'];
+    final installedSha256 = json['installedSha256'];
+    final installedSizeBytes = json['installedSizeBytes'];
+    final format = json['format'];
+    final sourceUri = rawSourceUri is String
+        ? Uri.tryParse(rawSourceUri)
+        : null;
+    final compression = ModelCompression.values
+        .where((item) => item.name == compressionName)
+        .firstOrNull;
+    bool validDigest(Object? value) =>
+        value is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
+    if (name is! String ||
+        name.isEmpty ||
+        sourceUri == null ||
+        sourceUri.scheme != 'https' ||
+        sourceUri.host.isEmpty ||
+        sourceUri.userInfo.isNotEmpty ||
+        sourceUri.hasQuery ||
+        sourceUri.hasFragment ||
+        compression == null ||
+        !validDigest(sourceSha256) ||
+        sourceSizeBytes is! int ||
+        sourceSizeBytes <= 0 ||
+        !validDigest(installedSha256) ||
+        installedSizeBytes is! int ||
+        installedSizeBytes <= 0 ||
+        format is! String ||
+        format.isEmpty) {
+      throw const FormatException('Invalid model artifact provenance.');
+    }
+    String? optionalString(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is String) return value;
+      throw const FormatException('Invalid optional artifact metadata.');
+    }
+
+    Uri? optionalUri(String key) {
+      final value = optionalString(key);
+      if (value == null) return null;
+      final uri = Uri.tryParse(value);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasQuery ||
+          uri.hasFragment) {
+        throw const FormatException('Invalid artifact reference URL.');
+      }
+      return uri;
+    }
+
+    return AsrModelArtifact(
+      name: name,
+      sourceUri: sourceUri,
+      compression: compression,
+      sourceSha256: sourceSha256 as String,
+      sourceSizeBytes: sourceSizeBytes,
+      installedSha256: installedSha256 as String,
+      installedSizeBytes: installedSizeBytes,
+      format: format,
+      version: optionalString('version'),
+      license: optionalString('license'),
+      licenseStatus: optionalString('licenseStatus'),
+      licenseUri: optionalUri('licenseUri'),
+      additionalPermissionUri: optionalUri('additionalPermissionUri'),
+      noticeUri: optionalUri('noticeUri'),
+    );
+  }
+}
+
+Uri stripModelUriQuery(Uri uri) {
+  final value = uri.toString();
+  final queryStart = value.indexOf('?');
+  return queryStart < 0 ? uri : Uri.parse(value.substring(0, queryStart));
 }
 
 final Expando<Object> _modelOwners = Expando<Object>('flutter_tinyasr.owner');

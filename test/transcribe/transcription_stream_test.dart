@@ -60,9 +60,30 @@ void main() {
         expect(replaced.text, 'Final format.');
         expect(replaced.committedText, 'Final format.');
 
+        final formattedWithParagraphs = reducer.apply(
+          ReplaceTranscriptionEvent([
+            _word('First.'),
+            const TranscriptWord(
+              text: '\n\n',
+              start: Duration.zero,
+              end: Duration.zero,
+              join: true,
+            ),
+            const TranscriptWord(
+              text: '二つ目。',
+              start: Duration(milliseconds: 400),
+              end: Duration(milliseconds: 700),
+              join: true,
+            ),
+          ]),
+        );
+        expect(formattedWithParagraphs.text, 'First.\n\n二つ目。');
+        expect(formattedWithParagraphs.words, hasLength(3));
+        expect(formattedWithParagraphs.committedText, 'First.\n\n二つ目。');
+
         final finalUpdate = reducer.finish();
         expect(finalUpdate.isFinal, isTrue);
-        expect(finalUpdate.text, 'Final format.');
+        expect(finalUpdate.text, 'First.\n\n二つ目。');
         expect(finalUpdate.partialText, isEmpty);
       },
     );
@@ -109,9 +130,19 @@ void main() {
       final sessionStarted = Completer<void>();
       final session = _FakeLiveSession();
       var starts = 0;
+      String? receivedContext;
+      AsrModel? receivedParagraphModel;
       final stream =
-          _backend((model, language, {required lowCpu}) async {
+          _backend((
+            model,
+            language, {
+            required lowCpu,
+            context,
+            paragraphModel,
+          }) async {
             starts++;
+            receivedContext = context;
+            receivedParagraphModel = paragraphModel;
             sessionStarted.complete();
             return session;
           }).stream(
@@ -123,6 +154,8 @@ void main() {
             ),
             model: _model(),
             language: 'en',
+            context: 'Live context',
+            paragraphModel: _model(kind: ModelKind.paragraphFormatting),
           );
 
       expect(starts, 0);
@@ -131,6 +164,8 @@ void main() {
       await inputListening.future;
       await sessionStarted.future;
       expect(starts, 1);
+      expect(receivedContext, 'Live context');
+      expect(receivedParagraphModel?.kind, ModelKind.paragraphFormatting);
       expect(() => stream.listen((_) {}), throwsA(isA<StateError>()));
       await subscription.cancel();
       expect(session.cancelled, isTrue);
@@ -152,7 +187,13 @@ void main() {
           ];
         var requestedLowCpu = false;
         final updates =
-            await _backend((model, language, {required bool lowCpu}) async {
+            await _backend((
+                  model,
+                  language, {
+                  required bool lowCpu,
+                  String? context,
+                  AsrModel? paragraphModel,
+                }) async {
                   requestedLowCpu = lowCpu;
                   return session;
                 })
@@ -188,7 +229,13 @@ void main() {
         final session = _FakeLiveSession();
         final updates =
             await _backend(
-                  (model, language, {required lowCpu}) async => session,
+                  (
+                    model,
+                    language, {
+                    required lowCpu,
+                    context,
+                    paragraphModel,
+                  }) async => session,
                 )
                 .stream(
                   PcmStreamAudioSource(
@@ -229,17 +276,24 @@ void main() {
           ..pushStarted = pushStarted
           ..pushGate = releasePush;
         final stream =
-            _backend((model, language, {required lowCpu}) async => session)
-                .stream(
-                  PcmStreamAudioSource(
-                    chunks: input.stream,
-                    sampleRate: 16000,
-                    channels: 1,
-                    encoding: PcmEncoding.s16le,
-                  ),
-                  model: _model(),
-                  language: 'en',
-                );
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: input.stream,
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+              ),
+              model: _model(),
+              language: 'en',
+            );
         final result = stream.toList();
         await inputListening.future;
         input.add(Uint8List(16000 * 2 * 2));
@@ -284,17 +338,24 @@ void main() {
           PartialTranscriptionEvent(open: [_word('hello')], tail: const []),
         ]);
       final stream =
-          _backend((model, language, {required lowCpu}) async => session)
-              .stream(
-                PcmStreamAudioSource(
-                  chunks: input.stream,
-                  sampleRate: 16000,
-                  channels: 1,
-                  encoding: PcmEncoding.s16le,
-                ),
-                model: _model(),
-                language: 'en',
-              );
+          _backend(
+            (
+              model,
+              language, {
+              required lowCpu,
+              context,
+              paragraphModel,
+            }) async => session,
+          ).stream(
+            PcmStreamAudioSource(
+              chunks: input.stream,
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.s16le,
+            ),
+            model: _model(),
+            language: 'en',
+          );
       final done = Completer<void>();
       late StreamSubscription<TranscriptUpdate> subscription;
       subscription = stream.listen((update) {
@@ -333,17 +394,24 @@ void main() {
         );
         final finalUpdates = <TranscriptUpdate>[];
         final stream =
-            _backend((model, language, {required lowCpu}) async => session)
-                .stream(
-                  PcmStreamAudioSource(
-                    chunks: input.stream,
-                    sampleRate: 16000,
-                    channels: 1,
-                    encoding: PcmEncoding.s16le,
-                  ),
-                  model: _model(),
-                  language: 'en',
-                );
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: input.stream,
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+              ),
+              model: _model(),
+              language: 'en',
+            );
         final subscription = stream.listen(finalUpdates.add);
         await inputListening.future;
         input.add(Uint8List(16000 * 2 * 2));
@@ -374,9 +442,15 @@ void main() {
       ]) {
         final session = _FakeLiveSession();
         await expectLater(
-          _backend((model, language, {required lowCpu}) async => session)
-              .stream(source, model: _model(), language: 'en')
-              .toList(),
+          _backend(
+            (
+              model,
+              language, {
+              required lowCpu,
+              context,
+              paragraphModel,
+            }) async => session,
+          ).stream(source, model: _model(), language: 'en').toList(),
           throwsA(isA<AsrException>()),
         );
         expect(session.cancelled, isTrue);
@@ -385,7 +459,15 @@ void main() {
 
       final failedSession = _FakeLiveSession();
       await expectLater(
-        _backend((model, language, {required lowCpu}) async => failedSession)
+        _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => failedSession,
+            )
             .stream(
               PcmStreamAudioSource(
                 chunks: Stream<Uint8List>.error(StateError('input failed')),
@@ -407,15 +489,16 @@ void main() {
 
 PcmTranscriptionBackend _backend(TranscriptionLiveSessionFactory factory) =>
     PcmTranscriptionBackend(
-      (model, language, {cancellation}) async => _UnusedFileSession(),
+      (model, language, {cancellation, context, paragraphModel}) async =>
+          _UnusedFileSession(),
       startLiveSession: factory,
     );
 
-AsrModel _model() => createAsrModel(
+AsrModel _model({ModelKind kind = ModelKind.recognizer}) => createAsrModel(
   ownerToken: Object(),
   id: 'stream-model',
   name: 'Stream model',
-  kind: ModelKind.recognizer,
+  kind: kind,
   sourceKind: ModelSourceKind.selectedFile,
   languages: const ['en'],
 );

@@ -109,6 +109,26 @@ final class ModelCatalog {
           ),
           format: _string(value['format'], 'artifacts.${entry.key}.format'),
           version: value['version'] as String?,
+          license: _optionalString(
+            value['license'],
+            'artifacts.${entry.key}.license',
+          ),
+          licenseStatus: _optionalString(
+            value['licenseStatus'],
+            'artifacts.${entry.key}.licenseStatus',
+          ),
+          licenseUri: _optionalHttpsUri(
+            value['licenseUrl'],
+            'artifacts.${entry.key}.licenseUrl',
+          ),
+          additionalPermissionUri: _optionalHttpsUri(
+            value['additionalPermissionUrl'],
+            'artifacts.${entry.key}.additionalPermissionUrl',
+          ),
+          noticeUri: _optionalHttpsUri(
+            value['noticeUrl'],
+            'artifacts.${entry.key}.noticeUrl',
+          ),
         );
         if (artifacts.containsKey(entry.key)) {
           throw FormatException('Duplicate artifact id ${entry.key}.');
@@ -290,6 +310,11 @@ final class ModelCatalogEntry {
             installedSizeBytes: binding.artifact.installedSizeBytes,
             format: binding.artifact.format,
             version: binding.artifact.version,
+            license: binding.artifact.license,
+            licenseStatus: binding.artifact.licenseStatus,
+            licenseUri: binding.artifact.licenseUri,
+            additionalPermissionUri: binding.artifact.additionalPermissionUri,
+            noticeUri: binding.artifact.noticeUri,
           ),
       ],
       isInstalled: isInstalled,
@@ -340,6 +365,31 @@ String _string(Object? value, String name) {
     throw FormatException('$name must be a non-empty string.');
   }
   return value;
+}
+
+String? _optionalString(Object? value, String name) {
+  if (value == null) return null;
+  if (value is! String || value.trim().isEmpty) {
+    throw FormatException('$name must be a non-empty string when provided.');
+  }
+  return value;
+}
+
+Uri? _optionalHttpsUri(Object? value, String name) {
+  if (value == null) return null;
+  if (value is! String) {
+    throw FormatException('$name must be an HTTPS URL when provided.');
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    throw FormatException('$name must be an immutable HTTPS URL.');
+  }
+  return uri;
 }
 
 int _integer(Object? value, String name) {

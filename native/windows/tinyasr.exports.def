@@ -1,6 +1,7 @@
 LIBRARY tinyasr
 EXPORTS
   tinyasr_version
+  tinyasr_decode_audio
   tinyasr_load
   tinyasr_load_file
   tinyasr_set_para

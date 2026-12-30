@@ -24,6 +24,7 @@ Keep one public Flutter package and `FlutterASR()` with discoverable `model`, `t
 - Unknown or unsupported metrics stay unavailable. Do not infer `hasSpeech` from empty text alone, invent model/device measurements, or imply one core/platform result proves another.
 - Do not assume a Rust target proves platform support. Minimum OS/toolchain versions, architectures, browser features and codec matrices must come from the corresponding platform proof and be recorded with evidence.
 - Consuming apps must not need Rust or Cargo. Do not publish to pub.dev, create a public release or distribute restricted native/model artifacts before source, license and release gates are satisfied.
+- Licensing is component-scoped: MIT applies only to original project-owned material; TinyASR-derived code, patches, bindings and runtime artifacts retain GPL-3.0-or-later and applicable permissions; models and other third-party materials retain their evidenced terms. Keep license texts, provenance, notices, source bundles, package assets and dependency inventory in sync with [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Leave unknown model rights unknown.
 - Keep examples executable as stages land and label unimplemented design snippets clearly. The example owns capture and microphone permission; the SDK does not require a recorder. Use licensed or self-recorded speech and synthetic fixtures; do not put personal audio or unlicensed fixtures in the repository or logs.
 
 ## Handoff

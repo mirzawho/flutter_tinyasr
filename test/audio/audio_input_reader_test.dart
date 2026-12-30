@@ -101,6 +101,96 @@ void main() {
     );
 
     test(
+      'sniffs supported compressed containers and preserves encoded bytes',
+      () async {
+        const fixtures = <String, AudioFormat>{
+          'fleurs_en_test.mp3': AudioFormat.mp3,
+          'fleurs_en_test.m4a': AudioFormat.aacM4a,
+          'fleurs_en_test.opus.ogg': AudioFormat.opusOgg,
+          'fleurs_en_test.opus.webm': AudioFormat.opusWebM,
+          'fleurs_en_test.flac': AudioFormat.flac,
+        };
+
+        for (final entry in fixtures.entries) {
+          final bytes = await File('test/fixtures/audio/${entry.key}')
+              .readAsBytes();
+          final original = Uint8List.fromList(bytes);
+          AudioFormat? decodedFormat;
+          Uint8List? decodedBytes;
+          final input = await AudioInputReader.open(
+            EncodedAudioSource(bytes, null),
+            decodeEncodedAudio:
+                (encoded, {required format, cancellation}) async {
+                  decodedFormat = format;
+                  decodedBytes = Uint8List.fromList(encoded);
+                  return Float32List(16000);
+                },
+          );
+          final samples = (await input.samples.toList())
+              .expand((chunk) => chunk)
+              .toList();
+          await input.close();
+
+          expect(decodedFormat, entry.value, reason: entry.key);
+          expect(decodedBytes, original, reason: entry.key);
+          expect(bytes, original, reason: entry.key);
+          expect(samples, hasLength(16000), reason: entry.key);
+          expect(
+            input.sourceDuration,
+            const Duration(seconds: 1),
+            reason: entry.key,
+          );
+        }
+      },
+    );
+
+    test('rejects a conflicting hint and oversized compressed input', () async {
+      final mp3 = await File('test/fixtures/audio/fleurs_en_test.mp3')
+          .readAsBytes();
+      await _expectCode(
+        () => AudioInputReader.open(
+          EncodedAudioSource(mp3, AudioFormat.flac),
+          decodeEncodedAudio: (
+            encoded, {
+            required format,
+            cancellation,
+          }) async => Float32List(16000),
+        ),
+        AsrExceptionCode.invalidAudio,
+      );
+
+      final oversized = Uint8List(maxCompressedAudioBytes + 1)
+        ..setRange(0, 3, const [0x49, 0x44, 0x33]);
+      await _expectCode(
+        () => AudioInputReader.open(
+          EncodedAudioSource(oversized, null),
+          decodeEncodedAudio: (
+            encoded, {
+            required format,
+            cancellation,
+          }) async => Float32List(16000),
+        ),
+        AsrExceptionCode.bufferOverflow,
+      );
+    });
+
+    test('rejects decoder output beyond the sixty second bound', () async {
+      final mp3 = await File('test/fixtures/audio/fleurs_en_test.mp3')
+          .readAsBytes();
+      await _expectCode(
+        () => AudioInputReader.open(
+          EncodedAudioSource(mp3, null),
+          decodeEncodedAudio: (
+            encoded, {
+            required format,
+            cancellation,
+          }) async => Float32List(maxCompressedAudioSamples + 1),
+        ),
+        AsrExceptionCode.bufferOverflow,
+      );
+    });
+
+    test(
       'does not listen to a PCM stream before normalized input is listened to',
       () async {
         var listenCount = 0;

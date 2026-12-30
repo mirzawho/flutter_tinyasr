@@ -35,7 +35,7 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 - One public package with `FlutterASR()` and `model`, `transcribe`, `language` and `monitor` namespaces.
 - Explicit model and per-operation language selection. No default recognizer or implicit model download.
 - Compatible bring-your-own models from selected files, memory, Flutter assets and explicitly requested HTTPS sources.
-- File, encoded-byte, raw PCM one-shot and live PCM streaming transcription. Native macOS arm64 and Chrome 159 JavaScript/Wasm inference evidence is recorded separately; monitoring and structured diagnostics remain planned.
+- File, encoded-byte, raw PCM one-shot and live PCM streaming transcription. Native macOS arm64 and Chrome 159 JavaScript/Wasm inference evidence is recorded separately; local monitoring snapshots/streams include live SDK lifecycle and timing, with Web Wasm memory measured separately from unavailable process/device fields.
 - Private native FFI and Web Worker/Wasm execution boundaries. Applications do not manage Rust, pointers, workers or native sessions.
 - No audio, transcripts or metrics uploaded to a service; no mandatory recorder or telemetry dependency.
 
@@ -51,4 +51,4 @@ All six platforms are first-release targets: Android, iOS, macOS, Windows, Linux
 
 ## Upstream and licensing
 
-This is an independent community project, not an official Telegram or TinyASR SDK. The approved upstream baseline and its license obligations are recorded in the roadmap issue and distribution specification. The proposed SDK license is GPL-3.0-or-later pending maintainer confirmation. Issue #21 carries a pinned TinyASR Web runtime candidate for package-consumption review, with its upstream license and source identity; this does not authorize publication or release distribution. No third-party model bundle is included. Keep runtime/model artifact distribution gated on the license, notices, corresponding-source and maintainer release checks.
+This is an independent community project, not an official Telegram or TinyASR SDK. MIT applies to original project-owned material only. TinyASR-derived bindings, patches, runtime artifacts and catalog models retain GPL-3.0-or-later and applicable additional permissions; the package is not MIT-only. Models are downloaded only after an explicit call and are not bundled in this repository. Read the [license FAQ](LICENSING.md), [third-party inventory](THIRD_PARTY_NOTICES.md), and [distribution specification](docs/specs/distribution.md) before conveying the package or its runtime.

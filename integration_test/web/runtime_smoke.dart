@@ -9,21 +9,32 @@ import 'package:cross_file_platform_interface/cross_file_platform_interface.dart
 import 'package:cross_file_web/cross_file_web.dart'
     show WebScopedStorageXFileCreationParams;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_tinyasr/flutter_tinyasr.dart' show FlutterASR;
+import 'package:flutter_tinyasr/flutter_tinyasr.dart'
+    show
+        FlutterASR,
+        CapabilityStatus,
+        RuntimeState,
+        tinyAsrPinnedApiVersion,
+        tinyAsrPinnedRevision;
 import 'package:flutter_tinyasr/src/audio/audio_input_reader.dart';
 import 'package:flutter_tinyasr/src/audio/audio_source.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
+import 'package:flutter_tinyasr/src/model/catalog/model_catalog.dart';
 import 'package:flutter_tinyasr/src/model/storage/browser_model_storage.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_worker_client.dart';
 import 'package:flutter_tinyasr/src/runtime/web/web_runtime_assets.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart'
     show
+        AudioFormat,
+        ModelCompression,
         PcmEncoding,
         TranscriptWord,
         TranscriptionOptions,
         TranscriptionProgress;
+import 'package:flutter_tinyasr/src/transcribe/transcription_events.dart'
+    show ReplaceTranscriptionEvent, TranscriptEventReducer;
 import 'package:web/web.dart' as web;
 
 void main() {
@@ -72,8 +83,8 @@ Future<void> _runSmoke() async {
       'runtime.info() reported a non-Web platform.',
     );
     _expect(
-      info.runtimeAvailable,
-      'runtime.info() did not report the packaged Web runtime assets.',
+      !info.runtimeAvailable && info.state == RuntimeState.notInitialized,
+      'runtime.info() reported the Web runtime as ready before its assets were checked.',
     );
     _expect(
       info.workerApiAvailable == true,
@@ -86,6 +97,17 @@ Future<void> _runSmoke() async {
     _expect(
       info.effectiveThreads == null && info.apiVersion == null,
       'runtime.info() reported an unverified runtime value.',
+    );
+    _expect(
+      info.languageIdentificationModelStatus == CapabilityStatus.unknown &&
+          info.paragraphFormattingModelStatus == CapabilityStatus.unknown,
+      'runtime.info() did not keep unloaded language identification capability unknown.',
+    );
+    _expect(
+      info.engineRevision == tinyAsrPinnedRevision &&
+          info.pinnedApiVersion == tinyAsrPinnedApiVersion &&
+          info.selectedArtifact == null,
+      'runtime.info() did not distinguish pinned metadata from selected runtime facts.',
     );
     _expect(
       web.window.performance.getEntriesByType('resource').length ==
@@ -115,6 +137,15 @@ Future<void> _runSmoke() async {
     );
     final vad = await _fetchBytes(
       base.resolve('tinyasr-smoke/silero_vad.onnx'),
+    );
+    final tinypar = await _fetchBytes(
+      base.resolve('tinyasr-smoke/tinypar.tpar'),
+    );
+    final tinyparSha256 = sha256.convert(tinypar).toString();
+    _expect(
+      tinyparSha256 ==
+          '0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9',
+      'TinyPar fixture did not match the pinned installed artifact checksum.',
     );
     final pcmBytes = await _fetchBytes(
       base.resolve('tinyasr-smoke/fleurs_en_f32le.pcm'),
@@ -189,6 +220,91 @@ Future<void> _runSmoke() async {
     cancellation.cancel();
     await _expectCode(() => activePush, AsrExceptionCode.cancelled);
     await recognition.cancel();
+
+    await _expectCode(
+      () => client.startLiveSession(
+        model,
+        'en',
+        lowCpu: false,
+        context: 'A malformed formatter must not poison this recognizer',
+        paragraphModel: Uint8List.fromList([0, 0, 0]),
+      ),
+      AsrExceptionCode.modelCorrupted,
+    );
+
+    final cancelledFormattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'Cancel this formatter session before recognition',
+      paragraphModel: tinypar,
+    );
+    await cancelledFormattedSession.cancel();
+
+    final formattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'FLEURS short English speech with a preferred vocabulary',
+      paragraphModel: tinypar,
+    );
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      await formattedSession.push(Float32List.sublistView(pcm, start, end));
+    }
+    final formattedEvents = await formattedSession.finish();
+    _expect(
+      formattedEvents.isNotEmpty,
+      'TinyPar live session returned no transcription events.',
+    );
+    final formattedReducer = TranscriptEventReducer(language: 'en');
+    for (final event in formattedEvents) {
+      formattedReducer.apply(event);
+    }
+    final formattedSnapshot = formattedReducer.finish();
+    final unformattedSession = await client.startLiveSession(
+      model,
+      'en',
+      lowCpu: false,
+      context: 'A different per-session vocabulary hint',
+    );
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      await unformattedSession.push(Float32List.sublistView(pcm, start, end));
+    }
+    final unformattedEvents = await unformattedSession.finish();
+    _expect(
+      !unformattedEvents.any((event) => event is ReplaceTranscriptionEvent),
+      'TinyPar configuration leaked into a later live session.',
+    );
+    final unformattedReducer = TranscriptEventReducer(language: 'en');
+    for (final event in unformattedEvents) {
+      unformattedReducer.apply(event);
+    }
+    final unformattedSnapshot = unformattedReducer.finish();
+    _expect(
+      formattedSnapshot.text.isNotEmpty && unformattedSnapshot.text.isNotEmpty,
+      'Formatted and unformatted sessions must both produce final snapshots.',
+    );
+
+    final formattedFile = await client.startRecognition(
+      model,
+      'en',
+      context: 'FLEURS file transcription with TinyPar formatting',
+      paragraphModel: tinypar,
+    );
+    final formattedFileWords = <TranscriptWord>[];
+    for (var start = 0; start < pcm.length; start += 32000) {
+      final end = (start + 32000).clamp(0, pcm.length);
+      formattedFileWords.addAll(
+        await formattedFile.push(Float32List.sublistView(pcm, start, end)),
+      );
+    }
+    formattedFileWords.addAll(await formattedFile.finish());
+    _expect(
+      formattedFileWords.any((word) => word.text.trim().isNotEmpty),
+      'TinyPar file transcription returned no words.',
+    );
 
     var uiTicks = 0;
     final timer = web.window.setInterval(
@@ -287,14 +403,19 @@ Future<void> _runSmoke() async {
       ),
       AsrExceptionCode.runtimeUnavailable,
     );
-    await _expectFault(base, 'crash');
-    await _expectFault(base, 'invalid-reply');
+    await _expectFault(base, 'crash', wasmUrl);
+    await _expectFault(base, 'invalid-reply', wasmUrl);
 
     _status(
       'pass',
       'Dart backend=${const String.fromEnvironment('WEB_SMOKE_BACKEND')}; '
           'Chrome=${web.window.navigator.userAgent}; TinyASR API=10; '
           'threads=1; Wasm memory $initialMemory->$loadedMemory bytes; '
+          'TinyPar SHA-256=$tinyparSha256; '
+          'formattedChars=${formattedSnapshot.text.length}; '
+          'unformattedChars=${unformattedSnapshot.text.length}; '
+          'outputsMatch=${formattedSnapshot.text == unformattedSnapshot.text}; '
+          'formatReplaceEvents=${formattedEvents.whereType<ReplaceTranscriptionEvent>().length}; '
           'segments=${segments.length}; no COOP/COEP; no service worker.',
     );
   } on Object catch (error, stack) {
@@ -317,10 +438,12 @@ Future<void> _runPublicModelLifecycleSmoke(
   try {
     final info = await owner.runtime.info();
     _expect(
-      info.runtimeAvailable &&
+      !info.runtimeAvailable &&
+          info.state == RuntimeState.notInitialized &&
           info.workerApiAvailable == true &&
           info.webAssemblySimd128Available == true &&
-          info.apiVersion == null,
+          info.apiVersion == null &&
+          info.selectedArtifact == null,
       'runtime.info() did not report package capability without initializing the Wasm API: ${info.reason}',
     );
     final recognizerFile = _webFileFromBytes(recognizer, 'recognizer.tzf');
@@ -340,17 +463,65 @@ Future<void> _runPublicModelLifecycleSmoke(
       model.isLoaded && !model.isInstalled,
       'BYOM model state was wrong after load.',
     );
+    final initializedInfo = await owner.runtime.info();
+    _expect(
+      initializedInfo.runtimeAvailable &&
+          initializedInfo.state == RuntimeState.available &&
+          initializedInfo.apiVersion == tinyAsrPinnedApiVersion &&
+          initializedInfo.pinnedApiVersion == tinyAsrPinnedApiVersion &&
+          initializedInfo.selectedArtifact == 'tinyasr.wasm' &&
+          initializedInfo.effectiveThreads == 1 &&
+          initializedInfo.recognizerModelStatus == CapabilityStatus.supported &&
+          initializedInfo.paragraphFormattingModelStatus ==
+              CapabilityStatus.supported &&
+          initializedInfo.wavInputStatus == CapabilityStatus.supported &&
+          initializedInfo.mp3InputStatus == CapabilityStatus.unknown &&
+          initializedInfo.aacM4aInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.oggOpusInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.webmOpusInputStatus == CapabilityStatus.unknown &&
+          initializedInfo.flacInputStatus == CapabilityStatus.unknown,
+      'runtime.info() did not report the checked Web worker identity and thread count.',
+    );
     _expect(
       model.languages.contains('en') && model.languages.contains('fa'),
       'The Web runtime did not return pinned model language metadata.',
+    );
+    final loadedSnapshot = await owner.monitor.snapshot(model: model);
+    _expect(
+      loadedSnapshot.models.single.isLoaded &&
+          loadedSnapshot.models.single.activeSessions == 0 &&
+          loadedSnapshot.wasmLinearMemoryBytes != null &&
+          loadedSnapshot.wasmLinearMemoryBytes! > 0 &&
+          loadedSnapshot.process.memoryBytes == null,
+      'Monitoring did not report live model state and distinct Wasm memory.',
     );
 
     final wavBytes = _makeFloat32Wav(pcmBytes);
     final inputFile = _webFileFromBytes(wavBytes, 'fleurs_en.wav');
     final progress = <TranscriptionProgress>[];
     final wordBatches = <List<TranscriptWord>>[];
+    final activeMonitoringSample = Completer<void>();
+    var sawActiveSession = false;
+    var sawWasmMemoryWhileActive = false;
+    final monitoringSubscription = owner.monitor
+        .stream(interval: const Duration(milliseconds: 20), model: model)
+        .listen((snapshot) {
+          if (snapshot.activeOperationCount == 0) return;
+          sawActiveSession =
+              sawActiveSession ||
+              (snapshot.models.isNotEmpty &&
+                  snapshot.models.single.isProcessing);
+          sawWasmMemoryWhileActive =
+              sawWasmMemoryWhileActive ||
+              (snapshot.wasmLinearMemoryBytes ?? 0) > 0;
+          if (sawActiveSession &&
+              sawWasmMemoryWhileActive &&
+              !activeMonitoringSample.isCompleted) {
+            activeMonitoringSample.complete();
+          }
+        });
     try {
-      final fromFile = await owner.transcribe.fromFile(
+      final fromFileFuture = owner.transcribe.fromFile(
         inputFile.file,
         model: model,
         language: 'en',
@@ -359,6 +530,12 @@ Future<void> _runPublicModelLifecycleSmoke(
           onProgress: progress.add,
         ),
       );
+      await activeMonitoringSample.future.timeout(const Duration(seconds: 30));
+      _expect(
+        sawActiveSession && sawWasmMemoryWhileActive,
+        'Monitoring did not report active model use and measured Wasm memory.',
+      );
+      final fromFile = await fromFileFuture;
       final fromBytes = await owner.transcribe.fromBytes(
         wavBytes,
         model: model,
@@ -397,6 +574,13 @@ Future<void> _runPublicModelLifecycleSmoke(
         fromBytes.text == fromFile.text && fromPcm.text == fromFile.text,
         'Equivalent file, encoded-byte and PCM inputs returned different text.',
       );
+      final completedSnapshot = await owner.monitor.snapshot(model: model);
+      _expect(
+        (completedSnapshot.models.single.totalTranscriptions ?? 0) >= 4 &&
+            completedSnapshot.models.single.activeSessions == 0 &&
+            completedSnapshot.activeOperationCount == 0,
+        'Monitoring did not settle successful file and live operations.',
+      );
       _expect(
         _sameWordIdentity(fromBytes.words, fromFile.words) &&
             _sameWordIdentity(fromPcm.words, fromFile.words),
@@ -420,6 +604,143 @@ Future<void> _runPublicModelLifecycleSmoke(
         fromFile.hasSpeech == null,
         'The Web backend fabricated a speech-presence result.',
       );
+
+      const compressedFixtures = <(AudioFormat, String)>[
+        (AudioFormat.mp3, 'fleurs_en_test.mp3'),
+        (AudioFormat.aacM4a, 'fleurs_en_test.m4a'),
+        (AudioFormat.opusOgg, 'fleurs_en_test.opus.ogg'),
+        (AudioFormat.opusWebM, 'fleurs_en_test.opus.webm'),
+        (AudioFormat.flac, 'fleurs_en_test.flac'),
+      ];
+      for (final (format, fileName) in compressedFixtures) {
+        final compressedBytes = await _fetchBytes(
+          base.resolve('tinyasr-smoke/$fileName'),
+        );
+        final compressedFile = _webFileFromBytes(compressedBytes, fileName);
+        try {
+          final compressedFromFile = await owner.transcribe.fromFile(
+            compressedFile.file,
+            model: model,
+            language: 'en',
+          );
+          final compressedFromBytes = await owner.transcribe.fromBytes(
+            compressedBytes,
+            model: model,
+            language: 'en',
+            format: format,
+          );
+          _expect(
+            compressedFromFile.text.isNotEmpty,
+            '$fileName did not produce recognized speech.',
+          );
+          _expect(
+            compressedFromBytes.text == compressedFromFile.text &&
+                _sameWordIdentity(
+                  compressedFromBytes.words,
+                  compressedFromFile.words,
+                ),
+            '$fileName byte and file inputs returned different results.',
+          );
+          _expect(
+            (compressedFromFile.audioDuration - fromFile.audioDuration)
+                    .inMilliseconds
+                    .abs() <=
+                10,
+            '$fileName duration differed from the WAV reference by more than 10 ms.',
+          );
+          _expect(
+            _sameWordIdentityWithinTolerance(
+              compressedFromFile.words,
+              fromFile.words,
+              const Duration(milliseconds: 150),
+            ),
+            '$fileName word boundaries differed from the WAV reference by more than 150 ms.',
+          );
+          final compressedInfo = await owner.runtime.info();
+          _expect(
+            _compressedStatus(compressedInfo, format) ==
+                CapabilityStatus.supported,
+            '$fileName did not update its runtime capability to supported.',
+          );
+        } finally {
+          await _disposeWebFile(compressedFile);
+        }
+      }
+
+      final flacBytes = await _fetchBytes(
+        base.resolve('tinyasr-smoke/fleurs_en_test.flac'),
+      );
+      final truncatedFlac = Uint8List.sublistView(flacBytes, 0, 16);
+      final corruptFlac = Uint8List.fromList(flacBytes)
+        ..setRange(5, 8, const [0x7f, 0xff, 0xff]);
+      for (final malformed in [truncatedFlac, corruptFlac]) {
+        await _expectCode(
+          () => owner.transcribe.fromBytes(
+            malformed,
+            model: model,
+            language: 'en',
+            format: AudioFormat.flac,
+          ),
+          AsrExceptionCode.invalidAudio,
+        );
+        final malformedFile = _webFileFromBytes(malformed, 'malformed.flac');
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              malformedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.invalidAudio,
+          );
+        } finally {
+          await _disposeWebFile(malformedFile);
+        }
+      }
+
+      final mp3Bytes = await _fetchBytes(
+        base.resolve('tinyasr-smoke/fleurs_en_test.mp3'),
+      );
+      await _expectCode(
+        () => owner.transcribe.fromBytes(
+          mp3Bytes,
+          model: model,
+          language: 'en',
+          format: AudioFormat.flac,
+        ),
+        AsrExceptionCode.invalidAudio,
+      );
+
+      for (final fileName in [
+        'reject_three_channel.flac',
+        'reject_4khz.flac',
+      ]) {
+        final unsupported = await _fetchBytes(
+          base.resolve('tinyasr-smoke/$fileName'),
+        );
+        await _expectCode(
+          () => owner.transcribe.fromBytes(
+            unsupported,
+            model: model,
+            language: 'en',
+            format: AudioFormat.flac,
+          ),
+          AsrExceptionCode.unsupportedAudioFormat,
+        );
+        final unsupportedFile = _webFileFromBytes(unsupported, fileName);
+        try {
+          await _expectCode(
+            () => owner.transcribe.fromFile(
+              unsupportedFile.file,
+              model: model,
+              language: 'en',
+            ),
+            AsrExceptionCode.unsupportedAudioFormat,
+          );
+        } finally {
+          await _disposeWebFile(unsupportedFile);
+        }
+      }
 
       final persianWavBytes = await _fetchBytes(
         base.resolve('tinyasr-smoke/fleurs_fa_test.wav'),
@@ -523,6 +844,7 @@ Future<void> _runPublicModelLifecycleSmoke(
         AsrExceptionCode.unsupportedLanguage,
       );
     } finally {
+      await monitoringSubscription.cancel();
       await _disposeWebFile(inputFile);
     }
 
@@ -558,9 +880,347 @@ Future<void> _runPublicModelLifecycleSmoke(
           vad.first == vadFirst,
       'Removing the public Web model changed caller-owned input bytes.',
     );
+    if (const bool.fromEnvironment('WEB_SMOKE_CUSTOM_URL')) {
+      await _runCustomUrlSmoke(owner, pcmBytes, base);
+    }
   } finally {
     await foreign.dispose();
     await owner.dispose();
+  }
+}
+
+CapabilityStatus _compressedStatus(info, AudioFormat format) =>
+    switch (format) {
+      AudioFormat.mp3 => info.mp3InputStatus,
+      AudioFormat.aacM4a => info.aacM4aInputStatus,
+      AudioFormat.opusOgg => info.oggOpusInputStatus,
+      AudioFormat.opusWebM => info.webmOpusInputStatus,
+      AudioFormat.flac => info.flacInputStatus,
+      AudioFormat.wav => info.wavInputStatus,
+    };
+
+Future<void> _runCustomUrlSmoke(
+  FlutterASR owner,
+  Uint8List pcmBytes,
+  Uri base,
+) async {
+  _status('running', 'Downloading and recognizing with a custom URL model.');
+  final catalog = await loadBundledModelCatalog();
+  final entry = catalog['en-fa']!;
+  final recognizer = entry.artifacts
+      .singleWhere((binding) => binding.installName == 'recognizer')
+      .artifact;
+  final vad = entry.artifacts
+      .singleWhere((binding) => binding.installName == 'vad')
+      .artifact;
+  const customRecognizerUrl = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_RECOGNIZER_URL',
+  );
+  const customRecognizerSha256 = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256',
+  );
+  const customVadUrl = String.fromEnvironment('WEB_SMOKE_CUSTOM_VAD_URL');
+  const customVadSha256 = String.fromEnvironment('WEB_SMOKE_CUSTOM_VAD_SHA256');
+  final hasCustomOverrides = [
+    customRecognizerUrl,
+    customRecognizerSha256,
+    customVadUrl,
+    customVadSha256,
+  ].any((value) => value.isNotEmpty);
+  _expect(
+    !hasCustomOverrides ||
+        [
+          customRecognizerUrl,
+          customRecognizerSha256,
+          customVadUrl,
+          customVadSha256,
+        ].every((value) => value.isNotEmpty),
+    'The custom Web smoke source overrides are incomplete.',
+  );
+  _expect(
+    hasCustomOverrides || recognizer.compression == vad.compression,
+    'The pinned custom smoke pair needs a common compression setting.',
+  );
+  final model = await owner.model.downloadFromUrl(
+    hasCustomOverrides ? Uri.parse(customRecognizerUrl) : recognizer.sourceUri,
+    id: 'public-web-custom-url-smoke',
+    sha256: hasCustomOverrides
+        ? customRecognizerSha256
+        : recognizer.sourceSha256,
+    revision: 'custom-${entry.revision}',
+    vadUri: hasCustomOverrides ? Uri.parse(customVadUrl) : vad.sourceUri,
+    vadSha256: hasCustomOverrides ? customVadSha256 : vad.sourceSha256,
+    compression: hasCustomOverrides
+        ? ModelCompression.none
+        : recognizer.compression,
+  );
+  _expect(
+    model.sourceKind == ModelSourceKind.customUrl &&
+        model.isInstalled &&
+        !model.isLoaded,
+    'The custom URL install loaded a model implicitly or lost its source kind.',
+  );
+  await owner.model.warmup(model);
+  final loaded = await owner.model.get(model.id);
+  _expect(
+    loaded.isLoaded && loaded.languages.contains('en'),
+    'The custom URL model did not warm with its runtime language metadata.',
+  );
+  final transcript = await owner.transcribe.fromPcm(
+    pcmBytes,
+    model: loaded,
+    language: 'en',
+    sampleRate: 16000,
+    channels: 1,
+    encoding: PcmEncoding.f32le,
+  );
+  _expect(
+    transcript.text.isNotEmpty,
+    'The custom URL model returned empty public transcription.',
+  );
+  final languageEntry = catalog['tinylid']!;
+  final tinylid = languageEntry.artifacts
+      .singleWhere((binding) => binding.installName == 'tinylid')
+      .artifact;
+  final languageVad = languageEntry.artifacts
+      .singleWhere((binding) => binding.installName == 'vad')
+      .artifact;
+  const customTinylidUrl = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_TINYLID_URL',
+  );
+  const customTinylidSha256 = String.fromEnvironment(
+    'WEB_SMOKE_CUSTOM_TINYLID_SHA256',
+  );
+  _expect(
+    customTinylidUrl.isNotEmpty && customTinylidSha256.isNotEmpty,
+    'The custom Web TinyLID smoke source overrides are incomplete.',
+  );
+  _expect(
+    tinylid.installedSha256 == customTinylidSha256 &&
+        languageVad.installedSha256 == customVadSha256,
+    'The custom TinyLID/VAD smoke inputs do not match the pinned installed bytes.',
+  );
+  final languageModel = await owner.model.downloadFromUrl(
+    Uri.parse(customTinylidUrl),
+    id: 'public-web-custom-tinylid-smoke',
+    sha256: customTinylidSha256,
+    revision: 'custom-${languageEntry.revision}',
+    vadUri: Uri.parse(customVadUrl),
+    vadSha256: customVadSha256,
+    kind: ModelKind.languageIdentification,
+    compression: ModelCompression.none,
+  );
+  _expect(
+    languageModel.kind == ModelKind.languageIdentification &&
+        languageModel.isInstalled &&
+        !languageModel.isLoaded,
+    'The custom TinyLID install loaded implicitly or lost its model kind.',
+  );
+  await owner.model.warmup(languageModel);
+  final loadedLanguageModel = await owner.model.get(languageModel.id);
+  _expect(
+    loadedLanguageModel.languages.toSet().containsAll(['en', 'fa', 'de']),
+    'TinyLID did not expose actual English, Persian and German language codes.',
+  );
+  final runtimeInfo = await owner.runtime.info();
+  _expect(
+    runtimeInfo.languageIdentificationModelStatus == CapabilityStatus.supported,
+    'Web runtime metadata did not expose TinyLID support after model load.',
+  );
+
+  final englishFile = _webFileFromBytes(
+    _makeFloat32Wav(pcmBytes),
+    'english-f32.wav',
+  );
+  final persianPcm = await _fetchBytes(
+    base.resolve('tinyasr-smoke/fleurs_fa_f32le.pcm'),
+  );
+  final persianFile = _webFileFromBytes(
+    _makeFloat32Wav(persianPcm),
+    'persian-f32.wav',
+  );
+  try {
+    final englishDetection = await owner.language.detect(
+      englishFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+    );
+    final persianDetection = await owner.language.detect(
+      persianFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+    );
+    final persianOutsideCandidate = await owner.language.detect(
+      persianFile.file,
+      model: loadedLanguageModel,
+      candidates: const ['en'],
+    );
+    _expect(
+      englishDetection.language == 'en' && englishDetection.hasSpeech == true,
+      'TinyLID did not detect English speech from a browser XFile.',
+    );
+    _expect(
+      persianDetection.language == 'fa' && persianDetection.hasSpeech == true,
+      'TinyLID did not detect Persian speech from a browser XFile.',
+    );
+    _expect(
+      (persianOutsideCandidate.language == null ||
+              persianOutsideCandidate.language == 'en') &&
+          ((persianOutsideCandidate.language == null) ==
+              (persianOutsideCandidate.probability == null)) &&
+          persianOutsideCandidate.hasSpeech == true,
+      'TinyLID returned an invalid code or probability for one candidate.',
+    );
+    print(
+      'WEB_TINYLID english=${englishDetection.language}/${englishDetection.probability} '
+      'persian_fa_ir=${persianDetection.language}/${persianDetection.probability} '
+      'outside_en=${persianOutsideCandidate.language}/${persianOutsideCandidate.probability} '
+      'codes=${loadedLanguageModel.languages.length}',
+    );
+
+    final automaticEnglish = await owner.transcribe.fromPcm(
+      pcmBytes,
+      model: loaded,
+      language: 'auto',
+      languageModel: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+      sampleRate: 16000,
+      channels: 1,
+      encoding: PcmEncoding.f32le,
+    );
+    final automaticPersian = await owner.transcribe.fromPcm(
+      persianPcm,
+      model: loaded,
+      language: 'auto',
+      languageModel: loadedLanguageModel,
+      candidates: const ['en', 'fa'],
+      sampleRate: 16000,
+      channels: 1,
+      encoding: PcmEncoding.f32le,
+    );
+    _expect(
+      automaticEnglish.language == 'en' && automaticEnglish.text.isNotEmpty,
+      'Auto recognition did not select English exactly once.',
+    );
+    _expect(
+      automaticPersian.language == 'fa' &&
+          automaticPersian.text.isNotEmpty &&
+          RegExp(r'[\u0600-\u06FF]').hasMatch(automaticPersian.text),
+      'Auto recognition did not select Persian exactly once.',
+    );
+    final livePcmLength = pcmBytes.length < 16000 * 4 * 4
+        ? pcmBytes.length
+        : 16000 * 4 * 4;
+    final livePcm = Uint8List.sublistView(pcmBytes, 0, livePcmLength);
+    final automaticLive = await owner.transcribe
+        .stream(
+          _pacedPcmChunks(livePcm),
+          model: loaded,
+          language: 'auto',
+          languageModel: loadedLanguageModel,
+          candidates: const ['en', 'fa'],
+          sampleRate: 16000,
+          channels: 1,
+          encoding: PcmEncoding.f32le,
+        )
+        .toList();
+    _expect(
+      automaticLive.length > 0 &&
+          automaticLive.where((update) => update.isFinal).length == 1 &&
+          automaticLive.last.language == 'en' &&
+          automaticLive.last.text.isNotEmpty,
+      'Live auto recognition did not replay the buffered English prefix.',
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'auto',
+        languageModel: loadedLanguageModel,
+        candidates: const ['de'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.unsupportedLanguage,
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        persianPcm,
+        model: loaded,
+        language: 'auto',
+        languageModel: loadedLanguageModel,
+        candidates: const ['en'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.languageUndetermined,
+    );
+    await _expectCode(
+      () => owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'auto',
+        languageModel: loaded,
+        candidates: const ['en'],
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      ),
+      AsrExceptionCode.modelIncompatible,
+    );
+    final silence = Uint8List(16000 * 4);
+    final silentFile = _webFileFromBytes(
+      _makeFloat32Wav(silence),
+      'silence-f32.wav',
+    );
+    try {
+      final silentDetection = await owner.language.detect(
+        silentFile.file,
+        model: loadedLanguageModel,
+        candidates: const ['en', 'fa'],
+      );
+      _expect(
+        silentDetection.language == null &&
+            silentDetection.probability == null &&
+            silentDetection.hasSpeech == false,
+        'TinyLID did not return its explicit no-speech result for silence.',
+      );
+      await _expectCode(
+        () => owner.transcribe.fromPcm(
+          silence,
+          model: loaded,
+          language: 'auto',
+          languageModel: loadedLanguageModel,
+          candidates: const ['en', 'fa'],
+          sampleRate: 16000,
+          channels: 1,
+          encoding: PcmEncoding.f32le,
+        ),
+        AsrExceptionCode.languageUndetermined,
+      );
+    } finally {
+      await _disposeWebFile(silentFile);
+    }
+    _expect(
+      (await owner.transcribe.fromPcm(
+        pcmBytes,
+        model: loaded,
+        language: 'en',
+        sampleRate: 16000,
+        channels: 1,
+        encoding: PcmEncoding.f32le,
+      )).text.isNotEmpty,
+      'A language-detection error left later explicit recognition unusable.',
+    );
+  } finally {
+    await _disposeWebFile(englishFile);
+    await _disposeWebFile(persianFile);
+    await owner.model.unload(loadedLanguageModel);
+    await owner.model.remove(loadedLanguageModel.id);
+    await owner.model.unload(loaded);
+    await owner.model.remove(model.id);
   }
 }
 
@@ -626,6 +1286,27 @@ bool _sameWordIdentity(List<TranscriptWord> left, List<TranscriptWord> right) {
         leftWord.start != rightWord.start ||
         leftWord.end != rightWord.end ||
         leftWord.join != rightWord.join) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameWordIdentityWithinTolerance(
+  List<TranscriptWord> left,
+  List<TranscriptWord> right,
+  Duration tolerance,
+) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    final leftWord = left[index];
+    final rightWord = right[index];
+    if (leftWord.text != rightWord.text ||
+        leftWord.join != rightWord.join ||
+        (leftWord.start - rightWord.start).inMicroseconds.abs() >
+            tolerance.inMicroseconds ||
+        (leftWord.end - rightWord.end).inMicroseconds.abs() >
+            tolerance.inMicroseconds) {
       return false;
     }
   }
@@ -1404,10 +2085,10 @@ Uint8List _wavChunk(String id, Uint8List data) {
   return chunk;
 }
 
-Future<void> _expectFault(Uri base, String mode) async {
+Future<void> _expectFault(Uri base, String mode, Uri wasmUrl) async {
   final client = await WebWorkerClient.start(
     workerUrl: base.resolve('tinyasr-smoke/fault_worker.js?mode=$mode'),
-    wasmUrl: base.resolve('tinyasr-smoke/tinyasr.wasm'),
+    wasmUrl: wasmUrl,
   );
   await _expectCode(
     () => client.loadModel(
@@ -1425,6 +2106,18 @@ Future<Uint8List> _fetchBytes(Uri uri) async {
     throw StateError('Smoke fixture request failed (${response.status}).');
   final buffer = await response.arrayBuffer().toDart;
   return buffer.toDart.asUint8List();
+}
+
+Stream<Uint8List> _pacedPcmChunks(
+  Uint8List pcm, {
+  int chunkBytes = 4096,
+  Duration interval = const Duration(milliseconds: 160),
+}) async* {
+  for (var start = 0; start < pcm.length; start += chunkBytes) {
+    final end = (start + chunkBytes).clamp(0, pcm.length);
+    yield Uint8List.sublistView(pcm, start, end);
+    await Future<void>.delayed(interval);
+  }
 }
 
 Future<void> _expectCode<T>(

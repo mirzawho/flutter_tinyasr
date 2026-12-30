@@ -1,18 +1,58 @@
 {
   "apiVersion": 10,
   "build": {
+    "cargoVersion": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "llvmVersion": "22.1.8",
     "profile": "release",
     "recipe": "scripts/build_web_candidate.sh",
-    "recipeSha256": "68d234dfa07ffe3c85d5619227d1c31126fb607ffc9e81b92c83d2a560d2a8d2",
+    "recipeSha256": "e2cc55b0f0c6dc625ed6721f1c6d8bb4a3b42d3d8093c9e44afd1d6173f716af",
+    "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
+    "rustcCommitDate": "2026-09-01",
+    "rustcHost": "aarch64-apple-darwin",
     "rustflags": "-C target-feature=+simd128 with source-path remapping",
     "target": "wasm32-unknown-unknown",
     "toolchain": "rustc/cargo 1.98.1"
   },
+  "correspondingSource": {
+    "archive": "web/runtime/tinyasr-corresponding-source.zip",
+    "artifactSha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+    "cApiVersion": 10,
+    "patchInventory": [
+      {
+        "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+        "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+      },
+      {
+        "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+        "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
+      }
+    ],
+    "sha256": "44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e",
+    "sizeBytes": 2057896,
+    "upstreamCommit": "39021c5372df3d311c9968583c60331e03ab097b"
+  },
   "notices": [
+    "LICENSE",
+    "LICENSING.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES/GPL-3.0-or-later.txt",
+    "LICENSES/MPL-2.0.txt",
+    "LICENSES/TinyASR-App-Store-Exception.md",
+    "LICENSES/SILERO-VAD-MIT.txt",
+    "LICENSES/FLUTTER-BSD-3-CLAUSE.txt",
+    "docs/licensing/pub-dependencies.json",
     "web/runtime/NOTICE.md",
     "web/runtime/TINYASR-LICENSE.txt",
     "native/upstream/tinyasr.lock.json",
-    "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch"
+    "native/upstream/rust-dependencies.json",
+    "native/upstream/NOTICE.md",
+    "native/upstream/README.md",
+    "scripts/apply_upstream_patches.py",
+    "scripts/check_upstream_lock.py",
+    "scripts/build_web_candidate.sh",
+    "scripts/package_tinyasr_corresponding_source.py",
+    "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+    "native/upstream/patches/0002-compressed-audio-decoder.patch"
   ],
   "protocolVersion": 1,
   "schemaVersion": 1,
@@ -23,6 +63,10 @@
       {
         "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
         "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+      },
+      {
+        "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+        "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
       }
     ],
     "repository": "https://github.com/dkaraush/tinyasr",
@@ -118,18 +162,18 @@
   "wasm": {
     "contentType": "application/wasm",
     "packageAsset": "packages/flutter_tinyasr/web/runtime/tinyasr.wasm",
-    "sha256": "3a58f41bfa75513888c2fa9bdf9ac58f7ea09a0aa954794105e0cc0120ac44df",
-    "sizeBytes": 878214,
+    "sha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+    "sizeBytes": 2278632,
     "urlPath": "assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
   },
   "worker": {
     "apiVersion": 10,
-    "buildId": "tinyasr-worker-bdf9068ad51ff36d",
+    "buildId": "tinyasr-worker-0e17c678baf046f0",
     "packageAsset": "packages/flutter_tinyasr/web/workers/tinyasr_worker.js",
     "protocolVersion": 1,
-    "sha256": "a326145207d91defc5567bb0254a35781fdf94a256ab2cf131bcd31648c5ea82",
-    "sizeBytes": 21817,
+    "sha256": "bea131fb9e81a273590a63c287790f64187010699c95316854536dd27b0eed64",
+    "sizeBytes": 34449,
     "urlPath": "assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
   },
-  "workerBuildId": "tinyasr-worker-bdf9068ad51ff36d"
+  "workerBuildId": "tinyasr-worker-0e17c678baf046f0"
 }

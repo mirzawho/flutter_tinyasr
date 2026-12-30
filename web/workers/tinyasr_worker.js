@@ -7,24 +7,30 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-bdf9068ad51ff36d';
+const WORKER_BUILD_ID = 'tinyasr-worker-0e17c678baf046f0';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
+const MAX_COMPRESSED_AUDIO_BYTES = 16 * 1024 * 1024;
+const MAX_DECODED_AUDIO_SAMPLES = 16_000 * 60;
 const ERROR_BUFFER_BYTES = 2_048;
 
 let instanceId = null;
 let exports = null;
 let models = new Map();
+let languageModels = new Map();
 let nextModelId = 0;
+let nextLanguageModelId = 0;
 let activeOperation = null;
 let disposed = false;
 let commandInFlight = false;
 
 function send(id, ok, value, error) {
+  const memoryBytes = exports?.memory?.buffer?.byteLength;
   self.postMessage({
     protocolVersion: PROTOCOL_VERSION,
     instanceId,
     id,
     ok,
+    ...(Number.isSafeInteger(memoryBytes) ? { memoryBytes } : {}),
     ...(ok ? { value } : { error }),
   });
 }
@@ -85,6 +91,54 @@ function withBytes(bytes, callback) {
 function withCString(value, callback) {
   const encoded = new TextEncoder().encode(`${value}\0`);
   return withBytes(encoded, callback);
+}
+
+function setParagraphModel(modelPointer, paragraphBytes) {
+  if (paragraphBytes !== null && paragraphBytes !== undefined &&
+      !(paragraphBytes instanceof Uint8Array)) {
+    throw fail('modelCorrupted', 'TinyPar input must be a byte array.');
+  }
+  if (paragraphBytes &&
+      (paragraphBytes.byteLength < 8 ||
+       String.fromCharCode(...paragraphBytes.subarray(0, 5)) !== 'TPAR4' ||
+       paragraphBytes[5] !== 0 || paragraphBytes[6] !== 0 ||
+       paragraphBytes[7] !== 0)) {
+    throw fail('modelCorrupted', 'The paragraph artifact does not have a valid TPAR4 header.');
+  }
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
+  new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+  try {
+    const result = paragraphBytes
+      ? withBytes(paragraphBytes, (pointer) =>
+        exports.tinyasr_set_para(modelPointer, pointer, paragraphBytes.byteLength,
+          errorPointer, ERROR_BUFFER_BYTES))
+      : exports.tinyasr_set_para(modelPointer, 0, 0, errorPointer, ERROR_BUFFER_BYTES);
+    if (result !== 1) {
+      const reason = readCString(errorPointer) || 'TinyASR rejected the TinyPar artifact.';
+      if (paragraphBytes) {
+        try { setParagraphModel(modelPointer, null); } catch (_) {}
+        throw fail('modelCorrupted', reason);
+      }
+      throw fail('modelIncompatible', 'TinyASR could not clear paragraph formatting state.');
+    }
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+  }
+}
+
+function applyFileContext(pointer, context, method) {
+  if (context === undefined || context === null || context === '') return;
+  if (typeof context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  withCString(context, (descriptionPointer) => {
+    if (method === 'file') {
+      exports.tinyasr_file_set_context(pointer, 0, descriptionPointer, 0, 0);
+    } else {
+      exports.tinyasr_session_set_context(pointer, 0, descriptionPointer, 0, 0);
+    }
+  });
 }
 
 function ensureInitialized() {
@@ -168,11 +222,14 @@ async function initialize(message) {
   }
   const required = [
     'memory', 'tinyasr_alloc', 'tinyasr_dealloc', 'tinyasr_version',
-    'tinyasr_load', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
+    'tinyasr_load', 'tinyasr_set_para', 'tinyasr_free', 'tinyasr_lang_count', 'tinyasr_lang',
     'tinyasr_clock', 'tinyasr_session_new', 'tinyasr_session_push',
-    'tinyasr_session_finish', 'tinyasr_session_free',
+    'tinyasr_session_finish', 'tinyasr_session_set_context', 'tinyasr_session_free',
     'tinyasr_file_new', 'tinyasr_file_push',
-    'tinyasr_file_finish', 'tinyasr_file_next', 'tinyasr_file_free',
+    'tinyasr_file_finish', 'tinyasr_file_set_context', 'tinyasr_file_next', 'tinyasr_file_free',
+    'tinylid_load', 'tinylid_free', 'tinylid_num_languages',
+    'tinylid_language', 'tinylid_set_threads', 'tinylid_set_vad',
+    'tinylid_speech', 'tinylid_detect',
   ];
   if (required.some((name) => !(name in exports))) {
     exports = null;
@@ -189,8 +246,67 @@ async function initialize(message) {
     wasmSha256,
     effectiveThreads: 1,
     artifact: 'tinyasr.wasm',
+    compressedAudioDecoderAvailable: typeof exports.tinyasr_decode_audio === 'function',
     memoryBytes: exports.memory.buffer.byteLength,
   };
+}
+
+function decodeAudio(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  if (typeof exports.tinyasr_decode_audio !== 'function') {
+    throw fail('unsupportedAudioFormat', 'This Web runtime does not include compressed audio decoding.');
+  }
+  const encoded = message.encoded;
+  if (!(encoded instanceof Uint8Array) || encoded.byteLength === 0) {
+    throw fail('invalidAudio', 'Encoded audio must be a non-empty byte array.');
+  }
+  if (encoded.byteLength > MAX_COMPRESSED_AUDIO_BYTES) {
+    throw fail('bufferOverflow', 'Encoded audio is over the 16 MiB complete-file limit.');
+  }
+
+  const encodedPointer = exports.tinyasr_alloc(encoded.byteLength);
+  const outputPointer = exports.tinyasr_alloc(MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+  const outputLengthPointer = exports.tinyasr_alloc(4);
+  const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
+  if (!encodedPointer || !outputPointer || !outputLengthPointer || !errorPointer) {
+    if (errorPointer) exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+    if (outputLengthPointer) exports.tinyasr_dealloc(outputLengthPointer, 4);
+    if (outputPointer) exports.tinyasr_dealloc(outputPointer, MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+    if (encodedPointer) exports.tinyasr_dealloc(encodedPointer, encoded.byteLength);
+    throw fail('insufficientStorage', 'TinyASR could not allocate its decoder buffers.');
+  }
+  try {
+    new Uint8Array(exports.memory.buffer, encodedPointer, encoded.byteLength).set(encoded);
+    new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
+    const result = exports.tinyasr_decode_audio(
+      encodedPointer,
+      encoded.byteLength,
+      outputPointer,
+      MAX_DECODED_AUDIO_SAMPLES,
+      outputLengthPointer,
+      errorPointer,
+      ERROR_BUFFER_BYTES,
+    );
+    if (result !== 1) {
+      const code = result === -1 ? 'unsupportedAudioFormat'
+        : result === -3 ? 'bufferOverflow' : 'invalidAudio';
+      const fallback = result === -1 ? 'Audio container or codec is not supported.'
+        : result === -3 ? 'Encoded audio exceeds the complete-file decode limit.'
+        : 'Encoded audio is invalid or corrupt.';
+      throw fail(code, readCString(errorPointer) || fallback);
+    }
+    const outputLength = new DataView(exports.memory.buffer).getUint32(outputLengthPointer, true);
+    if (outputLength === 0 || outputLength > MAX_DECODED_AUDIO_SAMPLES) {
+      throw fail('nativeError', 'TinyASR returned decoded audio outside the supported bound.');
+    }
+    return { samples: new Float32Array(exports.memory.buffer, outputPointer, outputLength).slice() };
+  } finally {
+    exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
+    exports.tinyasr_dealloc(outputLengthPointer, 4);
+    exports.tinyasr_dealloc(outputPointer, MAX_DECODED_AUDIO_SAMPLES * Float32Array.BYTES_PER_ELEMENT);
+    exports.tinyasr_dealloc(encodedPointer, encoded.byteLength);
+  }
 }
 
 function loadModel(message) {
@@ -249,6 +365,119 @@ function loadModel(message) {
   return { modelId: id, languages, memoryBytes: exports.memory.buffer.byteLength };
 }
 
+function loadLanguageModel(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  const tinylid = message.tinylid;
+  const vad = message.vad;
+  if (!(tinylid instanceof Uint8Array) || tinylid.byteLength === 0 ||
+      !(vad instanceof Uint8Array) || vad.byteLength === 0) {
+    throw fail('invalidModelSource', 'TinyLID and VAD bytes are required.');
+  }
+  let modelPointer = 0;
+  try {
+    modelPointer = withBytes(tinylid, (pointer) =>
+      exports.tinylid_load(pointer, tinylid.byteLength));
+    if (!modelPointer) throw fail('modelIncompatible', 'TinyLID rejected the selected model.');
+    exports.tinylid_set_threads(modelPointer, 1);
+    const vadResult = withBytes(vad, (pointer) =>
+      exports.tinylid_set_vad(modelPointer, pointer, vad.byteLength));
+    if (vadResult !== 0) throw fail('modelIncompatible', 'TinyLID rejected the selected VAD.');
+    const count = exports.tinylid_num_languages(modelPointer);
+    if (!Number.isInteger(count) || count <= 0 || count > 256) {
+      throw fail('modelCorrupted', 'TinyLID returned an invalid language count.');
+    }
+    const languages = [];
+    for (let index = 0; index < count; index++) {
+      const pointer = exports.tinylid_language(modelPointer, index);
+      const language = readCString(pointer, 256);
+      if (!pointer || !language || languages.includes(language)) {
+        throw fail('modelCorrupted', 'TinyLID returned invalid language metadata.');
+      }
+      languages.push(language);
+    }
+    const modelId = ++nextLanguageModelId;
+    languageModels.set(modelId, modelPointer);
+    modelPointer = 0;
+    return { modelId, languages, memoryBytes: exports.memory.buffer.byteLength };
+  } finally {
+    if (modelPointer) exports.tinylid_free(modelPointer);
+  }
+}
+
+function getLanguageModel(modelId) {
+  ensureInitialized();
+  const model = languageModels.get(modelId);
+  if (!model) throw fail('modelNotOwned', 'The TinyLID model handle is not active.');
+  return model;
+}
+
+function detectLanguage(message) {
+  const model = getLanguageModel(message.modelId);
+  const samples = message.samples;
+  if (!(samples instanceof Float32Array) || samples.length === 0 ||
+      samples.length > 30 * 16000) {
+    throw fail('invalidAudio', 'TinyLID requires up to 30 seconds of normalized mono PCM.');
+  }
+  for (const sample of samples) {
+    if (!Number.isFinite(sample) || Math.abs(sample) > 1) {
+      throw fail('invalidAudio', 'TinyLID input must contain finite normalized samples.');
+    }
+  }
+  if (message.candidates !== undefined && typeof message.candidates !== 'string') {
+    throw fail('unsupportedLanguage', 'TinyLID candidates must be a comma-separated string.');
+  }
+  const audio = exports.tinyasr_alloc(samples.length * Float32Array.BYTES_PER_ELEMENT);
+  const speech = exports.tinyasr_alloc(samples.length * Float32Array.BYTES_PER_ELEMENT);
+  const languageOut = exports.tinyasr_alloc(32);
+  const probabilityOut = exports.tinyasr_alloc(Float32Array.BYTES_PER_ELEMENT);
+  if (!audio || !speech || !languageOut || !probabilityOut) {
+    for (const pointer of [audio, speech, languageOut, probabilityOut]) {
+      if (pointer) exports.tinyasr_dealloc(pointer, pointer === languageOut ? 32 :
+        pointer === probabilityOut ? Float32Array.BYTES_PER_ELEMENT : samples.length * Float32Array.BYTES_PER_ELEMENT);
+    }
+    throw fail('insufficientStorage', 'TinyLID could not allocate audio input memory.');
+  }
+  try {
+    new Float32Array(exports.memory.buffer, audio, samples.length).set(samples);
+    new Uint8Array(exports.memory.buffer, languageOut, 32).fill(0);
+    const rawSpeechSamples = exports.tinylid_speech(model, audio, samples.length, speech);
+    const speechSamples = typeof rawSpeechSamples === 'bigint'
+      ? Number(rawSpeechSamples)
+      : rawSpeechSamples;
+    if (!Number.isSafeInteger(speechSamples) || speechSamples < 0 || speechSamples > samples.length) {
+      throw fail('modelIncompatible', 'TinyLID could not run its configured voice activity detector.');
+    }
+    const run = (candidatesPointer) => exports.tinylid_detect(
+      model, audio, samples.length, candidatesPointer, languageOut, 32, probabilityOut);
+    const result = message.candidates === undefined || message.candidates === ''
+      ? run(0)
+      : withCString(message.candidates, run);
+    if (result < 0) throw fail('nativeError', 'TinyLID rejected the audio or candidate list.');
+    if (result === 0) return { language: null, probability: null, hasSpeech: speechSamples > 0 };
+    const language = readCString(languageOut, 32);
+    const probability = new Float32Array(exports.memory.buffer, probabilityOut, 1)[0];
+    if (!language || !Number.isFinite(probability) || probability < 0 || probability > 1) {
+      throw fail('modelCorrupted', 'TinyLID returned an invalid detection result.');
+    }
+    return { language, probability, hasSpeech: speechSamples > 0 };
+  } finally {
+    exports.tinyasr_dealloc(probabilityOut, Float32Array.BYTES_PER_ELEMENT);
+    exports.tinyasr_dealloc(languageOut, 32);
+    exports.tinyasr_dealloc(speech, samples.length * Float32Array.BYTES_PER_ELEMENT);
+    exports.tinyasr_dealloc(audio, samples.length * Float32Array.BYTES_PER_ELEMENT);
+  }
+}
+
+function unloadLanguageModel(message) {
+  ensureInitialized();
+  ensureIdleForModelChange();
+  const model = getLanguageModel(message.modelId);
+  exports.tinylid_free(model);
+  languageModels.delete(message.modelId);
+  return null;
+}
+
 function getModel(modelId) {
   if (!Number.isSafeInteger(modelId) || !models.has(modelId)) {
     throw fail('sessionClosed', 'The model handle is stale or no longer loaded.');
@@ -263,11 +492,17 @@ function beginRecognition(message) {
   if (typeof message.language !== 'string' || message.language.length === 0) {
     throw fail('unsupportedLanguage', 'An explicit recognition language is required.');
   }
+  if (message.context !== undefined && message.context !== null &&
+      typeof message.context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  const paragraphBytes = message.paragraphModel ?? null;
   const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
   if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
   new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
   let filePointer = 0;
   try {
+    setParagraphModel(modelPointer, paragraphBytes);
     filePointer = withCString(message.language, (languagePointer) =>
       exports.tinyasr_file_new(modelPointer, languagePointer, 1, errorPointer, ERROR_BUFFER_BYTES),
     );
@@ -275,6 +510,10 @@ function beginRecognition(message) {
       const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
       throw fail('unsupportedLanguage', reason);
     }
+    applyFileContext(filePointer, message.context, 'file');
+  } catch (error) {
+    setParagraphModel(modelPointer, null);
+    throw error;
   } finally {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
@@ -291,11 +530,17 @@ function beginLiveSession(message) {
       typeof message.lowCpu !== 'boolean') {
     throw fail('unsupportedLanguage', 'A supported language and explicit live-session options are required.');
   }
+  if (message.context !== undefined && message.context !== null &&
+      typeof message.context !== 'string') {
+    throw fail('invalidAudio', 'Recognition context must be a string.');
+  }
+  const paragraphBytes = message.paragraphModel ?? null;
   const errorPointer = exports.tinyasr_alloc(ERROR_BUFFER_BYTES);
   if (!errorPointer) throw fail('insufficientStorage', 'TinyASR could not allocate its error buffer.');
   new Uint8Array(exports.memory.buffer, errorPointer, ERROR_BUFFER_BYTES).fill(0);
   let sessionPointer = 0;
   try {
+    setParagraphModel(modelPointer, paragraphBytes);
     sessionPointer = withCString(message.language, (languagePointer) =>
       exports.tinyasr_session_new(
         modelPointer,
@@ -311,6 +556,10 @@ function beginLiveSession(message) {
       const reason = readCString(errorPointer) || 'TinyASR rejected the requested language.';
       throw fail('unsupportedLanguage', reason);
     }
+    applyFileContext(sessionPointer, message.context, 'session');
+  } catch (error) {
+    setParagraphModel(modelPointer, null);
+    throw error;
   } finally {
     exports.tinyasr_dealloc(errorPointer, ERROR_BUFFER_BYTES);
   }
@@ -360,11 +609,21 @@ function drainSegments(operation) {
 
 function freeOperation(operation) {
   if (operation && operation.pointer && exports) {
-    if (operation.kind === 'live') exports.tinyasr_session_free(operation.pointer);
-    else exports.tinyasr_file_free(operation.pointer);
-    operation.pointer = 0;
+    try {
+      if (operation.kind === 'live') exports.tinyasr_session_free(operation.pointer);
+      else exports.tinyasr_file_free(operation.pointer);
+    } finally {
+      operation.pointer = 0;
+      try {
+        const modelPointer = models.get(operation.modelId);
+        if (modelPointer) setParagraphModel(modelPointer, null);
+      } finally {
+        if (activeOperation === operation) activeOperation = null;
+      }
+    }
+  } else if (activeOperation === operation) {
+    activeOperation = null;
   }
-  if (activeOperation === operation) activeOperation = null;
 }
 
 function decodeSessionEvents(pointer) {
@@ -534,6 +793,8 @@ function dispose() {
   if (exports) {
     for (const pointer of models.values()) exports.tinyasr_free(pointer);
     models.clear();
+    for (const pointer of languageModels.values()) exports.tinylid_free(pointer);
+    languageModels.clear();
   }
   disposed = true;
   return null;
@@ -543,7 +804,10 @@ async function dispatch(message) {
   checkMessage(message);
   switch (message.method) {
     case 'initialize': return initialize(message);
+    case 'decodeAudio': return decodeAudio(message);
     case 'loadModel': return loadModel(message);
+    case 'loadLanguageModel': return loadLanguageModel(message);
+    case 'detectLanguage': return detectLanguage(message);
     case 'beginRecognition': return beginRecognition(message);
     case 'beginLiveSession': return beginLiveSession(message);
     case 'pushPcm': return pushPcm(message);
@@ -552,6 +816,7 @@ async function dispatch(message) {
     case 'finishLiveSession': return finishLiveSession(message);
     case 'cancel': return cancelOperation(message);
     case 'unloadModel': return unloadModel(message);
+    case 'unloadLanguageModel': return unloadLanguageModel(message);
     case 'dispose': return dispose();
     default: throw fail('protocolMismatch', 'Worker method was not recognized.');
   }

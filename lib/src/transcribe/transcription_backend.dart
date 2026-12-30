@@ -18,14 +18,28 @@ typedef TranscriptionSessionFactory = Future<TranscriptionSession> Function(
   AsrModel model,
   String language, {
   CancellationToken? cancellation,
+  String? context,
+  AsrModel? paragraphModel,
+});
+
+typedef PcmEncodedAudioDecoder = Future<Float32List> Function(
+  Uint8List encoded, {
+  required AudioFormat format,
+  required AsrModel model,
+  CancellationToken? cancellation,
 });
 
 /// Shared bounded audio-to-transcript pipeline for native and Web workers.
 final class PcmTranscriptionBackend implements TranscriptionBackend {
-  PcmTranscriptionBackend(this._startSession, {this.startLiveSession});
+  PcmTranscriptionBackend(
+    this._startSession, {
+    this.startLiveSession,
+    PcmEncodedAudioDecoder? decodeEncodedAudio,
+  }) : _decodeEncodedAudio = decodeEncodedAudio;
 
   final TranscriptionSessionFactory _startSession;
   final TranscriptionLiveSessionFactory? startLiveSession;
+  final PcmEncodedAudioDecoder? _decodeEncodedAudio;
 
   @override
   Future<Transcript> transcribe(
@@ -61,12 +75,22 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
       input = await AudioInputReader.open(
         source,
         cancellation: options.cancellation,
+        decodeEncodedAudio: _decodeEncodedAudio == null
+            ? null
+            : (bytes, {required format, cancellation}) => _decodeEncodedAudio(
+                bytes,
+                format: format,
+                model: model,
+                cancellation: cancellation,
+              ),
       );
       _throwIfCancelled(options.cancellation);
       session = await _startSession(
         model,
         language,
         cancellation: options.cancellation,
+        context: options.context,
+        paragraphModel: options.paragraphModel,
       );
 
       await for (final samples in input.samples) {
@@ -86,6 +110,8 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
           options.onProgress,
           processedSamples,
           input.sourceDuration,
+          processingDuration: processing.elapsed,
+          inferenceDuration: Duration(microseconds: inferenceMicros),
         );
       }
 
@@ -110,6 +136,8 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
         options.onProgress,
         processedSamples,
         input.sourceDuration,
+        processingDuration: processing.elapsed,
+        inferenceDuration: Duration(microseconds: inferenceMicros),
       );
 
       final audioDuration =
@@ -163,11 +191,15 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
     required AsrModel model,
     required String language,
     bool lowCpu = false,
+    String? context,
+    AsrModel? paragraphModel,
   }) => _LivePcmTranscriptionStream(
     source: source,
     model: model,
     language: language,
     lowCpu: lowCpu,
+    context: context,
+    paragraphModel: paragraphModel,
     startSession: startLiveSession,
   ).stream;
 }
@@ -175,8 +207,10 @@ final class PcmTranscriptionBackend implements TranscriptionBackend {
 void _reportProgress(
   TranscriptionProgressCallback? onProgress,
   int processedSamples,
-  Duration? totalDuration,
-) {
+  Duration? totalDuration, {
+  Duration? processingDuration,
+  Duration? inferenceDuration,
+}) {
   if (onProgress == null) return;
   final processed = _durationForSamples(processedSamples);
   final totalMicros = totalDuration?.inMicroseconds;
@@ -188,6 +222,8 @@ void _reportProgress(
       processedDuration: processed,
       totalDuration: totalDuration,
       fraction: fraction,
+      processingDuration: processingDuration,
+      inferenceDuration: inferenceDuration,
     ),
   );
 }
@@ -203,8 +239,10 @@ void _reportWords(
 void _reportCompletedProgress(
   TranscriptionProgressCallback? onProgress,
   int processedSamples,
-  Duration? totalDuration,
-) {
+  Duration? totalDuration, {
+  Duration? processingDuration,
+  Duration? inferenceDuration,
+}) {
   if (onProgress == null) return;
   if (totalDuration case final total? when total > Duration.zero) {
     onProgress(
@@ -212,11 +250,19 @@ void _reportCompletedProgress(
         processedDuration: total,
         totalDuration: total,
         fraction: 1,
+        processingDuration: processingDuration,
+        inferenceDuration: inferenceDuration,
       ),
     );
     return;
   }
-  _reportProgress(onProgress, processedSamples, null);
+  _reportProgress(
+    onProgress,
+    processedSamples,
+    null,
+    processingDuration: processingDuration,
+    inferenceDuration: inferenceDuration,
+  );
 }
 
 Duration _durationForSamples(int samples) =>
@@ -239,6 +285,8 @@ final class _LivePcmTranscriptionStream {
     required this.model,
     required this.language,
     required this.lowCpu,
+    required this.context,
+    required this.paragraphModel,
     required this.startSession,
   });
 
@@ -246,6 +294,8 @@ final class _LivePcmTranscriptionStream {
   final AsrModel model;
   final String language;
   final bool lowCpu;
+  final String? context;
+  final AsrModel? paragraphModel;
   final TranscriptionLiveSessionFactory? startSession;
 
   late final StreamController<TranscriptUpdate> _controller =
@@ -319,7 +369,13 @@ final class _LivePcmTranscriptionStream {
       _format = format;
       _normalizer = PcmNormalizer(format);
       _reducer = TranscriptEventReducer(language: language);
-      final session = await factory(model, language, lowCpu: lowCpu);
+      final session = await factory(
+        model,
+        language,
+        lowCpu: lowCpu,
+        context: context,
+        paragraphModel: paragraphModel,
+      );
       _session = session;
       if (_cancelled) {
         await session.cancel();

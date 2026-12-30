@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
+import 'package:flutter_tinyasr/src/language/asr_language.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
 import 'package:flutter_tinyasr/src/model/catalog/model_catalog.dart';
 import 'package:flutter_tinyasr/src/model/download/model_artifact_downloader.dart';
@@ -393,10 +394,30 @@ final class _NoLoadRuntime implements NativeModelRuntime {
   Future<void> unload(NativeRuntimeModel model) async {}
 
   @override
+  Future<NativeRuntimeLanguageModel> loadLanguageModel(
+    String tinylidPath,
+    String vadPath, {
+    CancellationToken? cancellation,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> unloadLanguageModel(NativeRuntimeLanguageModel model) async {}
+
+  @override
+  Future<LanguageDetection> detectLanguage(
+    NativeRuntimeLanguageModel model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) => throw UnimplementedError();
+
+  @override
   Future<LiveTranscriptionSession> beginLiveRecognition(
     NativeRuntimeModel model,
     String language, {
     required bool lowCpu,
+    String? context,
+    Uint8List? paragraphModel,
   }) => throw UnimplementedError();
 
   @override
@@ -404,6 +425,8 @@ final class _NoLoadRuntime implements NativeModelRuntime {
     NativeRuntimeModel model,
     String language, {
     CancellationToken? cancellation,
+    String? context,
+    Uint8List? paragraphModel,
   }) async =>
       throw StateError('Catalog download tests do not recognize audio.');
 }

@@ -13,7 +13,12 @@
     "checkpointsManifestPath": "checkpoints/manifest.json",
     "checkpointsManifestSha256": "34762d8897328bf4c24d93aca63943fe1aab115da1a06256ec40ebf82d147ddb",
     "modelLicense": "GPL-3.0-or-later with LICENSE-EXCEPTION.md",
-    "vadLicense": "MIT"
+    "vadLicense": "MIT",
+    "modelCardUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md",
+    "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+    "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+    "checkpointsManifestUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/checkpoints/manifest.json",
+    "datasetAttributionUrl": "https://huggingface.co/datasets/espnet/yodas3"
   },
   "artifacts": {
     "recognizer_en_fa": {
@@ -25,8 +30,12 @@
       "installedSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
       "installedSizeBytes": 34619127,
       "format": "TZF3",
-      "license": "GPL-3.0-or-later; see pinned model repository LICENSE and LICENSE-EXCEPTION.md",
-      "repositoryPath": "models/en-fa.tzf.gz"
+      "license": "GPL-3.0-or-later",
+      "repositoryPath": "models/en-fa.tzf.gz",
+      "licenseStatus": "repository-declared; checkpoint and attribution records must be reviewed for each distribution",
+      "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+      "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+      "noticeUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md"
     },
     "recognizer_fa": {
       "id": "recognizer_fa",
@@ -37,8 +46,12 @@
       "installedSha256": "a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e",
       "installedSizeBytes": 40114515,
       "format": "TZF7",
-      "license": "GPL-3.0-or-later; see pinned model repository LICENSE and LICENSE-EXCEPTION.md",
-      "repositoryPath": "models/fa.tzf.gz"
+      "license": "GPL-3.0-or-later",
+      "repositoryPath": "models/fa.tzf.gz",
+      "licenseStatus": "repository-declared; checkpoint and attribution records must be reviewed for each distribution",
+      "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+      "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+      "noticeUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md"
     },
     "recognizer_fr_de": {
       "id": "recognizer_fr_de",
@@ -49,8 +62,12 @@
       "installedSha256": "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc",
       "installedSizeBytes": 37013290,
       "format": "TZF5",
-      "license": "GPL-3.0-or-later; see pinned model repository LICENSE and LICENSE-EXCEPTION.md",
-      "repositoryPath": "models/fr-de.tzf.gz"
+      "license": "GPL-3.0-or-later",
+      "repositoryPath": "models/fr-de.tzf.gz",
+      "licenseStatus": "repository-declared; checkpoint and attribution records must be reviewed for each distribution",
+      "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+      "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+      "noticeUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md"
     },
     "vad": {
       "id": "vad",
@@ -61,8 +78,10 @@
       "installedSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
       "installedSizeBytes": 2204103,
       "format": "ONNX ModelProto; exact version not encoded",
-      "license": "MIT (Silero VAD)",
-      "repositoryPath": "models/silero_vad.onnx.gz"
+      "license": "MIT (Silero VAD; exact upstream artifact revision is not recorded)",
+      "repositoryPath": "models/silero_vad.onnx.gz",
+      "licenseStatus": "upstream-attributed; exact upstream artifact revision unresolved",
+      "noticeUrl": "https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/README.md"
     },
     "tinylid": {
       "id": "tinylid",
@@ -73,8 +92,12 @@
       "installedSha256": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc",
       "installedSizeBytes": 4443098,
       "format": "TLID v1",
-      "license": "GPL-3.0-or-later; see pinned model repository LICENSE and LICENSE-EXCEPTION.md",
-      "repositoryPath": "models/tinylid.bin.gz"
+      "license": "GPL-3.0-or-later",
+      "repositoryPath": "models/tinylid.bin.gz",
+      "licenseStatus": "repository-declared; checkpoint and attribution records must be reviewed for each distribution",
+      "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+      "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+      "noticeUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md"
     },
     "tinypar": {
       "id": "tinypar",
@@ -85,8 +108,12 @@
       "installedSha256": "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9",
       "installedSizeBytes": 809036,
       "format": "TPAR4",
-      "license": "GPL-3.0-or-later; see pinned model repository LICENSE and LICENSE-EXCEPTION.md",
-      "repositoryPath": "models/tinypar.tpar.gz"
+      "license": "GPL-3.0-or-later",
+      "repositoryPath": "models/tinypar.tpar.gz",
+      "licenseStatus": "repository-declared; checkpoint and attribution records must be reviewed for each distribution",
+      "licenseUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE",
+      "additionalPermissionUrl": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/fd84d0d9d53869464859e521b7e783ddae89f056/LICENSE-EXCEPTION.md",
+      "noticeUrl": "https://huggingface.co/TelegramMessenger/TinyASR/blob/fd84d0d9d53869464859e521b7e783ddae89f056/README.md"
     }
   },
   "models": [

@@ -3,10 +3,12 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../cancellation/cancellation_token.dart';
+import '../model/asr_model.dart';
 
 enum PcmEncoding { s16le, f32le }
 
-enum AudioFormat { wav }
+/// Container and codec pairs accepted for a complete encoded audio input.
+enum AudioFormat { wav, mp3, aacM4a, opusOgg, opusWebM, flac }
 
 enum DownloadPhase { downloading, verifying, extracting, installing }
 
@@ -102,11 +104,15 @@ final class TranscriptionProgress {
     required this.processedDuration,
     this.totalDuration,
     this.fraction,
+    this.processingDuration,
+    this.inferenceDuration,
   });
 
   final Duration processedDuration;
   final Duration? totalDuration;
   final double? fraction;
+  final Duration? processingDuration;
+  final Duration? inferenceDuration;
 }
 
 typedef TranscriptionProgressCallback = void Function(
@@ -121,12 +127,31 @@ final class TranscriptionOptions {
     this.onWords,
     this.onProgress,
     this.cancellation,
+    this.context,
+    this.paragraphModel,
   });
 
   /// Receives each non-empty batch of newly available words in source order.
   final TranscriptionWordsCallback? onWords;
   final TranscriptionProgressCallback? onProgress;
   final CancellationToken? cancellation;
+
+  /// Optional raw text sent to TinyASR as a per-operation context bias.
+  final String? context;
+
+  /// Optional instance-owned TinyPar model used for final formatting.
+  final AsrModel? paragraphModel;
+
+  TranscriptionOptions withRecognitionSettings({
+    String? context,
+    AsrModel? paragraphModel,
+  }) => TranscriptionOptions(
+    onWords: onWords,
+    onProgress: onProgress,
+    cancellation: cancellation,
+    context: context ?? this.context,
+    paragraphModel: paragraphModel ?? this.paragraphModel,
+  );
 }
 
 @immutable
