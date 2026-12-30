@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../language/asr_language.dart';
 import '../../transcribe/transcript.dart';
 import '../../transcribe/transcription_events.dart';
 import '../../transcribe/transcription_session.dart';
@@ -18,6 +19,15 @@ final class NativeModelHandle {
 
   final Object _ownerToken;
   final int _id;
+  bool _released = false;
+}
+
+final class NativeWorkerLanguageModelHandle {
+  NativeWorkerLanguageModelHandle._(this._ownerToken, this._id, this.languages);
+
+  final Object _ownerToken;
+  final int _id;
+  final List<String> languages;
   bool _released = false;
 }
 
@@ -172,6 +182,125 @@ final class NativeWorkerClient {
       );
     }
     return List.unmodifiable(value.cast<String>());
+  }
+
+  Future<NativeWorkerLanguageModelHandle> loadLanguageModel(
+    String tinylidPath,
+    String vadPath, {
+    CancellationToken? cancellation,
+  }) async {
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    final request = _request(
+      'loadLanguageModel',
+      arguments: {'tinylidPath': tinylidPath, 'vadPath': vadPath},
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      final value = await request;
+      if (value is! Map<Object?, Object?> || value['modelId'] is! int) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned an invalid TinyLID handle.',
+        );
+      }
+      final modelId = value['modelId'] as int;
+      final rawLanguages = value['languages'];
+      if (rawLanguages is! List<Object?> ||
+          rawLanguages.isEmpty ||
+          rawLanguages.any((item) => item is! String || item.isEmpty)) {
+        await _request('unloadLanguageModel', arguments: {'modelId': modelId});
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned invalid TinyLID language metadata.',
+        );
+      }
+      final handle = NativeWorkerLanguageModelHandle._(
+        _ownerToken,
+        modelId,
+        List.unmodifiable(rawLanguages.cast<String>()),
+      );
+      if (cancellation?.isCancelled ?? false) {
+        await unloadLanguageModel(handle);
+        _throwCancelled();
+      }
+      return handle;
+    } finally {
+      stopWatching();
+    }
+  }
+
+  Future<LanguageDetection> detectLanguage(
+    NativeWorkerLanguageModelHandle model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    _checkLanguageModel(model);
+    if (cancellation?.isCancelled ?? false) _throwCancelled();
+    if (samples.isEmpty ||
+        samples.length > 30 * 16000 ||
+        samples.any((sample) => !sample.isFinite || sample.abs() > 1)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'TinyLID requires up to 30 seconds of finite normalized mono PCM.',
+      );
+    }
+    final request = _request(
+      'detectLanguage',
+      arguments: {
+        'modelId': model._id,
+        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        if (candidates != null) 'candidates': candidates.join(','),
+      },
+    );
+    final stopWatching = _watchCancellation(cancellation);
+    try {
+      final value = await request;
+      if (value is! Map<Object?, Object?> ||
+          value['hasSpeech'] is! bool ||
+          (value['language'] != null && value['language'] is! String) ||
+          (value['probability'] != null && value['probability'] is! num)) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'The native worker returned an invalid language detection result.',
+        );
+      }
+      final probability = value['probability'] as num?;
+      return LanguageDetection(
+        language: value['language'] as String?,
+        probability: probability?.toDouble(),
+        hasSpeech: value['hasSpeech'] as bool,
+      );
+    } finally {
+      stopWatching();
+    }
+  }
+
+  Future<void> unloadLanguageModel(
+    NativeWorkerLanguageModelHandle model,
+  ) async {
+    _checkLanguageModel(model);
+    await _request('unloadLanguageModel', arguments: {'modelId': model._id});
+    model._released = true;
+  }
+
+  void _checkLanguageModel(
+    NativeWorkerLanguageModelHandle model, {
+    bool allowClosing = false,
+  }) {
+    if (!allowClosing) _ensureOpen();
+    if (!identical(model._ownerToken, _ownerToken)) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The TinyLID handle belongs to a different worker.',
+      );
+    }
+    if (model._released) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The TinyLID handle is no longer active.',
+      );
+    }
   }
 
   Future<List<String>> transcribePcm(

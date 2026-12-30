@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
@@ -36,10 +37,7 @@ void main() {
       expect(info.effectiveThreads, isNull);
       expect(info.selectedArtifact, isNull);
       expect(info.recognizerModelStatus, CapabilityStatus.unknown);
-      expect(
-        info.languageIdentificationModelStatus,
-        CapabilityStatus.unsupported,
-      );
+      expect(info.languageIdentificationModelStatus, CapabilityStatus.unknown);
       expect(info.paragraphFormattingModelStatus, CapabilityStatus.unsupported);
       expect(info.reason, contains('does not start a worker'));
       final models = await asr.model.all();
@@ -170,6 +168,448 @@ void main() {
     expect(transcriber.lastModel, same(model));
     expect(transcriber.lastLanguage, 'en');
     await asr.dispose();
+  });
+
+  test(
+    'auto streaming validates candidates before listening to audio',
+    () async {
+      late _FakeRuntimeBackend backend;
+      final asr = createWithRuntimeBackendForTesting(
+        (ownerToken) =>
+            backend = _FakeRuntimeBackend(_FakeTranscriber(), ownerToken),
+        FlutterASR.new,
+      );
+      final model = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'recognizer',
+        name: 'Recognizer',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en', 'fa'],
+      );
+      final languageModel = createAsrModel(
+        ownerToken: backend.ownerToken,
+        id: 'tinylid',
+        name: 'TinyLID',
+        kind: ModelKind.languageIdentification,
+        sourceKind: ModelSourceKind.customUrl,
+        languages: const ['en', 'fa', 'de'],
+      );
+      var listened = false;
+      final input = Stream<Uint8List>.multi((controller) {
+        listened = true;
+        controller.close();
+      });
+
+      expect(
+        () => asr.transcribe.stream(
+          input,
+          model: model,
+          language: 'auto',
+          languageModel: languageModel,
+          candidates: const ['de'],
+        ),
+        throwsA(
+          isA<AsrException>().having(
+            (error) => error.code,
+            'code',
+            AsrExceptionCode.unsupportedLanguage,
+          ),
+        ),
+      );
+      expect(listened, isFalse);
+      await asr.dispose();
+    },
+  );
+
+  test(
+    'auto recognition loads custom recognizer languages before validation',
+    () async {
+      late AsrModel recognizer;
+      late AsrModel languageModel;
+      final transcriber = _FakeTranscriber();
+      final asr = createWithRuntimeBackendForTesting((token) {
+        recognizer = createAsrModel(
+          ownerToken: token,
+          id: 'custom-recognizer',
+          name: 'Custom recognizer',
+          kind: ModelKind.recognizer,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const [],
+          isInstalled: true,
+        );
+        final loadedRecognizer = createAsrModel(
+          ownerToken: token,
+          id: recognizer.id,
+          name: 'Custom recognizer',
+          kind: ModelKind.recognizer,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const ['en', 'fa'],
+          isInstalled: true,
+          isLoaded: true,
+        );
+        languageModel = createAsrModel(
+          ownerToken: token,
+          id: 'tinylid',
+          name: 'TinyLID',
+          kind: ModelKind.languageIdentification,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const [],
+          isInstalled: true,
+        );
+        final loadedLanguageModel = createAsrModel(
+          ownerToken: token,
+          id: languageModel.id,
+          name: 'TinyLID',
+          kind: ModelKind.languageIdentification,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const ['en', 'fa', 'de'],
+          isInstalled: true,
+          isLoaded: true,
+        );
+        return _AutoRuntimeBackend(
+          token,
+          _AutoModelStore({
+            recognizer.id: loadedRecognizer,
+            languageModel.id: loadedLanguageModel,
+          }),
+          transcriber,
+          _FixedLanguageBackend(),
+        );
+      }, FlutterASR.new);
+
+      try {
+        final transcript = await asr.transcribe.fromPcm(
+          Uint8List.fromList([0, 0]),
+          model: recognizer,
+          language: 'auto',
+          languageModel: languageModel,
+          candidates: const ['en'],
+          sampleRate: 16000,
+          channels: 1,
+        );
+
+        expect(transcript.text, 'fake result');
+        expect(transcriber.lastLanguage, 'en');
+        expect(
+          (await asr.language.all(model: languageModel))
+              .map((item) => item.code),
+          containsAll(['en', 'fa', 'de']),
+        );
+      } finally {
+        await asr.dispose();
+      }
+    },
+  );
+
+  test(
+    'auto live detection loads custom recognizer languages before validation',
+    () async {
+      late AsrModel recognizer;
+      late AsrModel languageModel;
+      final transcriber = _CapturingAutoTranscriber();
+      final languages = _FixedLanguageBackend();
+      final asr = createWithRuntimeBackendForTesting((token) {
+        recognizer = createAsrModel(
+          ownerToken: token,
+          id: 'custom-live-recognizer',
+          name: 'Custom live recognizer',
+          kind: ModelKind.recognizer,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const [],
+          isInstalled: true,
+        );
+        languageModel = createAsrModel(
+          ownerToken: token,
+          id: 'custom-live-tinylid',
+          name: 'Custom TinyLID',
+          kind: ModelKind.languageIdentification,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const [],
+          isInstalled: true,
+        );
+        final loadedRecognizer = createAsrModel(
+          ownerToken: token,
+          id: recognizer.id,
+          name: recognizer.name,
+          kind: recognizer.kind,
+          sourceKind: recognizer.sourceKind,
+          languages: const ['en', 'fa'],
+          isInstalled: true,
+          isLoaded: true,
+        );
+        final loadedLanguageModel = createAsrModel(
+          ownerToken: token,
+          id: languageModel.id,
+          name: languageModel.name,
+          kind: languageModel.kind,
+          sourceKind: languageModel.sourceKind,
+          languages: const ['en', 'fa', 'de'],
+          isInstalled: true,
+          isLoaded: true,
+        );
+        return _AutoRuntimeBackend(
+          token,
+          _AutoModelStore({
+            recognizer.id: loadedRecognizer,
+            languageModel.id: loadedLanguageModel,
+          }),
+          transcriber,
+          languages,
+        );
+      }, FlutterASR.new);
+      final pcm = Uint8List(16000 * 2 * 6);
+
+      try {
+        final updates = await asr.transcribe
+            .stream(
+              Stream<Uint8List>.fromIterable([pcm]),
+              model: recognizer,
+              language: 'auto',
+              languageModel: languageModel,
+              candidates: const ['en'],
+            )
+            .toList();
+
+        expect(updates, isEmpty);
+        expect(languages.detectCalls, 1);
+        expect(transcriber.lastLanguage, 'en');
+        expect(transcriber.receivedBytes, orderedEquals(pcm));
+      } finally {
+        await asr.dispose();
+      }
+    },
+  );
+
+  test('auto live detection replays every sample exactly once', () async {
+    late AsrModel recognizer;
+    late AsrModel languageModel;
+    final transcriber = _CapturingAutoTranscriber();
+    final languages = _FixedLanguageBackend();
+    final asr = createWithRuntimeBackendForTesting((token) {
+      recognizer = createAsrModel(
+        ownerToken: token,
+        id: 'recognizer',
+        name: 'Recognizer',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en', 'fa'],
+        isLoaded: true,
+      );
+      languageModel = createAsrModel(
+        ownerToken: token,
+        id: 'tinylid',
+        name: 'TinyLID',
+        kind: ModelKind.languageIdentification,
+        sourceKind: ModelSourceKind.customUrl,
+        languages: const ['en', 'fa', 'de'],
+        isLoaded: true,
+      );
+      return _AutoRuntimeBackend(
+        token,
+        _AutoModelStore({
+          recognizer.id: recognizer,
+          languageModel.id: languageModel,
+        }),
+        transcriber,
+        languages,
+      );
+    }, FlutterASR.new);
+    final pcm = Uint8List.fromList(
+      List<int>.generate(8000 * 2 * 6, (index) => index % 251),
+    );
+    final input = StreamController<Uint8List>.broadcast(sync: true);
+
+    try {
+      final result = asr.transcribe
+          .stream(
+            input.stream,
+            model: recognizer,
+            language: 'auto',
+            languageModel: languageModel,
+            sampleRate: 8000,
+            channels: 1,
+          )
+          .toList();
+      input.add(pcm);
+      await input.close();
+      final updates = await result;
+
+      expect(updates, isEmpty);
+      expect(languages.detectCalls, 1);
+      expect(transcriber.streamCalls, 1);
+      expect(transcriber.lastLanguage, 'en');
+      expect(transcriber.receivedBytes, orderedEquals(pcm));
+    } finally {
+      await input.close();
+      await asr.dispose();
+    }
+  });
+
+  test(
+    'auto live cancellation stops input while detection is pending',
+    () async {
+      late AsrModel recognizer;
+      late AsrModel languageModel;
+      final transcriber = _CapturingAutoTranscriber();
+      final languages = _BlockingLanguageBackend();
+      final asr = createWithRuntimeBackendForTesting((token) {
+        recognizer = createAsrModel(
+          ownerToken: token,
+          id: 'recognizer',
+          name: 'Recognizer',
+          kind: ModelKind.recognizer,
+          sourceKind: ModelSourceKind.catalog,
+          languages: const ['en', 'fa'],
+          isLoaded: true,
+        );
+        languageModel = createAsrModel(
+          ownerToken: token,
+          id: 'tinylid',
+          name: 'TinyLID',
+          kind: ModelKind.languageIdentification,
+          sourceKind: ModelSourceKind.customUrl,
+          languages: const ['en', 'fa', 'de'],
+          isLoaded: true,
+        );
+        return _AutoRuntimeBackend(
+          token,
+          _AutoModelStore({
+            recognizer.id: recognizer,
+            languageModel.id: languageModel,
+          }),
+          transcriber,
+          languages,
+        );
+      }, FlutterASR.new);
+      final inputCancelled = Completer<void>();
+      final input = StreamController<Uint8List>(
+        onCancel: () {
+          if (!inputCancelled.isCompleted) inputCancelled.complete();
+        },
+      );
+
+      try {
+        final subscription = asr.transcribe
+            .stream(
+              input.stream,
+              model: recognizer,
+              language: 'auto',
+              languageModel: languageModel,
+              sampleRate: 8000,
+              channels: 1,
+            )
+            .listen((_) {});
+        input.add(Uint8List(8000 * 2 * 5));
+        await languages.detectStarted.future;
+
+        await subscription.cancel();
+        await inputCancelled.future;
+        expect(languages.cancellation?.isCancelled, isTrue);
+        expect(transcriber.streamCalls, 0);
+
+        languages.result.complete(
+          const LanguageDetection(
+            language: 'en',
+            probability: 0.9,
+            hasSpeech: true,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(transcriber.streamCalls, 0);
+      } finally {
+        await input.close();
+        await asr.dispose();
+      }
+    },
+  );
+
+  test('auto live broadcast detection has a bounded input queue', () async {
+    late AsrModel recognizer;
+    late AsrModel languageModel;
+    final transcriber = _CapturingAutoTranscriber();
+    final languages = _BlockingLanguageBackend();
+    final asr = createWithRuntimeBackendForTesting((token) {
+      recognizer = createAsrModel(
+        ownerToken: token,
+        id: 'recognizer',
+        name: 'Recognizer',
+        kind: ModelKind.recognizer,
+        sourceKind: ModelSourceKind.catalog,
+        languages: const ['en', 'fa'],
+        isLoaded: true,
+      );
+      languageModel = createAsrModel(
+        ownerToken: token,
+        id: 'tinylid',
+        name: 'TinyLID',
+        kind: ModelKind.languageIdentification,
+        sourceKind: ModelSourceKind.customUrl,
+        languages: const ['en', 'fa', 'de'],
+        isLoaded: true,
+      );
+      return _AutoRuntimeBackend(
+        token,
+        _AutoModelStore({
+          recognizer.id: recognizer,
+          languageModel.id: languageModel,
+        }),
+        transcriber,
+        languages,
+      );
+    }, FlutterASR.new);
+    final input = StreamController<Uint8List>.broadcast(sync: true);
+    final streamError = Completer<Object>();
+    final streamDone = Completer<void>();
+
+    try {
+      final subscription = asr.transcribe
+          .stream(
+            input.stream,
+            model: recognizer,
+            language: 'auto',
+            languageModel: languageModel,
+            sampleRate: 8000,
+            channels: 1,
+          )
+          .listen(
+            (_) {},
+            onError: (Object error, StackTrace _) {
+              if (!streamError.isCompleted) streamError.complete(error);
+            },
+            onDone: () {
+              if (!streamDone.isCompleted) streamDone.complete();
+            },
+          );
+      input.add(Uint8List(8000 * 2 * 5));
+      await languages.detectStarted.future;
+      input.add(Uint8List(8000 * 2 * 3));
+      languages.result.complete(
+        const LanguageDetection(
+          language: 'en',
+          probability: 0.9,
+          hasSpeech: true,
+        ),
+      );
+
+      final error = await streamError.future.timeout(
+        const Duration(seconds: 5),
+      );
+      await streamDone.future.timeout(const Duration(seconds: 5));
+      expect(
+        error,
+        isA<AsrException>().having(
+          (value) => value.code,
+          'code',
+          AsrExceptionCode.bufferOverflow,
+        ),
+      );
+      expect(transcriber.streamCalls, 0);
+      await subscription.cancel();
+    } finally {
+      await input.close();
+      await asr.dispose();
+    }
   });
 
   test('public streaming is lazy and remains single-subscription', () async {
@@ -476,6 +916,170 @@ class _FakeRuntimeBackend extends UnavailableRuntimeBackend {
   Future<void> dispose() async {
     disposeCalls++;
   }
+}
+
+final class _AutoRuntimeBackend implements RuntimeBackend {
+  _AutoRuntimeBackend(
+    this.ownerToken,
+    this.modelStore,
+    this.transcriber,
+    this.languages,
+  ) : logs = _CountingLogSource();
+
+  @override
+  final Object ownerToken;
+  @override
+  final ModelStore modelStore;
+  @override
+  final TranscriptionBackend transcriber;
+  @override
+  final LanguageBackend languages;
+  @override
+  final MetricsSource metrics = _EmptyMetricsSource();
+  @override
+  final LogSource logs;
+  @override
+  RuntimeBackendKind get kind => RuntimeBackendKind.unavailable;
+
+  @override
+  Future<RuntimeInfo> getInfo() async => const RuntimeInfo(
+    platform: AsrPlatform.unknown,
+    backend: RuntimeBackendKind.unavailable,
+    runtimeAvailable: false,
+  );
+
+  @override
+  Future<void> dispose() async {
+    await modelStore.dispose();
+    unawaited((logs as _CountingLogSource).close());
+  }
+}
+
+final class _AutoModelStore extends ModelStore {
+  _AutoModelStore(this._models);
+
+  final Map<String, AsrModel> _models;
+
+  @override
+  Future<AsrModel> get(String id) async {
+    final model = _models[id];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotInstalled,
+        'The test model was not registered.',
+      );
+    }
+    return model;
+  }
+
+  @override
+  Future<ModelUseLease> acquireForOperation(AsrModel model) async =>
+      ModelUseLease.noop();
+
+  @override
+  Future<List<AsrModel>> all() async => List.unmodifiable(_models.values);
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FixedLanguageBackend implements LanguageBackend {
+  int detectCalls = 0;
+
+  @override
+  Future<List<AsrLanguageInfo>> all({AsrModel? model}) async =>
+      List.unmodifiable([
+        for (final code in model?.languages ?? const <String>[])
+          AsrLanguageInfo(code: code, name: code, modelId: model!.id),
+      ]);
+
+  @override
+  Future<LanguageDetection> detect(
+    AudioSource source, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    detectCalls++;
+    return const LanguageDetection(
+      language: 'en',
+      probability: 0.9,
+      hasSpeech: true,
+    );
+  }
+}
+
+final class _BlockingLanguageBackend implements LanguageBackend {
+  final Completer<void> detectStarted = Completer<void>();
+  final Completer<LanguageDetection> result = Completer<LanguageDetection>();
+  CancellationToken? cancellation;
+
+  @override
+  Future<List<AsrLanguageInfo>> all({AsrModel? model}) async => const [];
+
+  @override
+  Future<LanguageDetection> detect(
+    AudioSource source, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) {
+    this.cancellation = cancellation;
+    if (!detectStarted.isCompleted) detectStarted.complete();
+    return result.future;
+  }
+}
+
+final class _CapturingAutoTranscriber implements TranscriptionBackend {
+  int streamCalls = 0;
+  String? lastLanguage;
+  Uint8List? receivedBytes;
+
+  @override
+  Future<Transcript> transcribe(
+    AudioSource source, {
+    required AsrModel model,
+    required String language,
+    TranscriptionOptions options = const TranscriptionOptions(),
+  }) async => throw UnsupportedError('One-shot transcription is not used.');
+
+  @override
+  Stream<TranscriptUpdate> stream(
+    PcmStreamAudioSource source, {
+    required AsrModel model,
+    required String language,
+    bool lowCpu = false,
+  }) async* {
+    streamCalls++;
+    lastLanguage = language;
+    final received = BytesBuilder(copy: false);
+    await for (final chunk in source.chunks) {
+      received.add(chunk);
+    }
+    receivedBytes = received.takeBytes();
+    yield* const Stream<TranscriptUpdate>.empty();
+  }
+}
+
+final class _EmptyMetricsSource implements MetricsSource {
+  @override
+  Future<AsrSnapshot> snapshot({AsrModel? model}) async => AsrSnapshot(
+    timestamp: DateTime.utc(2026),
+    sampleInterval: Duration.zero,
+    process: const ProcessMetrics(),
+    device: const DeviceMetrics(),
+    models: const [],
+    activeTranscriptions: const [],
+  );
+
+  @override
+  Stream<AsrSnapshot> stream({
+    Duration interval = const Duration(seconds: 1),
+    AsrModel? model,
+  }) => const Stream<AsrSnapshot>.empty();
 }
 
 class _CountingLogSource implements LogSource {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:crypto/crypto.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../../cancellation/cancellation_token.dart';
 import '../../errors/asr_exception.dart';
+import '../../language/asr_language.dart';
 import '../../model/asr_model.dart';
 import '../../model/catalog/model_catalog.dart';
 import '../../model/download/model_artifact_downloader.dart';
@@ -32,6 +34,21 @@ abstract interface class NativeModelRuntime {
 
   Future<void> unload(NativeRuntimeModel model);
 
+  Future<NativeRuntimeLanguageModel> loadLanguageModel(
+    String tinylidPath,
+    String vadPath, {
+    CancellationToken? cancellation,
+  });
+
+  Future<void> unloadLanguageModel(NativeRuntimeLanguageModel model);
+
+  Future<LanguageDetection> detectLanguage(
+    NativeRuntimeLanguageModel model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  });
+
   Future<TranscriptionSession> beginRecognition(
     NativeRuntimeModel model,
     String language, {
@@ -48,6 +65,16 @@ abstract interface class NativeModelRuntime {
 final class NativeRuntimeModel {
   NativeRuntimeModel({required this.handle, required List<String> languages})
     : languages = List.unmodifiable(languages);
+
+  final Object handle;
+  final List<String> languages;
+}
+
+final class NativeRuntimeLanguageModel {
+  NativeRuntimeLanguageModel({
+    required this.handle,
+    required List<String> languages,
+  }) : languages = List.unmodifiable(languages);
 
   final Object handle;
   final List<String> languages;
@@ -190,6 +217,7 @@ final class NativeModelStore extends ModelStore {
     required String revision,
     required Uri vadUri,
     required String vadSha256,
+    ModelKind kind = ModelKind.recognizer,
     Uri? tinylidUri,
     String? tinylidSha256,
     Uri? tinyparUri,
@@ -208,8 +236,20 @@ final class NativeModelStore extends ModelStore {
         'Each optional TinyLID or TinyPar source needs its SHA-256.',
       );
     }
+    if (kind == ModelKind.paragraphFormatting ||
+        (kind == ModelKind.languageIdentification &&
+            (tinylidUri != null || tinyparUri != null))) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'A custom TinyLID model uses its primary URL and a required VAD; TinyPar is not a standalone language model.',
+      );
+    }
     final artifacts = <(String, Uri, String)>[
-      ('recognizer', uri, sha256),
+      (
+        kind == ModelKind.languageIdentification ? 'tinylid' : 'recognizer',
+        uri,
+        sha256,
+      ),
       ('vad', vadUri, vadSha256),
       if (tinylidUri != null && tinylidSha256 != null)
         ('tinylid', tinylidUri, tinylidSha256),
@@ -226,6 +266,7 @@ final class NativeModelStore extends ModelStore {
       'custom-url',
       id,
       revision,
+      kind.name,
       compression.name,
       for (final (name, source, digest) in artifacts)
         [name, source.toString(), digest.toLowerCase()],
@@ -235,6 +276,7 @@ final class NativeModelStore extends ModelStore {
       operation = SharedModelOperation<AsrModel>(
         (sharedCancellation, reportProgress) => _downloadCustomModel(
           id,
+          kind: kind,
           revision: revision,
           artifacts: artifacts,
           compression: compression,
@@ -358,15 +400,24 @@ final class NativeModelStore extends ModelStore {
       );
     }
     final loaded = record.loaded;
-    if (loaded == null) return;
-    await _runtime.unload(loaded);
-    record.loaded = null;
+    final loadedLanguage = record.loadedLanguage;
+    if (loaded != null) {
+      await _runtime.unload(loaded);
+      record.loaded = null;
+    }
+    if (loadedLanguage != null) {
+      await _runtime.unloadLanguageModel(loadedLanguage);
+      record.loadedLanguage = null;
+    }
   });
 
   @override
   Future<void> remove(String id) => _exclusive(() async {
     final record = _records[id];
-    if (record != null && (record.activeUses > 0 || record.loaded != null)) {
+    if (record != null &&
+        (record.activeUses > 0 ||
+            record.loaded != null ||
+            record.loadedLanguage != null)) {
       throw const AsrException(
         AsrExceptionCode.modelInUse,
         'Unload the model and wait for its active operations before removal.',
@@ -410,6 +461,45 @@ final class NativeModelStore extends ModelStore {
           }
         });
       });
+
+  @override
+  Future<List<AsrLanguageInfo>> languageInfo({AsrModel? model}) async {
+    final models = model == null ? await all() : [await get(model.id)];
+    final languages = <String, AsrLanguageInfo>{};
+    for (final item in models) {
+      for (final code in item.languages) {
+        languages.putIfAbsent(
+          code,
+          () => AsrLanguageInfo(code: code, name: code, modelId: item.id),
+        );
+      }
+    }
+    return List.unmodifiable(languages.values);
+  }
+
+  @override
+  Future<LanguageDetection> detectNormalizedAudio(
+    Float32List samples, {
+    required AsrModel model,
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    _throwIfCancelled(cancellation);
+    final record = await _recordFor(model);
+    final loaded = record.loadedLanguage;
+    if (model.kind != ModelKind.languageIdentification || loaded == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'The TinyLID model must be loaded before detection.',
+      );
+    }
+    return _runtime.detectLanguage(
+      loaded,
+      samples,
+      candidates: candidates,
+      cancellation: cancellation,
+    );
+  }
 
   /// Starts a private recognition session while the caller holds a use lease.
   Future<TranscriptionSession> beginRecognition(
@@ -475,6 +565,15 @@ final class NativeModelStore extends ModelStore {
     }
     Object? firstFailure;
     for (final record in _records.values) {
+      final loadedLanguage = record.loadedLanguage;
+      if (loadedLanguage != null) {
+        try {
+          await _runtime.unloadLanguageModel(loadedLanguage);
+          record.loadedLanguage = null;
+        } on Object catch (error) {
+          firstFailure ??= error;
+        }
+      }
       final loaded = record.loaded;
       if (loaded != null) {
         try {
@@ -647,13 +746,41 @@ final class NativeModelStore extends ModelStore {
     _NativeModelRecord record,
     CancellationToken? cancellation,
   ) async {
-    if (record.loaded != null) return;
+    if (record.model.kind == ModelKind.languageIdentification) {
+      if (record.loadedLanguage != null) return;
+      final languageModel = await (await _storage()).withArtifactPaths(
+        record.model.id,
+        const ['tinylid', 'vad'],
+        (paths) => _runtime.loadLanguageModel(
+          paths['tinylid']!,
+          paths['vad']!,
+          cancellation: cancellation,
+        ),
+      );
+      if (_disposing || _disposed || (cancellation?.isCancelled ?? false)) {
+        await _runtime.unloadLanguageModel(languageModel);
+        if (cancellation?.isCancelled ?? false) {
+          throw const AsrException(
+            AsrExceptionCode.cancelled,
+            'TinyLID initialization was cancelled.',
+          );
+        }
+        throw const AsrException(
+          AsrExceptionCode.engineDisposed,
+          'This FlutterASR instance is disposing or disposed.',
+        );
+      }
+      record.loadedLanguage = languageModel;
+      record.languages = languageModel.languages;
+      return;
+    }
     if (record.model.kind != ModelKind.recognizer) {
       throw const AsrException(
         AsrExceptionCode.runtimeUnavailable,
-        'The native runtime does not expose a standalone auxiliary model handle.',
+        'The native runtime does not expose a standalone TinyPar model handle.',
       );
     }
+    if (record.loaded != null) return;
     final loaded = await _loadRecord(record, cancellation);
     if (_disposing || _disposed) {
       await _runtime.unload(loaded);
@@ -854,7 +981,9 @@ final class NativeModelStore extends ModelStore {
       final previousRecord = _records[id];
       if (previousRecord != null &&
           previousRecord.model.revision != catalogEntry.revision &&
-          (previousRecord.loaded != null || previousRecord.activeUses > 0)) {
+          (previousRecord.loaded != null ||
+              previousRecord.loadedLanguage != null ||
+              previousRecord.activeUses > 0)) {
         throw const AsrException(
           AsrExceptionCode.modelInUse,
           'Unload and release the installed model before replacing its revision.',
@@ -895,6 +1024,7 @@ final class NativeModelStore extends ModelStore {
 
   Future<AsrModel> _downloadCustomModel(
     String id, {
+    required ModelKind kind,
     required String revision,
     required List<(String, Uri, String)> artifacts,
     required ModelCompression compression,
@@ -923,7 +1053,10 @@ final class NativeModelStore extends ModelStore {
           _matchesCustomRequest(manifest, revision, artifacts, compression)) {
         return _snapshot(_recordFromManifest(manifest));
       }
-      if (record != null && (record.loaded != null || record.activeUses > 0)) {
+      if (record != null &&
+          (record.loaded != null ||
+              record.loadedLanguage != null ||
+              record.activeUses > 0)) {
         throw const AsrException(
           AsrExceptionCode.modelInUse,
           'Unload and finish operations before changing this model identity.',
@@ -984,7 +1117,7 @@ final class NativeModelStore extends ModelStore {
         NativeManagedModelInstallation(
           id: id,
           sourceKind: ModelSourceKind.customUrl,
-          kind: ModelKind.recognizer,
+          kind: kind,
           revision: revision,
           runtimeCompatibility: 'tinyasr-api-10',
           languages: const [],
@@ -1046,7 +1179,9 @@ final class NativeModelStore extends ModelStore {
     if (existing != null) {
       if (existing.model.revision != manifest.revision ||
           existing.model.sourceKind != manifest.sourceKind) {
-        if (existing.loaded != null || existing.activeUses > 0) {
+        if (existing.loaded != null ||
+            existing.loadedLanguage != null ||
+            existing.activeUses > 0) {
           throw const AsrException(
             AsrExceptionCode.modelIncompatible,
             'A registered model id conflicts with its managed installation.',
@@ -1174,7 +1309,7 @@ final class NativeModelStore extends ModelStore {
     installedSizeBytes: record.model.installedSizeBytes,
     artifacts: record.model.artifacts,
     isInstalled: record.model.isInstalled,
-    isLoaded: record.loaded != null,
+    isLoaded: record.loaded != null || record.loadedLanguage != null,
   );
 
   Future<NativeModelStorage> _storage() => _storageFuture ??= _storageFactory();
@@ -1250,6 +1385,57 @@ final class NativeWorkerModelRuntime implements NativeModelRuntime {
   }
 
   @override
+  Future<NativeRuntimeLanguageModel> loadLanguageModel(
+    String tinylidPath,
+    String vadPath, {
+    CancellationToken? cancellation,
+  }) async {
+    final handle = await (await _worker()).loadLanguageModel(
+      tinylidPath,
+      vadPath,
+      cancellation: cancellation,
+    );
+    return NativeRuntimeLanguageModel(
+      handle: handle,
+      languages: handle.languages,
+    );
+  }
+
+  @override
+  Future<void> unloadLanguageModel(NativeRuntimeLanguageModel model) async {
+    final handle = model.handle;
+    if (handle is! NativeWorkerLanguageModelHandle) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native runtime received an invalid TinyLID handle.',
+      );
+    }
+    await (await _worker()).unloadLanguageModel(handle);
+  }
+
+  @override
+  Future<LanguageDetection> detectLanguage(
+    NativeRuntimeLanguageModel model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) async {
+    final handle = model.handle;
+    if (handle is! NativeWorkerLanguageModelHandle) {
+      throw const AsrException(
+        AsrExceptionCode.nativeError,
+        'The native runtime received an invalid TinyLID handle.',
+      );
+    }
+    return (await _worker()).detectLanguage(
+      handle,
+      samples,
+      candidates: candidates,
+      cancellation: cancellation,
+    );
+  }
+
+  @override
   Future<TranscriptionSession> beginRecognition(
     NativeRuntimeModel model,
     String language, {
@@ -1319,6 +1505,7 @@ final class _NativeModelRecord {
   final Directory? ownedTemporaryDirectory;
   List<String> languages;
   NativeRuntimeModel? loaded;
+  NativeRuntimeLanguageModel? loadedLanguage;
   int activeUses = 0;
 }
 

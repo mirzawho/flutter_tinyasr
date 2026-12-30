@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
@@ -29,10 +30,12 @@ final class _NativeWorker {
 
   final SendPort _responses;
   final Map<int, ffi.Pointer<tinyasr.tinyasr_models>> _models = {};
+  final Map<int, ffi.Pointer<tinyasr.TinylidModel>> _languageModels = {};
   final Map<int, _NativeRecognition> _recognitions = {};
   final Map<int, _NativeLiveSession> _liveSessions = {};
   final Set<int> _cancelled = {};
   int _nextModelId = 0;
+  int _nextLanguageModelId = 0;
   int _nextRecognitionId = 0;
   int _nextLiveSessionId = 0;
   int? _activeRequestId;
@@ -62,6 +65,8 @@ final class _NativeWorker {
       final value = switch (method) {
         'version' => tinyasr.tinyasr_version(),
         'loadModel' => await _loadModel(id, arguments),
+        'loadLanguageModel' => await _loadLanguageModel(id, arguments),
+        'detectLanguage' => await _detectLanguage(id, arguments),
         'modelLanguages' => _modelLanguages(arguments),
         'transcribePcm' => await _transcribePcm(id, arguments),
         'beginRecognition' => await _beginRecognition(id, arguments),
@@ -73,6 +78,7 @@ final class _NativeWorker {
         'finishLiveSession' => await _finishLiveSession(id, arguments),
         'cancelLiveSession' => _cancelLiveSession(arguments),
         'unloadModel' => _unloadModel(arguments),
+        'unloadLanguageModel' => _unloadLanguageModel(arguments),
         'shutdown' => _shutdown(),
         _ => throw const AsrException(
           AsrExceptionCode.nativeError,
@@ -157,6 +163,196 @@ final class _NativeWorker {
     } on Object {
       tinyasr.tinyasr_free(model);
       rethrow;
+    }
+  }
+
+  Future<Map<String, Object?>> _loadLanguageModel(
+    int requestId,
+    Map arguments,
+  ) async {
+    _ensureCompatible();
+    final tinylidPath = arguments['tinylidPath'];
+    final vadPath = arguments['vadPath'];
+    if (tinylidPath is! String || vadPath is! String) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'TinyLID and VAD paths are required.',
+      );
+    }
+    final tinylidBytes = await File(tinylidPath).readAsBytes();
+    final vadBytes = await File(vadPath).readAsBytes();
+    if (tinylidBytes.isEmpty || vadBytes.isEmpty) {
+      throw const AsrException(
+        AsrExceptionCode.invalidModelSource,
+        'TinyLID and VAD model files must not be empty.',
+      );
+    }
+    _checkCancelled(requestId);
+    final modelInput = calloc<ffi.Uint8>(tinylidBytes.length);
+    ffi.Pointer<tinyasr.TinylidModel> model = ffi.nullptr;
+    try {
+      modelInput.asTypedList(tinylidBytes.length).setAll(0, tinylidBytes);
+      model = tinyasr.tinylid_load(modelInput, tinylidBytes.length);
+    } finally {
+      calloc.free(modelInput);
+    }
+    if (model == ffi.nullptr) {
+      throw const AsrException(
+        AsrExceptionCode.modelIncompatible,
+        'TinyLID rejected the selected model file.',
+      );
+    }
+    try {
+      // TinyLID remains on the worker isolate and uses one calling thread.
+      tinyasr.tinylid_set_threads(model, 1);
+      final vadInput = calloc<ffi.Uint8>(vadBytes.length);
+      int vadResult;
+      try {
+        vadInput.asTypedList(vadBytes.length).setAll(0, vadBytes);
+        vadResult = tinyasr.tinylid_set_vad(model, vadInput, vadBytes.length);
+      } finally {
+        calloc.free(vadInput);
+      }
+      if (vadResult != 0) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'TinyLID rejected the selected VAD file.',
+        );
+      }
+      final count = tinyasr.tinylid_num_languages(model);
+      if (count <= 0 || count > 256) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyLID returned an invalid language count.',
+        );
+      }
+      final languages = <String>[];
+      for (var index = 0; index < count; index++) {
+        final pointer = tinyasr.tinylid_language(model, index);
+        if (pointer == ffi.nullptr) {
+          throw const AsrException(
+            AsrExceptionCode.modelCorrupted,
+            'TinyLID returned incomplete language metadata.',
+          );
+        }
+        final language = pointer.cast<Utf8>().toDartString();
+        if (language.isEmpty || languages.contains(language)) {
+          throw const AsrException(
+            AsrExceptionCode.modelCorrupted,
+            'TinyLID returned invalid language metadata.',
+          );
+        }
+        languages.add(language);
+      }
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      final modelId = ++_nextLanguageModelId;
+      _languageModels[modelId] = model;
+      return {'modelId': modelId, 'languages': languages};
+    } on Object {
+      tinyasr.tinylid_free(model);
+      rethrow;
+    }
+  }
+
+  Future<Map<String, Object?>> _detectLanguage(
+    int requestId,
+    Map arguments,
+  ) async {
+    _ensureCompatible();
+    final modelId = arguments['modelId'];
+    final transferred = arguments['pcm'];
+    final candidates = arguments['candidates'];
+    if (modelId is! int ||
+        transferred is! TransferableTypedData ||
+        (candidates != null && candidates is! String)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'The native worker received invalid TinyLID input.',
+      );
+    }
+    final model = _languageModels[modelId];
+    if (model == null) {
+      throw const AsrException(
+        AsrExceptionCode.modelNotOwned,
+        'The native worker does not own this TinyLID handle.',
+      );
+    }
+    final pcm = transferred.materialize().asFloat32List();
+    final candidateCodes = candidates as String?;
+    if (pcm.isEmpty ||
+        pcm.length > 30 * 16000 ||
+        pcm.any((sample) => !sample.isFinite || sample.abs() > 1)) {
+      throw const AsrException(
+        AsrExceptionCode.invalidAudio,
+        'TinyLID requires up to 30 seconds of finite normalized mono PCM.',
+      );
+    }
+    _checkCancelled(requestId);
+    final audio = calloc<ffi.Float>(pcm.length);
+    final speech = calloc<ffi.Float>(pcm.length);
+    final languageOut = calloc<ffi.Char>(32);
+    final probabilityOut = calloc<ffi.Float>();
+    final candidatePointer = candidateCodes == null || candidateCodes.isEmpty
+        ? ffi.nullptr
+        : candidateCodes.toNativeUtf8(allocator: calloc).cast<ffi.Char>();
+    try {
+      audio.asTypedList(pcm.length).setAll(0, pcm);
+      final speechSamples = tinyasr.tinylid_speech(
+        model,
+        audio,
+        pcm.length,
+        speech,
+      );
+      if (speechSamples < 0) {
+        throw const AsrException(
+          AsrExceptionCode.modelIncompatible,
+          'TinyLID could not run its configured voice activity detector.',
+        );
+      }
+      final hasSpeech = speechSamples > 0;
+      final result = tinyasr.tinylid_detect(
+        model,
+        audio,
+        pcm.length,
+        candidatePointer,
+        languageOut,
+        32,
+        probabilityOut,
+      );
+      if (result < 0) {
+        throw const AsrException(
+          AsrExceptionCode.nativeError,
+          'TinyLID rejected the normalized audio or candidate list.',
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      _checkCancelled(requestId);
+      if (result == 0) {
+        return {'language': null, 'probability': null, 'hasSpeech': hasSpeech};
+      }
+      final language = languageOut.cast<Utf8>().toDartString();
+      final probability = probabilityOut.value;
+      if (language.isEmpty ||
+          !probability.isFinite ||
+          probability < 0 ||
+          probability > 1) {
+        throw const AsrException(
+          AsrExceptionCode.modelCorrupted,
+          'TinyLID returned an invalid language detection result.',
+        );
+      }
+      return {
+        'language': language,
+        'probability': probability,
+        'hasSpeech': hasSpeech,
+      };
+    } finally {
+      if (candidatePointer != ffi.nullptr) calloc.free(candidatePointer);
+      calloc.free(probabilityOut);
+      calloc.free(languageOut);
+      calloc.free(speech);
+      calloc.free(audio);
     }
   }
 
@@ -643,6 +839,19 @@ final class _NativeWorker {
     return null;
   }
 
+  Object? _unloadLanguageModel(Map arguments) {
+    _ensureCompatible();
+    final modelId = arguments['modelId'];
+    if (modelId is! int || !_languageModels.containsKey(modelId)) {
+      throw const AsrException(
+        AsrExceptionCode.sessionClosed,
+        'The TinyLID handle is no longer active.',
+      );
+    }
+    tinyasr.tinylid_free(_languageModels.remove(modelId)!);
+    return null;
+  }
+
   Object? _shutdown() {
     for (final sessionId in _liveSessions.keys.toList()) {
       _freeLiveSession(sessionId);
@@ -654,6 +863,10 @@ final class _NativeWorker {
       tinyasr.tinyasr_free(model);
     }
     _models.clear();
+    for (final model in _languageModels.values) {
+      tinyasr.tinylid_free(model);
+    }
+    _languageModels.clear();
     return null;
   }
 

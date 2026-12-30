@@ -122,6 +122,69 @@ void main() {
       },
     );
 
+    test(
+      'a TinyLID install missing VAD fails locally without a network request',
+      () async {
+        final id = 'missing-lid-vad-${DateTime.now().microsecondsSinceEpoch}';
+        final storage = await BrowserModelStorage.open(
+          preference: BrowserStoragePreference.indexedDbForTesting,
+        );
+        var requests = 0;
+        final store = WebModelStore(
+          ownerToken: Object(),
+          storageFactory: () async => storage,
+          catalogFactory: () async =>
+              ModelCatalog.parse(fixtureModelCatalogJson()),
+          workerFactory: () async => throw StateError(
+            'An incomplete TinyLID install must fail before worker initialization.',
+          ),
+          downloader: ModelArtifactDownloader(
+            client: MockClient((_) async {
+              requests++;
+              return http.Response('', 500);
+            }),
+            temporaryStorageFactory: () async => storage,
+          ),
+        );
+
+        try {
+          await storage.install(
+            BrowserModelInstallation(
+              id: id,
+              sourceKind: ModelSourceKind.customUrl,
+              kind: ModelKind.languageIdentification,
+              languages: const [],
+              revision: 'without-vad',
+              artifacts: [
+                BrowserModelArtifactInput(
+                  name: 'tinylid',
+                  sha256: sha256.convert(fixtureTinyLid).toString(),
+                  bytes: fixtureTinyLid,
+                ),
+              ],
+            ),
+          );
+          await expectLater(
+            store.get(id),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelCorrupted,
+              ),
+            ),
+          );
+          expect(requests, 0);
+        } finally {
+          try {
+            await store.remove(id);
+          } finally {
+            await store.dispose();
+          }
+        }
+      },
+    );
+
     test('keeps an older installed auxiliary model inspectable after catalog update', () async {
       final modelPrefix = 'auxiliary-${DateTime.now().microsecondsSinceEpoch}-';
       final modelId = '${modelPrefix}tinylid';

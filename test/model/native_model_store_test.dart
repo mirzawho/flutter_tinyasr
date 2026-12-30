@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cross_file/cross_file.dart';
@@ -7,6 +8,7 @@ import 'package:cross_file_io/cross_file_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
+import 'package:flutter_tinyasr/src/language/asr_language.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
 import 'package:flutter_tinyasr/src/model/download/model_artifact_downloader.dart';
@@ -295,6 +297,67 @@ void main() {
       }
     });
 
+    test(
+      'a TinyLID install missing VAD fails locally without a network request',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'tinyasr-missing-lid-vad-',
+        );
+        final storage = await NativeModelStorage.open(
+          root: Directory('${root.path}/managed'),
+        );
+        var requests = 0;
+        final store = NativeModelStore(
+          ownerToken: Object(),
+          runtime: _FakeNativeRuntime(),
+          storageFactory: () async => storage,
+          downloader: ModelArtifactDownloader(
+            client: MockClient((_) async {
+              requests++;
+              return http.Response('', 500);
+            }),
+            temporaryStorageFactory: () async => storage,
+          ),
+        );
+        const missingVADModelId = 'custom-lid-missing-vad';
+
+        try {
+          await storage.install(
+            NativeManagedModelInstallation(
+              id: missingVADModelId,
+              sourceKind: ModelSourceKind.customUrl,
+              kind: ModelKind.languageIdentification,
+              revision: 'without-vad',
+              languages: const [],
+              artifacts: [
+                NativeModelArtifactInput(
+                  name: 'tinylid',
+                  sha256: sha256.convert(fixtureTinyLid).toString(),
+                  bytes: fixtureTinyLid,
+                ),
+              ],
+            ),
+          );
+          final model = await store.get(missingVADModelId);
+
+          await expectLater(
+            store.warmup(model),
+            throwsA(
+              isA<AsrException>().having(
+                (error) => error.code,
+                'code',
+                AsrExceptionCode.modelCorrupted,
+              ),
+            ),
+          );
+          expect(requests, 0);
+        } finally {
+          await store.dispose();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+
     test('registers memory-backed XFiles and named assets without changing sources', () async {
       final root = await Directory.systemTemp.createTemp(
         'tinyasr-byom-sources-',
@@ -427,13 +490,16 @@ void main() {
           );
           for (final model in auxiliary) {
             if (model.kind == ModelKind.recognizer) continue;
+            final expectedCode = model.kind == ModelKind.languageIdentification
+                ? AsrExceptionCode.modelCorrupted
+                : AsrExceptionCode.runtimeUnavailable;
             await expectLater(
               store.warmup(model),
               throwsA(
                 isA<AsrException>().having(
                   (error) => error.code,
                   'code',
-                  AsrExceptionCode.runtimeUnavailable,
+                  expectedCode,
                 ),
               ),
             );
@@ -705,6 +771,24 @@ final class _FakeNativeRuntime implements NativeModelRuntime {
   Future<void> unload(NativeRuntimeModel model) async {
     unloadCalls++;
   }
+
+  @override
+  Future<NativeRuntimeLanguageModel> loadLanguageModel(
+    String tinylidPath,
+    String vadPath, {
+    CancellationToken? cancellation,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> unloadLanguageModel(NativeRuntimeLanguageModel model) async {}
+
+  @override
+  Future<LanguageDetection> detectLanguage(
+    NativeRuntimeLanguageModel model,
+    Float32List samples, {
+    List<String>? candidates,
+    CancellationToken? cancellation,
+  }) => throw UnimplementedError();
 
   @override
   Future<LiveTranscriptionSession> beginLiveRecognition(

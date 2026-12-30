@@ -54,6 +54,7 @@ PY
 trap cleanup EXIT
 
 for path in "$fixture_dir/recognizer.tzf" "$fixture_dir/silero_vad.onnx" \
+  "$fixture_dir/tinylid.bin" \
   "$fixture_dir/fleurs_en_test_3529855487992513201.wav" \
   "$fixture_dir/fleurs_fa_test.wav"; do
   if [[ ! -f "$path" ]]; then
@@ -82,10 +83,11 @@ verify_sha() {
 
 verify_sha "$fixture_dir/recognizer.tzf" "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
 verify_sha "$fixture_dir/silero_vad.onnx" "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+verify_sha "$fixture_dir/tinylid.bin" "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
 verify_sha "$fixture_dir/fleurs_en_test_3529855487992513201.wav" "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
 verify_sha "$fixture_dir/fleurs_fa_test.wav" "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
 
-bash "$repo_root/scripts/build_web_candidate.sh" "$source_dir"
+bash "$repo_root/scripts/package_web_candidate.sh" "$source_dir"
 fixture_pcm="$profile_dir/fleurs_en_f32le.pcm"
 fixture_fa_pcm="$profile_dir/fleurs_fa_f32le.pcm"
 ffmpeg -v error -y -i "$fixture_dir/fleurs_en_test_3529855487992513201.wav" \
@@ -103,12 +105,16 @@ run_browser_smoke() {
   local custom_recognizer_sha256=""
   local custom_vad_url=""
   local custom_vad_sha256=""
+  local custom_tinylid_url=""
+  local custom_tinylid_sha256=""
 
   if [[ "${TINYASR_WEB_CUSTOM_URL_SMOKE:-false}" == "true" ]]; then
     custom_recognizer_url="https://127.0.0.1:$custom_cdn_port/recognizer.tzf"
     custom_recognizer_sha256="35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8"
     custom_vad_url="https://127.0.0.1:$custom_cdn_port/silero_vad.onnx"
     custom_vad_sha256="f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+    custom_tinylid_url="https://127.0.0.1:$custom_cdn_port/tinylid.bin"
+    custom_tinylid_sha256="fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
   fi
 
   if [[ "$wasm_flag" == "wasm" ]]; then
@@ -120,6 +126,8 @@ run_browser_smoke() {
       --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256=$custom_recognizer_sha256" \
       --dart-define="WEB_SMOKE_CUSTOM_VAD_URL=$custom_vad_url" \
       --dart-define="WEB_SMOKE_CUSTOM_VAD_SHA256=$custom_vad_sha256" \
+      --dart-define="WEB_SMOKE_CUSTOM_TINYLID_URL=$custom_tinylid_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_TINYLID_SHA256=$custom_tinylid_sha256" \
       --pwa-strategy=none)
   else
     (cd "$example_dir" && flutter build web --no-pub --release \
@@ -130,6 +138,8 @@ run_browser_smoke() {
       --dart-define="WEB_SMOKE_CUSTOM_RECOGNIZER_SHA256=$custom_recognizer_sha256" \
       --dart-define="WEB_SMOKE_CUSTOM_VAD_URL=$custom_vad_url" \
       --dart-define="WEB_SMOKE_CUSTOM_VAD_SHA256=$custom_vad_sha256" \
+      --dart-define="WEB_SMOKE_CUSTOM_TINYLID_URL=$custom_tinylid_url" \
+      --dart-define="WEB_SMOKE_CUSTOM_TINYLID_SHA256=$custom_tinylid_sha256" \
       --pwa-strategy=none)
   fi
 
@@ -139,6 +149,7 @@ run_browser_smoke() {
   cp "$repo_root/native/artifacts/web/tinyasr.wasm" "$output_dir/tinyasr.wasm"
   cp "$fixture_dir/recognizer.tzf" "$output_dir/recognizer.tzf"
   cp "$fixture_dir/silero_vad.onnx" "$output_dir/silero_vad.onnx"
+  cp "$fixture_dir/tinylid.bin" "$output_dir/tinylid.bin"
   cp "$fixture_pcm" "$output_dir/fleurs_en_f32le.pcm"
   cp "$fixture_dir/fleurs_fa_test.wav" "$output_dir/fleurs_fa_test.wav"
   cp "$fixture_fa_pcm" "$output_dir/fleurs_fa_f32le.pcm"
