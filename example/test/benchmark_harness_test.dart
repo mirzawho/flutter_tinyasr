@@ -154,6 +154,7 @@ Future<void> _runNativeBenchmark() async {
   final audioFile = File('${directory.path}/${audio['file']}');
   final pcm = _pcm16Mono16Khz(await audioFile.readAsBytes());
   final flutterToolchain = await _flutterToolchain();
+  final nativeBuildToolchain = await _nativeBuildToolchain();
   final cpuModel = await _cpuModel();
   final sdkCommit =
       Platform.environment['TINYASR_BENCHMARK_SDK_COMMIT'] ??
@@ -203,6 +204,7 @@ Future<void> _runNativeBenchmark() async {
           'runnerArchitecture': Platform.environment['RUNNER_ARCH'],
           'dartVersion': Platform.version,
           'flutterToolchain': flutterToolchain,
+          'nativeBuildToolchain': nativeBuildToolchain,
         },
         livePcm: () => _pacedPcm(pcm, const Duration(milliseconds: 20)),
         fastLivePcm: () => _unpacedPcm(pcm),
@@ -297,6 +299,32 @@ Future<String> _flutterToolchain() async {
   final json = jsonDecode(output) as Map<String, dynamic>;
   return 'Flutter ${json['frameworkVersion']}; Dart ${json['dartSdkVersion']}; '
       'engine ${json['engineRevision']}';
+}
+
+Future<Map<String, String?>> _nativeBuildToolchain() async {
+  final commands = <String, List<String>>{
+    'rustc': const ['--version'],
+    'cargo': const ['--version'],
+    if (Platform.isMacOS) 'xcodebuild': const ['-version'],
+    if (Platform.isLinux) 'gcc': const ['--version'],
+    if (Platform.isWindows) 'msvcCompiler': const ['/Bv'],
+  };
+  final versions = <String, String?>{};
+  for (final entry in commands.entries) {
+    try {
+      final result = await Process.run(
+        entry.key,
+        entry.value,
+        runInShell: Platform.isWindows,
+      );
+      versions[entry.key] = result.exitCode == 0
+          ? result.stdout.toString().trim().split('\n').take(2).join('; ')
+          : null;
+    } on Object {
+      versions[entry.key] = null;
+    }
+  }
+  return versions;
 }
 
 Future<String?> _cpuModel() async {
