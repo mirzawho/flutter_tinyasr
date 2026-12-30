@@ -40,11 +40,11 @@ NOTICE_PATHS = (
     "web/runtime/NOTICE.md",
     "web/runtime/TINYASR-LICENSE.txt",
 )
-SOURCE_PLATFORM = {
-    "web": "web",
-    "linux-x86_64": "linux",
-    "windows-x64": "windows",
-    "macos-arm64": "macos",
+SOURCE_TARGET_IDENTITY = {
+    "web": ("web", "wasm32-unknown-unknown"),
+    "linux-x86_64": ("linux", "x86_64-unknown-linux-gnu"),
+    "windows-x64": ("windows", "x86_64-pc-windows-msvc"),
+    "macos-arm64": ("macos", "aarch64-apple-darwin"),
 }
 HEX_40_OR_64 = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 HEX_64 = re.compile(r"^[0-9a-f]{64}$")
@@ -158,8 +158,11 @@ def make_manifest(
         fail("corresponding-source archive does not use the pinned TinyASR revision")
     if type(upstream["cApiVersion"]) is not int or upstream["cApiVersion"] != locked["runtime"]["cApiVersion"]:
         fail("corresponding-source archive API differs from the TinyASR lock")
-    if platform != SOURCE_PLATFORM.get(source_manifest["artifact"]["target"]):
-        fail("candidate platform does not match its corresponding-source target")
+    source_target = source_manifest["artifact"]["target"]
+    if not isinstance(source_target, str) or (platform, triple) != SOURCE_TARGET_IDENTITY.get(
+        source_target
+    ):
+        fail("candidate platform and triple do not match its corresponding-source target")
 
     with zipfile.ZipFile(source_bundle_path) as source_bundle:
         wrapper_repository, wrapper_commit = _verify_wrapper_commit(
@@ -308,6 +311,12 @@ def verify_candidate_archive(
                 with zipfile.ZipFile(io.BytesIO(source_bytes)) as source_bundle:
                     source_manifest = json.loads(source_bundle.read("source-manifest.json"))
                     source_target = source_manifest["artifact"]["target"]
+                    if not isinstance(source_target, str) or (
+                        manifest["target"]["platform"], manifest["target"]["triple"]
+                    ) != SOURCE_TARGET_IDENTITY.get(source_target):
+                        fail(
+                            "candidate platform and triple do not match its corresponding-source target"
+                        )
                     lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
                     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
                         source_path = pathlib.Path(handle.name)

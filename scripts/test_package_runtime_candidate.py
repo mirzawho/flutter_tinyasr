@@ -82,6 +82,31 @@ class RuntimeCandidateTests(unittest.TestCase):
             expected_triple="x86_64-unknown-linux-gnu",
         )
 
+    def test_rejects_manifest_target_that_disagrees_with_corresponding_source(self) -> None:
+        members = self.read_members()
+        manifest = json.loads(members["artifact-manifest.json"])
+        manifest["target"]["platform"] = "linux"
+        manifest["artifactKind"] = "native-library"
+        members["artifact-manifest.json"] = (
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        self.rejected(
+            self.write_members(members, "mismatched-platform.zip"),
+            "platform and triple do not match its corresponding-source target",
+        )
+
+    def test_rejects_manifest_triple_that_disagrees_with_corresponding_source(self) -> None:
+        members = self.read_members()
+        manifest = json.loads(members["artifact-manifest.json"])
+        manifest["target"]["triple"] = "x86_64-unknown-linux-gnu"
+        members["artifact-manifest.json"] = (
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        self.rejected(
+            self.write_members(members, "mismatched-triple.zip"),
+            "platform and triple do not match its corresponding-source target",
+        )
+
     def test_rejects_runtime_bytes_that_do_not_match_manifest(self) -> None:
         members = self.read_members()
         members["runtime/tinyasr.wasm"] = b"not the recorded runtime"
