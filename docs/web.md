@@ -31,8 +31,11 @@ fetches to model hosts require that host to allow the app origin with CORS.
 Explicit `warmup()` performs package identity and runtime checks. Public
 one-shot transcription uses this worker for file, encoded-byte and raw-PCM
 inputs. Its one-shot and live PCM public API paths passed on Chrome 159 on
-macOS arm64 with Dart JavaScript and Dart Wasm. Language identification remains
-unimplemented, and these results do not establish support in other browsers or
+macOS arm64 with Dart JavaScript and Dart Wasm. TinyLID detection and automatic
+language selection, TinyPar formatting, context bias, transcript exports, and
+monitoring lifecycle paths also have JavaScript/Wasm browser tests recorded in
+[`docs/testing.md`](testing.md). The browser evidence is limited to the exact
+Chrome/toolchain rows there and does not establish support in other browsers or
 platforms.
 
 `WebRuntimeAssets` reads the package manifest through Flutter's asset bundle,
