@@ -74,7 +74,7 @@ packages:
     source: hosted
     version: "1.19.1"
   cross_file:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: cross_file
       sha256: e7313bf1ca10a5ab41dea3bc634b9303c8b85324890a7f1987bb3f5883078282

@@ -47,6 +47,7 @@ FIXTURE_URL = (
     "6e1c1eced6e68bb35b1f1d89c56478229201a2f7/en/" + FIXTURE_NAME
 )
 FLEURS_COMMIT = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
+FIXTURE_SOURCE_COMMIT = "6e1c1eced6e68bb35b1f1d89c56478229201a2f7"
 PERSIAN_FIXTURE_NAME = "fleurs_fa_test.wav"
 PERSIAN_FIXTURE_MEMBER = "test/10039392309700583023.wav"
 PERSIAN_FIXTURE_SHA256 = "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d"
@@ -93,6 +94,9 @@ def main() -> int:
         ],
         cwd=ROOT,
         check=True,
+    )
+    upstream_lock = json.loads(
+        (ROOT / "native/upstream/tinyasr.lock.json").read_text()
     )
     output.mkdir(parents=True, exist_ok=True)
     for destination_name, (git_path, compressed_hash, raw_hash) in ASSETS.items():
@@ -200,6 +204,55 @@ def main() -> int:
             source_path.read_bytes(),
             fixture["sha256"],
         )
+
+    benchmark_manifest = {
+        "schemaVersion": 1,
+        "runtime": {
+            "repository": "dkaraush/tinyasr",
+            "revision": UPSTREAM_COMMIT,
+            "apiVersion": 10,
+            "license": upstream_lock["runtime"]["license"],
+            "sourceChecksums": {
+                entry["path"]: entry["sha256"]
+                for entry in upstream_lock["sourceFiles"]
+            },
+            "patches": upstream_lock["localPatches"],
+        },
+        "model": {
+            "repository": "dkaraush/tinyasr",
+            "revision": UPSTREAM_COMMIT,
+            "artifacts": {
+                name: {
+                    "file": name,
+                    "sourcePath": source_path,
+                    "sourceSha256": source_hash,
+                    "installedSha256": installed_hash,
+                    "licenseEvidence": upstream_lock["models"][
+                        "recognizer" if name == "recognizer.tzf" else "vad"
+                    ]["licenseEvidence"],
+                }
+                for name, (source_path, source_hash, installed_hash) in ASSETS.items()
+            },
+        },
+        "audio": {
+            "file": FIXTURE_NAME,
+            "sha256": FIXTURE_SHA256,
+            "license": "CC-BY-4.0",
+            "attribution": "Google FLEURS; Conneau et al. (2022)",
+            "fixtureRepository": "podscripter-project/test-fixtures",
+            "fixtureRevision": FIXTURE_SOURCE_COMMIT,
+            "datasetRepository": "google/fleurs",
+            "datasetRevision": FLEURS_COMMIT,
+        },
+    }
+    manifest_path = output / "benchmark-fixture-manifest.json"
+    manifest_contents = json.dumps(benchmark_manifest, indent=2, sort_keys=True) + "\n"
+    if manifest_path.exists() and manifest_path.read_text() != manifest_contents:
+        raise FileExistsError(
+            f"Refusing to replace different benchmark fixture manifest: {manifest_path}"
+        )
+    if not manifest_path.exists():
+        manifest_path.write_text(manifest_contents)
 
     print(
         "Provisioned pinned TinyASR API 10, TinyLID and TinyPar models with English/Persian FLEURS "

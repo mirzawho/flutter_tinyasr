@@ -8,16 +8,16 @@ Each platform is first-class. Track evidence independently; a result in one colu
 
 | Platform | Planned | Build | Runtime/inference | Emulator/simulator | Browser | Physical device |
 | --- | --- | --- | --- | --- | --- | --- |
-| Android | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
-| iOS | Yes | Not verified | Not verified | Not verified | N/A | Not verified |
-| macOS | Yes | Not verified | Not verified | N/A | N/A | Not verified |
+| Android | Yes | Open PR #45 head `44d7627`: ARM64/x86_64 candidates and APK/AAB packages built; exact-head hosted Flutter, Linux, Web/Wasm and Windows checks passed | Public selected-file transcription, worker inference, cancellation and repeated lifecycle smoke passed on an ARM64 API 36 emulator candidate | ARM64 API 36 Google APIs AVD, 4 KiB page size | N/A | Not verified; 16 KiB runtime and x86_64 emulator checks remain open |
+| iOS | Yes | Open PR #46 head `9165c07`: device ARM64 and simulator candidates built against an older main; rebuild before current-main acceptance | Not verified | iPhone 17 Pro / iOS 26.5 app startup only; no native inference | N/A | Not verified |
+| macOS | Yes | Local arm64 candidate built with Xcode 27.3; open PR #65 hosted runner attempt did not execute a workflow step | Local candidate passed native worker/inference and clean-consumer checks on macOS arm64 | N/A | N/A | Not verified |
 | Windows | Yes | Server 2022 x86_64 candidate built; 39 C API exports and system DLL dependencies verified | Server 2022 x86_64 clean consumer passed real inference and lifecycle smoke | N/A | N/A | Not verified |
 | Linux | Yes | Ubuntu 22.04 x86_64 candidate built; 39 C API exports and `GLIBC_2.34` maximum verified | Ubuntu 22.04 x86_64 clean consumer passed real English inference, cancellation and model lifecycle | N/A | N/A | Not verified |
-| Web | Yes | Not verified | Not verified | N/A | Not verified | N/A |
+| Web | Yes | Clean consumer JavaScript and Dart Wasm builds at `/` and `/nested/`; candidate artifact/source inventory checked | Public model lifecycle and English/Persian one-shot/live inference passed; TinyLID, automatic selection, context, TinyPar and compressed format smoke passed | N/A | Chrome 159 on macOS arm64, Dart JavaScript and Dart Wasm | N/A |
 
 Build means artifact/link success. Runtime/inference is an executed target-runtime smoke or inference path and is not inferred from build success. Emulator/simulator, browser and physical-device runs are recorded in their own columns and remain distinct.
 
-The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify another distribution or architecture. Windows evidence applies only to Server 2022 build 20348 x86_64; it does not establish a Windows client minimum or ARM64 support. Minimum support versions, other native architectures, browser capabilities and format limits remain unset until their platform-specific proofs establish them. See the [distribution specification](specs/distribution.md).
+The recorded Linux evidence applies to Ubuntu 22.04 x86_64 and does not qualify another distribution or architecture. Windows evidence applies only to Server 2022 build 20348 x86_64; it does not establish a Windows client minimum or ARM64 support. Android and Apple candidates are open PR evidence and are not merged release evidence. No physical-device result is claimed. Minimum support versions, other native architectures, browser capabilities and format limits remain unset until their platform-specific proofs establish them. See the [distribution specification](specs/distribution.md), [Android candidate PR](https://github.com/mirzawho/flutter_tinyasr/pull/45), [Apple candidate PR](https://github.com/mirzawho/flutter_tinyasr/pull/46), and [macOS pipeline PR](https://github.com/mirzawho/flutter_tinyasr/pull/65).
 
 ## Delivery increments
 
