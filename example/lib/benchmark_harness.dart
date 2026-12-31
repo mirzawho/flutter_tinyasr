@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cross_file/cross_file.dart';
+import 'package:cross_file_platform_interface/cross_file_platform_interface.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
+
+/// Input form used for the measured recognizer and VAD model registration.
+enum BenchmarkModelLoadMode { filePath, memoryBytes }
 
 /// Inputs and provenance for one repeatable, caller-provisioned benchmark.
 ///
@@ -27,9 +32,11 @@ final class BenchmarkRequest {
     required Map<String, Object?> environment,
     required this.livePcm,
     required this.fastLivePcm,
+    this.modelLoadMode = BenchmarkModelLoadMode.filePath,
     this.language = 'en',
     this.sampleCount = 5,
     this.lifecycleCycles = 5,
+    this.longRecordingRepeats = 0,
     this.liveInputChunkInterval = const Duration(milliseconds: 20),
   }) : expectedSha256 = Map.unmodifiable(expectedSha256),
        modelSource = Map.unmodifiable(modelSource),
@@ -43,6 +50,9 @@ final class BenchmarkRequest {
       throw ArgumentError(
         'Benchmark lifecycle cycles must be between 1 and 1000.',
       );
+    }
+    if (longRecordingRepeats < 0 || longRecordingRepeats > 100) {
+      throw ArgumentError('Long recording repeats must be between 0 and 100.');
     }
     if (sdkCommit.isEmpty || modelRepository.isEmpty || modelRevision.isEmpty) {
       throw ArgumentError('Benchmark source identities must not be empty.');
@@ -94,6 +104,12 @@ final class BenchmarkRequest {
   /// Creates the same stream fixture without input pacing.
   final Stream<Uint8List> Function() fastLivePcm;
 
+  /// Whether model-load timing uses selected paths or memory-backed bytes.
+  ///
+  /// A memory-backed load includes reading both model inputs into memory and
+  /// registering them through the same public SDK API.
+  final BenchmarkModelLoadMode modelLoadMode;
+
   /// Explicit language used for each recognition workload.
   final String language;
 
@@ -102,6 +118,10 @@ final class BenchmarkRequest {
 
   /// Repeated unload and warmup cycles.
   final int lifecycleCycles;
+
+  /// Number of paced fixture repetitions in the optional long live stream.
+  /// Zero disables this workload.
+  final int longRecordingRepeats;
 
   /// Pacing interval between live PCM chunks; recorded in the result.
   final Duration liveInputChunkInterval;
@@ -202,6 +222,8 @@ final class BenchmarkReport {
     required this.runtimeAfterModelLoad,
     required this.runtimeAfter,
     required this.resourcesBefore,
+    required this.resourcesAfterModelLoad,
+    required this.resourcesAfterLongRecording,
     required this.resourcesAfterFastProducer,
     required this.resourcesAfterCancellation,
     required this.resourcesAfterFailure,
@@ -234,6 +256,12 @@ final class BenchmarkReport {
   /// Process/device measurements before measured workloads.
   final Map<String, Object?> resourcesBefore;
 
+  /// Process/device measurements immediately after model registration.
+  final Map<String, Object?> resourcesAfterModelLoad;
+
+  /// Measurements after the optional long stream, or null when it was omitted.
+  final Map<String, Object?>? resourcesAfterLongRecording;
+
   /// Lifecycle state after the unpaced producer completed or overflowed.
   final Map<String, Object?> resourcesAfterFastProducer;
 
@@ -253,7 +281,7 @@ final class BenchmarkReport {
   final List<BenchmarkSeries> series;
 
   Map<String, Object?> toJson() => {
-    'schemaVersion': 1,
+    'schemaVersion': 2,
     'measuredAt': measuredAt.toUtc().toIso8601String(),
     'configuration': configuration,
     'provenance': provenance,
@@ -265,6 +293,8 @@ final class BenchmarkReport {
     },
     'resources': {
       'before': resourcesBefore,
+      'afterModelLoad': resourcesAfterModelLoad,
+      'afterLongRecording': resourcesAfterLongRecording,
       'afterFastProducer': resourcesAfterFastProducer,
       'afterCancellation': resourcesAfterCancellation,
       'afterFailure': resourcesAfterFailure,
@@ -316,12 +346,32 @@ final class BenchmarkHarness {
       final resourcesBefore = _snapshotJson(await asr.monitor.snapshot());
 
       final registrationWatch = Stopwatch()..start();
-      model = await asr.model.load(
-        config.recognizer,
-        vad: config.vad,
-        id: config.modelId,
-      );
+      var recognizer = config.recognizer;
+      var vad = config.vad;
+      _BenchmarkMemoryXFile? memoryRecognizer;
+      _BenchmarkMemoryXFile? memoryVad;
+      try {
+        if (config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes) {
+          memoryRecognizer = _BenchmarkMemoryXFile(
+            await config.recognizer.readAsBytes(),
+            name: await config.recognizer.name() ?? 'recognizer',
+          );
+          recognizer = memoryRecognizer;
+          memoryVad = _BenchmarkMemoryXFile(
+            await config.vad.readAsBytes(),
+            name: await config.vad.name() ?? 'vad',
+          );
+          vad = memoryVad;
+        }
+        model = await asr.model.load(recognizer, vad: vad, id: config.modelId);
+      } finally {
+        await memoryRecognizer?.dispose();
+        await memoryVad?.dispose();
+      }
       final runtimeAfterModelLoad = _runtimeJson(await asr.runtime.info());
+      final resourcesAfterModelLoad = _snapshotJson(
+        await asr.monitor.snapshot(),
+      );
       series.add(
         BenchmarkSeries(
           name: 'model.loadAndInitialize',
@@ -437,6 +487,48 @@ final class BenchmarkHarness {
           )) {
         throw StateError(
           'Live benchmark ended without a final transcript update.',
+        );
+      }
+
+      Map<String, Object?>? resourcesAfterLongRecording;
+      if (config.longRecordingRepeats > 0) {
+        final longRecordingWatch = Stopwatch()..start();
+        int? longFirstUpdateMicros;
+        TranscriptUpdate? longFinalUpdate;
+        await for (final update in asr.transcribe.stream(
+          _repeatPacedPcm(config),
+          model: model,
+          language: config.language,
+        )) {
+          longFirstUpdateMicros ??= longRecordingWatch.elapsedMicroseconds;
+          if (update.isFinal) longFinalUpdate = update;
+        }
+        final finalUpdate = longFinalUpdate;
+        if (longFirstUpdateMicros == null || finalUpdate == null) {
+          throw StateError(
+            'Long-recording benchmark ended without a final update.',
+          );
+        }
+        series.add(
+          BenchmarkSeries(
+            name: 'live.longRecording',
+            samples: [
+              BenchmarkSample(
+                iteration: 0,
+                elapsedMicros: longRecordingWatch.elapsedMicroseconds,
+                audioMicros: finalUpdate.metrics?.audioDuration.inMicroseconds,
+                processingMicros:
+                    finalUpdate.metrics?.processingDuration.inMicroseconds,
+                inferenceMicros:
+                    finalUpdate.metrics?.inferenceDuration?.inMicroseconds,
+                realtimeFactor: finalUpdate.metrics?.realtimeFactor,
+                firstUpdateMicros: longFirstUpdateMicros,
+              ),
+            ],
+          ),
+        );
+        resourcesAfterLongRecording = _snapshotJson(
+          await asr.monitor.snapshot(),
         );
       }
 
@@ -605,6 +697,8 @@ final class BenchmarkHarness {
         configuration: {
           'sampleCount': config.sampleCount,
           'lifecycleCycles': config.lifecycleCycles,
+          'modelLoadMode': config.modelLoadMode.name,
+          'longRecordingRepeats': config.longRecordingRepeats,
           'initialWarmupRuns': 1,
           'modelLoadIncludesRuntimeStartup':
               runtimeBefore['state'] == 'notInitialized' &&
@@ -626,6 +720,11 @@ final class BenchmarkHarness {
           'fileWorkload':
               'same verified WAV, model handle, and explicit language',
           'fastLiveProducer': 'same PCM fixture from an unpaced iterable; bufferOverflow is an expected bounded outcome',
+          'longRecording': config.longRecordingRepeats == 0
+              ? null
+              : 'same paced PCM fixture repeated ${config.longRecordingRepeats} times in one live session',
+          'memoryMetricsScope':
+              'process and runtime-wide fields; never per-model allocation',
         },
         provenance: {
           'sdkCommit': config.sdkCommit,
@@ -653,6 +752,8 @@ final class BenchmarkHarness {
         runtimeAfterModelLoad: runtimeAfterModelLoad,
         runtimeAfter: runtimeAfter,
         resourcesBefore: resourcesBefore,
+        resourcesAfterModelLoad: resourcesAfterModelLoad,
+        resourcesAfterLongRecording: resourcesAfterLongRecording,
         resourcesAfterFastProducer: resourcesAfterFastProducer,
         resourcesAfterCancellation: resourcesAfterCancellation,
         resourcesAfterFailure: resourcesAfterFailure,
@@ -709,6 +810,75 @@ final class BenchmarkHarness {
       );
     }
     return samples;
+  }
+}
+
+/// Keeps the byte-backed model-load measurement available after cross_file
+/// removed its public `XFile.fromData` constructor. This adapter implements
+/// the same public XFile read contract without staging inputs to disk first.
+final class _BenchmarkMemoryXFile extends XFile {
+  // XFile has no public memory-backed constructor in cross_file 0.4.x.
+  _BenchmarkMemoryXFile(Uint8List bytes, {required String name})
+    // ignore: invalid_use_of_internal_member
+    : super(_BenchmarkMemoryPlatformFile(bytes, name));
+}
+
+final class _BenchmarkMemoryPlatformFile extends PlatformXFile {
+  _BenchmarkMemoryPlatformFile(Uint8List bytes, this._name)
+    : super(
+        PlatformXFileCreationParams(
+          uri: 'benchmark-memory://${identityHashCode(bytes)}',
+        ),
+      ) {
+    _bytes = bytes;
+  }
+
+  Uint8List? _bytes;
+  final String _name;
+
+  @override
+  Future<bool> exists() async => _bytes != null;
+
+  @override
+  Future<DateTime?> lastModified() async => null;
+
+  @override
+  Future<int?> length() async => _bytes?.length;
+
+  @override
+  Future<String?> name() async => _name;
+
+  @override
+  Stream<Uint8List> openRead([int? start, int? end]) async* {
+    final bytes = _requireBytes();
+    final first = start ?? 0;
+    final last = end ?? bytes.length;
+    yield Uint8List.sublistView(bytes, first, last);
+  }
+
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List.fromList(_requireBytes());
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) async =>
+      encoding.decode(_requireBytes());
+
+  @override
+  Future<void> dispose() async {
+    _bytes = null;
+  }
+
+  Uint8List _requireBytes() =>
+      _bytes ?? (throw StateError('The benchmark memory XFile was disposed.'));
+}
+
+Stream<Uint8List> _repeatPacedPcm(BenchmarkRequest request) async* {
+  for (
+    var repetition = 0;
+    repetition < request.longRecordingRepeats;
+    repetition++
+  ) {
+    yield* request.livePcm();
   }
 }
 

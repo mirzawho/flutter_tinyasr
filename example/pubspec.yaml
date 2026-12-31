@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   cross_file: ^0.4.1
+  cross_file_platform_interface: ^1.2.0
   flutter:
     sdk: flutter
   flutter_tinyasr:
@@ -15,7 +16,6 @@ dependencies:
   crypto: ^3.0.7
 
 dev_dependencies:
-  cross_file_platform_interface: ^1.2.0
   cross_file_web: ^1.1.1
   cross_file_io: ^1.0.0
   flutter_test:
