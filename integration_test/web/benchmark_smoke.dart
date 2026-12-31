@@ -212,7 +212,8 @@ Future<void> _runBenchmark() async {
             .convert(utf8.encode(finalUpdate.text))
             .toString();
         _expect(
-          liveTranscriptHash == null || liveTranscriptHash == currentTranscriptHash,
+          liveTranscriptHash == null ||
+              liveTranscriptHash == currentTranscriptHash,
           'Repeated live benchmark transcripts differed.',
         );
         liveTranscriptHash = currentTranscriptHash;
