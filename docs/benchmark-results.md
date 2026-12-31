@@ -304,7 +304,7 @@ Raw per-process snapshots and the summary JSON are under
 
 ## Native worker PCM transfer copy reduction — 2027-01-01
 
-Candidate `f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863`
+Candidate `ec8669d6100061431683acfd5be10af76fb89cdcea8575aaa7ebb6fcbf88abf6`
 removes an explicit `Float32List.fromList` before each of four
 `TransferableTypedData.fromList` calls in the native worker (language detection,
 one-shot PCM, live session push, and recognition push). The worker still

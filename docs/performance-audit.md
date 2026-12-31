@@ -739,7 +739,7 @@ On the updated Issue #70 worktree, flutter analyze --no-pub passed, the focused 
 
 ## Issue #74 — native PCM worker transfer copies
 
-Candidate `f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863`
+Candidate `ec8669d6100061431683acfd5be10af76fb89cdcea8575aaa7ebb6fcbf88abf6`
 removes an explicit `Float32List.fromList` from the four PCM messages sent by
 `NativeWorkerClient`: TinyLID detection (`lib/src/runtime/native/native_worker.dart:309-315`),
 one-shot PCM transcription (`:367-379`), live-session pushes (`:520-528`), and

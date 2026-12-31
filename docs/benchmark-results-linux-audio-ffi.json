@@ -33,7 +33,7 @@
     ]
   },
   "candidate": {
-    "sdkCommit": "f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863",
+    "sdkCommit": "ec8669d6100061431683acfd5be10af76fb89cdcea8575aaa7ebb6fcbf88abf6",
     "rawReports": [
       "candidate-native-1x-a.json",
       "candidate-native-1x-b.json",
