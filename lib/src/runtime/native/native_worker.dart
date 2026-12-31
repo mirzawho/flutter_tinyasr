@@ -310,7 +310,7 @@ final class NativeWorkerClient {
       'detectLanguage',
       arguments: {
         'modelId': model._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
         if (candidates != null) 'candidates': candidates.join(','),
       },
     );
@@ -372,9 +372,7 @@ final class NativeWorkerClient {
   }) async {
     _checkModel(model);
     if (cancellation?.isCancelled ?? false) _throwCancelled();
-    final transfer = TransferableTypedData.fromList([
-      Float32List.fromList(pcm),
-    ]);
+    final transfer = TransferableTypedData.fromList([pcm]);
     final request = _request(
       'transcribePcm',
       arguments: {'modelId': model._id, 'language': language, 'pcm': transfer},
@@ -523,7 +521,7 @@ final class NativeWorkerClient {
       'pushLiveSession',
       arguments: {
         'sessionId': session._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
       },
       activeModelId: session._modelId,
     );
@@ -584,7 +582,7 @@ final class NativeWorkerClient {
       'pushRecognition',
       arguments: {
         'recognitionId': recognition._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
       },
       activeModelId: recognition._modelId,
     );
