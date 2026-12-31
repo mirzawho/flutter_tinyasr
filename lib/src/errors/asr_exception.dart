@@ -61,13 +61,76 @@ enum AsrExceptionCode {
   nativeError,
 }
 
+/// The bounded origin category for an input or transfer overflow.
+enum AsrDiagnosticStage {
+  livePcmQueue,
+  autoLanguageHold,
+  encodedInputLimit,
+  decodedInputLimit,
+  nativeRequestLimit,
+  webRequestLimit,
+  workerDecodeLimit,
+}
+
+/// Numeric queue context safe to include in local diagnostics.
+///
+/// This contains byte/sample counts only; never input, transcript, or caller
+/// supplied identifiers. Unobservable fields remain null.
+final class AsrDiagnosticData {
+  const AsrDiagnosticData({
+    required this.stage,
+    this.inputBytes,
+    this.pendingRawBytes,
+    this.pendingNormalizedSamples,
+    this.inFlightBytes,
+    this.inFlightSamples,
+    this.acceptedSamples,
+    this.consumedSamples,
+    this.queueHighWaterSamples,
+    this.interArrival,
+    this.inFlightDuration,
+    this.completedPushCount,
+    this.completedPushTotal,
+    this.completedPushMax,
+    this.normalizedSamples,
+    this.rejectedSamples,
+    this.pauseCount,
+    this.resumeCount,
+    this.recentChunkBytes,
+    this.chunkSizeHistogram,
+    this.interArrivalHistogram,
+  });
+
+  final AsrDiagnosticStage stage;
+  final int? inputBytes;
+  final int? pendingRawBytes;
+  final int? pendingNormalizedSamples;
+  final int? inFlightBytes;
+  final int? inFlightSamples;
+  final int? acceptedSamples;
+  final int? consumedSamples;
+  final int? queueHighWaterSamples;
+  final Duration? interArrival;
+  final Duration? inFlightDuration;
+  final int? completedPushCount;
+  final Duration? completedPushTotal;
+  final Duration? completedPushMax;
+  final int? normalizedSamples;
+  final int? rejectedSamples;
+  final int? pauseCount;
+  final int? resumeCount;
+  final List<int>? recentChunkBytes;
+  final List<int>? chunkSizeHistogram;
+  final List<int>? interArrivalHistogram;
+}
+
 /// An SDK failure with a stable [code] and a human-readable [message].
 ///
 /// Callers should branch on [code], not parse [message]. [cause] is optional
 /// diagnostic detail and may contain platform-specific information.
 final class AsrException implements Exception {
   /// Creates a typed SDK exception.
-  const AsrException(this.code, this.message, {this.cause});
+  const AsrException(this.code, this.message, {this.cause, this.diagnostic});
 
   /// Stable failure category suitable for application recovery logic.
   final AsrExceptionCode code;
@@ -77,6 +140,9 @@ final class AsrException implements Exception {
 
   /// Optional underlying failure, when the backend can provide one.
   final Object? cause;
+
+  /// Optional safe numeric context for local diagnostics.
+  final AsrDiagnosticData? diagnostic;
 
   @override
   String toString() => 'AsrException(${code.name}): $message';

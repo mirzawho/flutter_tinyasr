@@ -402,9 +402,13 @@ final class _NativeWorker {
       );
     }
     if (encoded.length > 16 * 1024 * 1024) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Encoded audio is over the 16 MiB complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.encodedInputLimit,
+          inputBytes: encoded.length,
+        ),
       );
     }
     _checkCancelled(requestId);
@@ -442,6 +446,9 @@ final class _NativeWorker {
           -3 => const AsrException(
             AsrExceptionCode.bufferOverflow,
             'Encoded audio is over the decoder size or duration limit.',
+            diagnostic: AsrDiagnosticData(
+              stage: AsrDiagnosticStage.workerDecodeLimit,
+            ),
           ),
           _ => const AsrException(
             AsrExceptionCode.invalidAudio,

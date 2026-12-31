@@ -47,10 +47,22 @@ final class PcmStreamAudioSource extends AudioSource {
     required this.sampleRate,
     required this.channels,
     required this.encoding,
+    this.diagnosticsEnabled = false,
+    this.diagnosticsListenerActive,
   });
 
   final Stream<Uint8List> chunks;
   final int sampleRate;
   final int channels;
   final PcmEncoding encoding;
+
+  /// Enables bounded queue counters for the local opt-in diagnostics stream.
+  final bool diagnosticsEnabled;
+
+  /// Optional live subscriber check for stopping instrumentation on cancel.
+  final bool Function()? diagnosticsListenerActive;
+
+  /// Whether local diagnostics should be collected at this instant.
+  bool get collectDiagnostics =>
+      diagnosticsEnabled || (diagnosticsListenerActive?.call() ?? false);
 }

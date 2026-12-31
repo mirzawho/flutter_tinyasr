@@ -1,3 +1,6 @@
+import '../errors/asr_exception.dart'
+    show AsrDiagnosticData, AsrDiagnosticStage;
+
 import 'package:flutter/foundation.dart';
 
 /// Severity assigned to a local SDK log event.
@@ -65,6 +68,7 @@ enum AsrLogEventCode {
   taskFailed,
   disposeStarted,
   droppedEvents,
+  bufferOverflow,
 }
 
 /// A bounded, redacted event emitted by the SDK's local log stream.
@@ -85,6 +89,27 @@ final class AsrLogEvent {
     this.errorCode,
     this.duration,
     this.droppedCount,
+    this.diagnosticStage,
+    this.inputBytes,
+    this.pendingRawBytes,
+    this.pendingNormalizedSamples,
+    this.inFlightBytes,
+    this.inFlightSamples,
+    this.acceptedSamples,
+    this.consumedSamples,
+    this.queueHighWaterSamples,
+    this.interArrival,
+    this.inFlightDuration,
+    this.completedPushCount,
+    this.completedPushTotal,
+    this.completedPushMax,
+    this.normalizedSamples,
+    this.rejectedSamples,
+    this.pauseCount,
+    this.resumeCount,
+    this.recentChunkBytes,
+    this.chunkSizeHistogram,
+    this.interArrivalHistogram,
   });
 
   /// Time at which the event was recorded.
@@ -119,4 +144,69 @@ final class AsrLogEvent {
 
   /// Number of events omitted before a `droppedEvents` record, when non-null.
   final int? droppedCount;
+
+  /// Stable originating stage for a bounded overflow diagnostic.
+  final AsrDiagnosticStage? diagnosticStage;
+
+  /// Safe numeric queue/input context. These fields never contain user data.
+  final int? inputBytes;
+  final int? pendingRawBytes;
+  final int? pendingNormalizedSamples;
+  final int? inFlightBytes;
+  final int? inFlightSamples;
+  final int? acceptedSamples;
+  final int? consumedSamples;
+  final int? queueHighWaterSamples;
+  final Duration? interArrival;
+  final Duration? inFlightDuration;
+  final int? completedPushCount;
+  final Duration? completedPushTotal;
+  final Duration? completedPushMax;
+  final int? normalizedSamples;
+  final int? rejectedSamples;
+  final int? pauseCount;
+  final int? resumeCount;
+  final List<int>? recentChunkBytes;
+  final List<int>? chunkSizeHistogram;
+  final List<int>? interArrivalHistogram;
+
+  /// Compatibility helper for constructing a typed event from safe details.
+  static AsrLogEvent overflow({
+    required DateTime timestamp,
+    required AsrLogComponent component,
+    required String operationId,
+    required String? modelId,
+    required String? backend,
+    required AsrDiagnosticData data,
+  }) => AsrLogEvent(
+    timestamp: timestamp,
+    level: AsrLogLevel.error,
+    component: component,
+    eventCode: AsrLogEventCode.bufferOverflow,
+    operationId: operationId,
+    modelId: modelId,
+    backend: backend,
+    errorCode: 'bufferOverflow',
+    diagnosticStage: data.stage,
+    inputBytes: data.inputBytes,
+    pendingRawBytes: data.pendingRawBytes,
+    pendingNormalizedSamples: data.pendingNormalizedSamples,
+    inFlightBytes: data.inFlightBytes,
+    inFlightSamples: data.inFlightSamples,
+    acceptedSamples: data.acceptedSamples,
+    consumedSamples: data.consumedSamples,
+    queueHighWaterSamples: data.queueHighWaterSamples,
+    interArrival: data.interArrival,
+    inFlightDuration: data.inFlightDuration,
+    completedPushCount: data.completedPushCount,
+    completedPushTotal: data.completedPushTotal,
+    completedPushMax: data.completedPushMax,
+    normalizedSamples: data.normalizedSamples,
+    rejectedSamples: data.rejectedSamples,
+    pauseCount: data.pauseCount,
+    resumeCount: data.resumeCount,
+    recentChunkBytes: data.recentChunkBytes,
+    chunkSizeHistogram: data.chunkSizeHistogram,
+    interArrivalHistogram: data.interArrivalHistogram,
+  );
 }

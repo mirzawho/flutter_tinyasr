@@ -1230,6 +1230,7 @@ final class TranscriptionNamespace {
             sampleRate: sampleRate,
             channels: channels,
             encoding: encoding,
+            diagnosticsListenerActive: () => _diagnostics.hasListeners,
           );
           if (language == 'auto') {
             return _trackTranscriptionStream(
@@ -1366,24 +1367,40 @@ final class TranscriptionNamespace {
       if (changed != null && !changed.isCompleted) changed.complete();
     }
 
-    int estimateNormalizedSamples(Uint8List bytes) {
+    int estimateNormalizedSampleCount(int byteCount) {
       final currentFormat = format;
       final inputSamplesPerSecond =
           currentFormat.sampleRate * currentFormat.frameBytes;
-      return (bytes.length * normalizedPcmSampleRate +
+      return (byteCount * normalizedPcmSampleRate +
                   inputSamplesPerSecond -
                   1) ~/
               inputSamplesPerSecond +
           1;
     }
 
+    int estimateNormalizedSamples(Uint8List bytes) =>
+        estimateNormalizedSampleCount(bytes.length);
+
     void enqueueBroadcastInput(Uint8List bytes) {
       if (bytes.isEmpty || inputDone || cancelled) return;
       final estimatedSamples = estimateNormalizedSamples(bytes);
       if (bufferedInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
-        inputError = const AsrException(
+        inputError = AsrException(
           AsrExceptionCode.bufferOverflow,
           'Live PCM exceeded the two-second normalized input queue while TinyLID was detecting language.',
+          diagnostic: AsrDiagnosticData(
+            stage: AsrDiagnosticStage.autoLanguageHold,
+            inputBytes: bytes.length,
+            pendingRawBytes:
+                prefixBytes +
+                bufferedBroadcastInput.fold<int>(
+                  0,
+                  (sum, chunk) => sum + chunk.length,
+                ),
+            pendingNormalizedSamples:
+                bufferedInputSamples +
+                estimateNormalizedSampleCount(prefixBytes),
+          ),
         );
         inputErrorStack = StackTrace.current;
         inputDone = true;

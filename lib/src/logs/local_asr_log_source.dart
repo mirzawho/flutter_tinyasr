@@ -140,6 +140,26 @@ final class AsrDiagnostics {
   String _operationId() =>
       'op-${(++_nextOperation).toString().padLeft(6, '0')}';
 
+  void _emitOverflow({
+    required Object error,
+    required AsrLogComponent component,
+    required String operationId,
+    required String? modelId,
+    required String? backend,
+  }) {
+    if (error is! AsrException || error.diagnostic == null) return;
+    _source.emit(
+      AsrLogEvent.overflow(
+        timestamp: DateTime.now().toUtc(),
+        component: component,
+        operationId: operationId,
+        modelId: modelId,
+        backend: backend,
+        data: error.diagnostic!,
+      ),
+    );
+  }
+
   void emit({
     required AsrLogComponent component,
     required AsrLogEventCode eventCode,
@@ -197,6 +217,13 @@ final class AsrDiagnostics {
       );
       return value;
     } on Object catch (error) {
+      _emitOverflow(
+        error: error,
+        component: component,
+        operationId: operationId,
+        modelId: modelId,
+        backend: backend,
+      );
       final cancelled =
           error is AsrException && error.code == AsrExceptionCode.cancelled;
       emit(
@@ -254,6 +281,13 @@ final class AsrDiagnostics {
       ended = true;
       final cancelled =
           error is AsrException && error.code == AsrExceptionCode.cancelled;
+      _emitOverflow(
+        error: error,
+        component: component,
+        operationId: operationId,
+        modelId: modelId,
+        backend: backend,
+      );
       emit(
         component: component,
         eventCode: cancelled
