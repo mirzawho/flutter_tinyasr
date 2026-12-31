@@ -91,10 +91,12 @@ final class AsrLogEvent {
     this.droppedCount,
     this.diagnosticStage,
     this.inputBytes,
+    this.limitSamples,
     this.pendingRawBytes,
     this.pendingNormalizedSamples,
     this.inFlightBytes,
     this.inFlightSamples,
+    this.inFlightInputSampleEstimate,
     this.acceptedSampleEstimate,
     this.consumedSamples,
     this.queueHighWaterSamples,
@@ -153,6 +155,7 @@ final class AsrLogEvent {
 
   /// Safe numeric queue/input context. These fields never contain user data.
   final int? inputBytes;
+  final int? limitSamples;
   final int? pendingRawBytes;
 
   /// Queue-admission estimate of normalized samples still pending.
@@ -163,6 +166,7 @@ final class AsrLogEvent {
 
   /// Actual normalized samples in the request currently in flight.
   final int? inFlightSamples;
+  final int? inFlightInputSampleEstimate;
 
   /// Queue-admission estimate accepted so far.
   final int? acceptedSampleEstimate;
@@ -217,10 +221,12 @@ final class AsrLogEvent {
     errorCode: 'bufferOverflow',
     diagnosticStage: data.stage,
     inputBytes: data.inputBytes,
+    limitSamples: data.limitSamples,
     pendingRawBytes: data.pendingRawBytes,
     pendingNormalizedSamples: data.pendingNormalizedSamples,
     inFlightBytes: data.inFlightBytes,
     inFlightSamples: data.inFlightSamples,
+    inFlightInputSampleEstimate: data.inFlightInputSampleEstimate,
     acceptedSampleEstimate: data.acceptedSampleEstimate,
     consumedSamples: data.consumedSamples,
     queueHighWaterSamples: data.queueHighWaterSamples,

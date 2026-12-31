@@ -552,7 +552,7 @@ Future<void> _runPublicModelLifecycleSmoke(
       _status('running', 'Running English live PCM inference.');
       final liveUpdates = await owner.transcribe
           .stream(
-            Stream<Uint8List>.value(pcmBytes),
+            _boundedPcmChunks(pcmBytes),
             model: model,
             language: 'en',
             sampleRate: 16000,
@@ -2106,6 +2106,14 @@ Future<Uint8List> _fetchBytes(Uri uri) async {
     throw StateError('Smoke fixture request failed (${response.status}).');
   final buffer = await response.arrayBuffer().toDart;
   return buffer.toDart.asUint8List();
+}
+
+Stream<Uint8List> _boundedPcmChunks(Uint8List pcmBytes) async* {
+  const maxChunkBytes = 32000 * 4;
+  for (var start = 0; start < pcmBytes.lengthInBytes; start += maxChunkBytes) {
+    final end = (start + maxChunkBytes).clamp(0, pcmBytes.lengthInBytes);
+    yield Uint8List.sublistView(pcmBytes, start, end);
+  }
 }
 
 Stream<Uint8List> _pacedPcmChunks(
