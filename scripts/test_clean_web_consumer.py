@@ -16,6 +16,7 @@ import shutil
 import socketserver
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -47,6 +48,20 @@ def _without_rust_tools(path: str) -> str:
             continue
         retained.append(entry)
     return os.pathsep.join(retained)
+
+
+def host_cpu_model() -> str | None:
+    if sys.platform == "darwin":
+        try:
+            value = subprocess.check_output(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                text=True,
+                timeout=5,
+            ).strip()
+            return value or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return platform.processor() or None
 
 
 def run(
@@ -648,6 +663,7 @@ def main() -> int:
                     "host": {
                         "platform": platform.platform(),
                         "architecture": platform.machine(),
+                        "cpuModel": host_cpu_model(),
                     },
                     "runs": benchmark_results,
                 },
