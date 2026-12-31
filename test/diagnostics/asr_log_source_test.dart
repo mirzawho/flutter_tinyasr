@@ -95,6 +95,9 @@ void main() {
                   inFlightBytes: 640,
                   inFlightSamples: 321,
                   acceptedSampleEstimate: 32100,
+                  normalizerStepCount: 2,
+                  normalizerStepTotal: Duration(microseconds: 30),
+                  normalizerStepMax: Duration(microseconds: 20),
                   consumedSamples: 321,
                   queueHighWaterSamples: 31779,
                   interArrival: Duration(milliseconds: 20),
@@ -114,6 +117,9 @@ void main() {
     expect(overflow.pendingRawBytes, 63360);
     expect(overflow.pendingNormalizedSamples, 31779);
     expect(overflow.acceptedSampleEstimate, 32100);
+    expect(overflow.normalizerStepCount, 2);
+    expect(overflow.normalizerStepTotal, const Duration(microseconds: 30));
+    expect(overflow.normalizerStepMax, const Duration(microseconds: 20));
     expect(overflow.inFlightSamples, 321);
     expect(overflow.operationId, isNotNull);
     expect(

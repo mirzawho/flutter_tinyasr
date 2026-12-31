@@ -103,6 +103,9 @@ final class AsrLogEvent {
     this.completedPushCount,
     this.completedPushTotal,
     this.completedPushMax,
+    this.normalizerStepCount,
+    this.normalizerStepTotal,
+    this.normalizerStepMax,
     this.normalizedSamples,
     this.rejectedSamples,
     this.pauseCount,
@@ -181,6 +184,11 @@ final class AsrLogEvent {
   final Duration? completedPushTotal;
   final Duration? completedPushMax;
 
+  /// Count, total wall duration, and maximum of normalizer iterator steps.
+  final int? normalizerStepCount;
+  final Duration? normalizerStepTotal;
+  final Duration? normalizerStepMax;
+
   /// Actual samples produced by normalization and admission estimate rejected.
   final int? normalizedSamples;
   final int? rejectedSamples;
@@ -221,6 +229,9 @@ final class AsrLogEvent {
     completedPushCount: data.completedPushCount,
     completedPushTotal: data.completedPushTotal,
     completedPushMax: data.completedPushMax,
+    normalizerStepCount: data.normalizerStepCount,
+    normalizerStepTotal: data.normalizerStepTotal,
+    normalizerStepMax: data.normalizerStepMax,
     normalizedSamples: data.normalizedSamples,
     rejectedSamples: data.rejectedSamples,
     pauseCount: data.pauseCount,

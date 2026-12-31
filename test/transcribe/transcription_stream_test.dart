@@ -343,6 +343,21 @@ void main() {
                 32000,
               )
               .having(
+                (error) => error.diagnostic?.normalizerStepCount,
+                'normalizer step count',
+                greaterThan(0),
+              )
+              .having(
+                (error) => error.diagnostic?.normalizerStepTotal,
+                'normalizer total wall time',
+                isA<Duration>(),
+              )
+              .having(
+                (error) => error.diagnostic?.normalizerStepMax,
+                'normalizer maximum wall time',
+                isA<Duration>(),
+              )
+              .having(
                 (error) => error.diagnostic?.rejectedSamples,
                 'rejected estimate',
                 321,

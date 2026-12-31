@@ -92,6 +92,9 @@ final class AsrDiagnosticData {
     this.completedPushCount,
     this.completedPushTotal,
     this.completedPushMax,
+    this.normalizerStepCount,
+    this.normalizerStepTotal,
+    this.normalizerStepMax,
     this.normalizedSamples,
     this.rejectedSamples,
     this.pauseCount,
@@ -137,6 +140,15 @@ final class AsrDiagnosticData {
 
   /// Maximum wall duration of a completed push request.
   final Duration? completedPushMax;
+
+  /// Synchronous PCM normalizer iterator steps observed before failure.
+  final int? normalizerStepCount;
+
+  /// Total wall time in normalizer iterator steps, excluding native push.
+  final Duration? normalizerStepTotal;
+
+  /// Maximum wall time of one normalizer iterator step.
+  final Duration? normalizerStepMax;
 
   /// Actual normalized samples produced by the PCM normalizer.
   final int? normalizedSamples;

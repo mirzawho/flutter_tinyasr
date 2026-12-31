@@ -331,6 +331,9 @@ final class _LivePcmTranscriptionStream {
   int _completedPushCount = 0;
   int _completedPushTotalMicros = 0;
   int _completedPushMaxMicros = 0;
+  int _normalizerStepCount = 0;
+  int _normalizerStepTotalMicros = 0;
+  int _normalizerStepMaxMicros = 0;
   int _normalizedSamples = 0;
   int _rejectedSamples = 0;
   int _pauseCount = 0;
@@ -505,6 +508,15 @@ final class _LivePcmTranscriptionStream {
             completedPushMax: source.collectDiagnostics
                 ? Duration(microseconds: _completedPushMaxMicros)
                 : null,
+            normalizerStepCount: source.collectDiagnostics
+                ? _normalizerStepCount
+                : null,
+            normalizerStepTotal: source.collectDiagnostics
+                ? Duration(microseconds: _normalizerStepTotalMicros)
+                : null,
+            normalizerStepMax: source.collectDiagnostics
+                ? Duration(microseconds: _normalizerStepMaxMicros)
+                : null,
             normalizedSamples: source.collectDiagnostics
                 ? _normalizedSamples
                 : null,
@@ -633,6 +645,13 @@ final class _LivePcmTranscriptionStream {
         final hasSamples = _currentPcmIterator!.moveNext();
         decode.stop();
         _processingMicros += decode.elapsedMicroseconds;
+        if (source.collectDiagnostics) {
+          _normalizerStepCount++;
+          _normalizerStepTotalMicros += decode.elapsedMicroseconds;
+          if (decode.elapsedMicroseconds > _normalizerStepMaxMicros) {
+            _normalizerStepMaxMicros = decode.elapsedMicroseconds;
+          }
+        }
         if (!hasSamples) {
           _currentPcmIterator = null;
           if (source.collectDiagnostics) {
