@@ -12,7 +12,6 @@ import math
 import os
 import platform
 import pathlib
-import signal
 import shutil
 import socketserver
 import struct
@@ -454,7 +453,6 @@ def run_browser_smoke(
                     stdout=log,
                     stderr=subprocess.STDOUT,
                     env=env,
-                    start_new_session=True,
                 )
                 try:
                     result = subprocess.run(
@@ -479,26 +477,25 @@ def run_browser_smoke(
                         print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
                     raise
         finally:
-            if process is not None:
+            try:
+                if process is not None and process.poll() is None:
+                    try:
+                        process.terminate()
+                    except ProcessLookupError:
+                        pass
                 try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    process.wait(timeout=10)
+                    if process is not None:
+                        process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     try:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        process.kill()
                     except ProcessLookupError:
                         pass
                     process.wait(timeout=10)
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            remove_temporary_tree(profile)
-            server.shutdown()
-            server_thread.join(timeout=5)
+            finally:
+                remove_temporary_tree(profile)
+                server.shutdown()
+                server_thread.join(timeout=5)
 
     expected_worker = f"{base}assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
     expected_wasm = f"{base}assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
