@@ -169,5 +169,40 @@
         }
       }
     }
+  },
+  "lifecycleEvidence": {
+    "rawFile": "candidate-lifecycle-100.json",
+    "sdkCommit": "c95df0745b5ebb78e06a3a9943a0d06669e2702045bfd860fdcee38485a8f007",
+    "modelSource": "memoryBytes",
+    "operation": "100 sequential model.unload + model.warmup cycles on the same loaded handle",
+    "cycleElapsedMicros": {
+      "count": 100,
+      "median": 357976,
+      "p95NearestRank": 385787,
+      "min": 339004,
+      "max": 425329
+    },
+    "processRssBytes": {
+      "beforeCycles": 289579008,
+      "afterCycles": 300687360,
+      "delta": 11108352,
+      "afterRemoval": 300707840
+    },
+    "trackedModels": {
+      "beforeCycles": 1,
+      "afterCycles": 1,
+      "afterRemoval": 0
+    },
+    "activeOperationsAfterCycles": 0,
+    "cgroup": {
+      "cpuMax": "200000 100000",
+      "cpuStat": "usage_usec 10802550496\nuser_usec 9231472185\nsystem_usec 1571078310\nnice_usec 10000\ncore_sched.force_idle_usec 0\nnr_periods 129885\nnr_throttled 10213\nthrottled_usec 340201405\nnr_bursts 0\nburst_usec 0",
+      "memoryMax": "5368709120",
+      "memoryCurrent": "4884549632",
+      "memoryPeak": "5387816960",
+      "memoryEvents": "low 0\nhigh 0\nmax 15270\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 2048",
+      "cpuPressure": "some avg10=1.35 avg60=0.48 avg300=0.54 total=344239509\nfull avg10=1.35 avg60=0.45 avg300=0.47 total=327940981",
+      "memoryPressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=4537054\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=4517387"
+    }
   }
 }

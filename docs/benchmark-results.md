@@ -283,6 +283,17 @@ while the defensive-copying constructor remains for caller-owned input. Hash
 verification, content-addressed installation and atomic manifest publication
 remain in place.
 
+A separate current-candidate public-API benchmark ran 100 sequential
+model.unload / model.warmup cycles on one loaded bytes-backed model.
+All 100 cycles completed (median 357.95 ms, nearest-rank p95 385.79 ms,
+range 339.00–425.33 ms). The tracked model count stayed at one and active
+operations were zero after the loop; removing the registration returned the
+tracked model count to zero. Process RSS rose 11.1 MB over the loop and stayed
+near that value after removal. This is one constrained-Pod run, not proof of
+no leak or a per-model memory value; allocator retention and process-wide
+inference work remain possible. The raw report records the full lifecycle and
+cgroup snapshot.
+
 This is a measured, bounded alternative for removing avoidable copies; it is
 not incremental gzip decompression. The decoder still produces a full installed
 model buffer, so compressed and decoded representations may coexist. Web
