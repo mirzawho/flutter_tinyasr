@@ -382,7 +382,7 @@ Future<void> _runBenchmark() async {
   } on Object catch (error) {
     _status(
       'fail',
-      'Browser benchmark failed during $stage (${error.runtimeType}).',
+      'Browser benchmark failed during $stage (${error.runtimeType}): $error',
     );
   }
 }
