@@ -28,6 +28,16 @@ def main() -> int:
     baseline = args.base.strip()
     if not baseline or any(c.isspace() for c in baseline):
         parser.error("--base must be one commit identifier")
+    # Earlier CI validation scripts may import sibling helpers and leave Python
+    # bytecode under this ignored-as-runtime-output directory. Remove only those
+    # generated .pyc files so the clean-checkout guard sees source changes only.
+    bytecode = ROOT / "scripts" / "__pycache__"
+    if bytecode.is_dir():
+        for path in bytecode.glob("*.pyc"):
+            path.unlink()
+        if not any(bytecode.iterdir()):
+            bytecode.rmdir()
+
     candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     status = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
     if status:
