@@ -241,3 +241,52 @@ This host is an Intel Xeon E5-2670 v2 with AVX but no AVX2; source contains runt
 A separate two-instance scratch lifecycle check ran two 5.64 s lowCpu streams concurrently at two native threads per model: both completed with the same 14-word output hash, about 7.38 s aggregate wall and 9.75 s process CPU. Each instance reported zero active operations/sessions afterward. One subsequent stream was cancelled after its first update; the instance returned to zero active operations/sessions and then completed a recovery stream. Both models and recognizers were awaited through unload/dispose. Process task counts rose from 12 before model load to 14 after load/use and 13 after recovery; these include VM/worker threads and do not prove exact native pool thread attribution. This is an isolated scratch test, not production SDK behavior. Full sanitized measurement rows are in the JSON evidence file linked below.
 
 **Decision:** retain the one-thread production default and make no runtime or public API change. Two threads lowered native service wall on these clips but spent materially more CPU, did not materially shorten paced end-to-end time and have unmeasured mobile power/thermal impact. Keep device policy and sustained mobile qualification with #32/#51/#22. The specific Android `bufferOverflow` API path remains unclassified. Sanitized rows and environment data are in [benchmark-results-linux-native-threading.json](benchmark-results-linux-native-threading.json); per-call traces and scratch instrumentation remain at `/workspace/reports/performance-audit/issue72/`.
+## Native model download and managed-install memory — 2027-01-01
+
+A paired source-level and process-level probe compared SDK baseline
+`cce0af653141d8b3c767f336225f96c863728f20c890f1b4ea5bb448e96b587f` with
+candidate `cbcd681594eef501f8a8c288bc141f7fb022b01cfd1ae09219f5c121fb1d7ee3`.
+Both used Flutter 3.47.9 / Dart 3.13.7 in the Debian 13.7 AMD64 k3s Pod
+(cgroup CPU quota 2 CPUs, memory limit 5 GiB). Three independent fresh test
+processes per revision streamed the same pinned upstream gzip artifact through
+the production downloader and atomically installed it through
+`NativeModelStorage`. The test client read the local pinned compressed file;
+these timings do not measure Internet transport.
+
+The exact GPL-3.0-or-later fixture was 30,111,631 compressed bytes
+(SHA-256 `026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411`)
+and 34,619,127 installed bytes (SHA-256
+`35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8`).
+
+| Process RSS delta from pre-download to | Baseline median (range), n=3 | Candidate median (range), n=3 |
+| --- | ---: | ---: |
+| After verified download/decompression | 122.71 MB (121.67–130.36) | 83.94 MB (83.46–91.03) |
+| After atomic install | 127.58 MB (126.52–135.18) | 118.86 MB (118.35–126.02) |
+| Process high-water RSS | 161.46 MB (160.44–168.99) | 152.56 MB (152.31–159.69) |
+
+The after-download median fell by 38.77 MB, close to the 34.62 MB installed
+payload, consistent with removing the full decoded-buffer clone formerly made
+by `DownloadedModelArtifact`. Final RSS delta and process high-water medians
+were 8.72 MB and 8.90 MB lower. These are process-wide RSS observations from
+three runs per revision, not per-model allocation counts or significance claims.
+The 5-GiB Pod also had unrelated cgroup memory usage; RSS is not cgroup memory.
+Download/install timings varied substantially (baseline download median 2.85 s,
+candidate 3.02 s; install medians 1.19 s and 1.39 s), so no speed improvement is
+claimed.
+
+The candidate also streams memory-backed BYOM `XFile.openRead()` chunks to an
+SDK-owned staged file, avoiding `readAsBytes()` and its model-sized duplicate;
+the test uses small reused source views and asserts that `readAsBytes()` is
+never called and caller bytes remain unchanged. Internal catalog/custom
+verified buffers transfer ownership into managed storage without another clone,
+while the defensive-copying constructor remains for caller-owned input. Hash
+verification, content-addressed installation and atomic manifest publication
+remain in place.
+
+This is a measured, bounded alternative for removing avoidable copies; it is
+not incremental gzip decompression. The decoder still produces a full installed
+model buffer, so compressed and decoded representations may coexist. Web
+storage is unchanged and remains governed by its separate platform interface.
+Raw per-process snapshots and the summary JSON are under
+`/workspace/reports/performance-audit/issue73/`; the tracked measurements are in
+[benchmark-results-linux-model-memory.json](benchmark-results-linux-model-memory.json).

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "title": "Native managed model download and install memory probe",
+  "environment": {
+    "os": "Debian 13.7",
+    "architecture": "x86_64",
+    "flutter": "3.47.9",
+    "dart": "3.13.7",
+    "cpuMax": "200000 100000",
+    "memoryMaxBytes": 5368709120,
+    "method": "Each measurement ran in a fresh Flutter test process in the existing k3s workspace. A local streamed HTTP test client fed the exact pinned gzip model through the production downloader into NativeModelStorage; no external network timing is included.",
+    "sampleCountPerRevision": 3
+  },
+  "fixture": {
+    "sourceSha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+    "sourceBytes": 30111631,
+    "installedSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    "installedBytes": 34619127,
+    "license": "GPL-3.0-or-later; pinned upstream model"
+  },
+  "baseline": {
+    "sdkCommit": "cce0af653141d8b3c767f336225f96c863728f20c890f1b4ea5bb448e96b587f",
+    "mode": "defensive copies"
+  },
+  "candidate": {
+    "sdkCommit": "cbcd681594eef501f8a8c288bc141f7fb022b01cfd1ae09219f5c121fb1d7ee3",
+    "mode": "SDK-owned buffers transferred; memory-backed XFiles staged by stream"
+  },
+  "measurements": {
+    "baseline": {
+      "runs": [
+        {
+          "rawFile": "managed-install-baseline.json",
+          "downloadMicros": 2845551,
+          "installMicros": 1192629,
+          "rssAfterDownloadDeltaBytes": 130363392,
+          "rssAfterInstallDeltaBytes": 135176192,
+          "processHighWaterDeltaBytes": 168992768
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat.json",
+          "downloadMicros": 5510598,
+          "installMicros": 1131992,
+          "rssAfterDownloadDeltaBytes": 122707968,
+          "rssAfterInstallDeltaBytes": 127578112,
+          "processHighWaterDeltaBytes": 161456128
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat2.json",
+          "downloadMicros": 2711478,
+          "installMicros": 2512219,
+          "rssAfterDownloadDeltaBytes": 121667584,
+          "rssAfterInstallDeltaBytes": 126517248,
+          "processHighWaterDeltaBytes": 160440320
+        }
+      ],
+      "summary": {
+        "downloadMicros": {
+          "median": 2845551,
+          "min": 2711478,
+          "max": 5510598
+        },
+        "installMicros": {
+          "median": 1192629,
+          "min": 1131992,
+          "max": 2512219
+        },
+        "rssAfterDownloadDeltaBytes": {
+          "median": 122707968,
+          "min": 121667584,
+          "max": 130363392
+        },
+        "rssAfterInstallDeltaBytes": {
+          "median": 127578112,
+          "min": 126517248,
+          "max": 135176192
+        },
+        "processHighWaterDeltaBytes": {
+          "median": 161456128,
+          "min": 160440320,
+          "max": 168992768
+        }
+      }
+    },
+    "candidate": {
+      "runs": [
+        {
+          "rawFile": "managed-install-candidate-committed.json",
+          "downloadMicros": 7113162,
+          "installMicros": 1169622,
+          "rssAfterDownloadDeltaBytes": 83456000,
+          "rssAfterInstallDeltaBytes": 118345728,
+          "processHighWaterDeltaBytes": 152305664
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat.json",
+          "downloadMicros": 2743768,
+          "installMicros": 2759838,
+          "rssAfterDownloadDeltaBytes": 91025408,
+          "rssAfterInstallDeltaBytes": 126017536,
+          "processHighWaterDeltaBytes": 159686656
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat2.json",
+          "downloadMicros": 3021293,
+          "installMicros": 1388470,
+          "rssAfterDownloadDeltaBytes": 83935232,
+          "rssAfterInstallDeltaBytes": 118861824,
+          "processHighWaterDeltaBytes": 152555520
+        }
+      ],
+      "summary": {
+        "downloadMicros": {
+          "median": 3021293,
+          "min": 2743768,
+          "max": 7113162
+        },
+        "installMicros": {
+          "median": 1388470,
+          "min": 1169622,
+          "max": 2759838
+        },
+        "rssAfterDownloadDeltaBytes": {
+          "median": 83935232,
+          "min": 83456000,
+          "max": 91025408
+        },
+        "rssAfterInstallDeltaBytes": {
+          "median": 118861824,
+          "min": 118345728,
+          "max": 126017536
+        },
+        "processHighWaterDeltaBytes": {
+          "median": 152555520,
+          "min": 152305664,
+          "max": 159686656
+        }
+      }
+    }
+  }
+}
