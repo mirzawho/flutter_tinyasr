@@ -1,0 +1,1127 @@
+{
+  "schemaVersion": 1,
+  "issue": 72,
+  "classification": "controlled Linux Pod experiments; no production implementation change",
+  "sdkCommit": "c916688d5878975213faac9ca83266a2fe33cf875b0f1743068e1ad149c45cad",
+  "upstream": {
+    "repository": "dkaraush/tinyasr",
+    "commit": "39021c5372df3d311c9968583c60331e03ab097b",
+    "apiVersion": 10
+  },
+  "artifact": {
+    "sha256": "4286d328878d5b0411222dcf4ce6b5c297841b7295c12d34e73872b33b0ba52a",
+    "build": "Ubuntu 22.04 x86_64; glibc 2.35 baseline; Rust 1.98.1; GCC 11.4.0; binutils 2.38; release x86_64-unknown-linux-gnu"
+  },
+  "environment": {
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "glibc": "2.41",
+    "architecture": "x86_64",
+    "cpu": "Intel Xeon E5-2670 v2 @ 2.50GHz (VMware visible)",
+    "logicalCpusVisible": 9,
+    "relevantFeatures": [
+      "SSE2",
+      "SSSE3",
+      "SSE4.1",
+      "SSE4.2",
+      "AVX",
+      "F16C"
+    ],
+    "cpuQuota": 2,
+    "memoryLimitBytes": 5368709120,
+    "cgroup": {
+      "cpuMax": "200000 100000",
+      "memoryMaxBytes": 5368709120,
+      "before": {
+        "usage_usec": 9404901216,
+        "nr_periods": 112905,
+        "nr_throttled": 9739,
+        "throttled_usec": 332542802,
+        "max": 15270,
+        "oom": 0,
+        "oom_kill": 0
+      },
+      "after": {
+        "usage_usec": 9475744863,
+        "nr_periods": 114177,
+        "nr_throttled": 9743,
+        "throttled_usec": 332559696,
+        "max": 15270,
+        "oom": 0,
+        "oom_kill": 0
+      },
+      "delta": {
+        "usage_usec": 70843647,
+        "nr_periods": 1272,
+        "nr_throttled": 4,
+        "throttled_usec": 16894,
+        "oom": 0,
+        "oom_kill": 0
+      }
+    },
+    "tools": {
+      "perf": false,
+      "strace": true,
+      "valgrind": false,
+      "pidstat": false,
+      "gnuTime": true,
+      "ps": true
+    }
+  },
+  "fixtures": {
+    "english": {
+      "dataset": "google/fleurs@70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "fixtureMirrorRevision": "6e1c1eced6e68bb35b1f1d89c56478229201a2f7",
+      "license": "CC-BY-4.0",
+      "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+      "durationSeconds": 5.64
+    },
+    "persian": {
+      "dataset": "google/fleurs@70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "member": "data/fa_ir/audio/test/10039392309700583023.wav",
+      "license": "CC-BY-4.0",
+      "fixtureSha256": "392a5bb8819cdc1c056ccd2e5d7edf19acdb6092fc6e2cd0a48b0843c21a619d",
+      "referenceRow": "1665",
+      "referenceTsvSha256": "2f96b4df444a63964e689db45ce9445c9759b41578d010a5f758dbd29b004579",
+      "durationSeconds": 16.98
+    }
+  },
+  "englishThreadLowCpuMatrix": {
+    "method": "5 repeated pairs per thread setting, same warm model and fixture; each pair runs false then true; chunk generator yields 640-byte s16le chunks with an awaited 20ms post-yield delay. Descriptive paired distributions, no population claim.",
+    "settings": {
+      "1": {
+        "false": {
+          "wallMicros": {
+            "n": 5,
+            "median": 6720614,
+            "min": 6686424,
+            "max": 7012905,
+            "p95": null,
+            "p99": null
+          },
+          "processingMicros": {
+            "n": 5,
+            "median": 3705113,
+            "min": 3592841,
+            "max": 3926592,
+            "p95": null,
+            "p99": null
+          },
+          "inferenceMicros": {
+            "n": 5,
+            "median": 3693137,
+            "min": 3577596,
+            "max": 3912998,
+            "p95": null,
+            "p99": null
+          },
+          "processCpuMicros": {
+            "n": 5,
+            "median": 4118173,
+            "min": 3976839,
+            "max": 4144238,
+            "p95": null,
+            "p99": null
+          },
+          "firstUpdateMicros": {
+            "n": 5,
+            "median": 323772,
+            "min": 320917,
+            "max": 397839,
+            "p95": null,
+            "p99": null
+          },
+          "samples": [
+            {
+              "pair": 0,
+              "lowCpu": false,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6744015,
+              "firstUpdateMicros": 397839,
+              "audioMicros": 5640000,
+              "processingMicros": 3605942,
+              "inferenceMicros": 3577596,
+              "realtimeFactor": 0.6393514184397164,
+              "speedMultiplier": 1.564085057385837,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4093281,
+              "processMemoryBeforeBytes": 202457088,
+              "processMemoryAfterBytes": 212078592,
+              "processPeakMemoryBytes": 228438016,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 1,
+              "lowCpu": false,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6720614,
+              "firstUpdateMicros": 326292,
+              "audioMicros": 5640000,
+              "processingMicros": 3592841,
+              "inferenceMicros": 3579083,
+              "realtimeFactor": 0.6370285460992908,
+              "speedMultiplier": 1.5697883652518996,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3976839,
+              "processMemoryBeforeBytes": 213692416,
+              "processMemoryAfterBytes": 217731072,
+              "processPeakMemoryBytes": 233746432,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 2,
+              "lowCpu": false,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6703660,
+              "firstUpdateMicros": 320917,
+              "audioMicros": 5640000,
+              "processingMicros": 3705113,
+              "inferenceMicros": 3693137,
+              "realtimeFactor": 0.6569349290780142,
+              "speedMultiplier": 1.5222207797710892,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4118173,
+              "processMemoryBeforeBytes": 233086976,
+              "processMemoryAfterBytes": 235417600,
+              "processPeakMemoryBytes": 237768704,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 3,
+              "lowCpu": false,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6686424,
+              "firstUpdateMicros": 321659,
+              "audioMicros": 5640000,
+              "processingMicros": 3723843,
+              "inferenceMicros": 3710291,
+              "realtimeFactor": 0.6602558510638298,
+              "speedMultiplier": 1.5145643895298484,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4142838,
+              "processMemoryBeforeBytes": 236490752,
+              "processMemoryAfterBytes": 240562176,
+              "processPeakMemoryBytes": 242982912,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 4,
+              "lowCpu": false,
+              "requestedNativeThreads": 1,
+              "wallMicros": 7012905,
+              "firstUpdateMicros": 323772,
+              "audioMicros": 5640000,
+              "processingMicros": 3926592,
+              "inferenceMicros": 3912998,
+              "realtimeFactor": 0.696204255319149,
+              "speedMultiplier": 1.4363600801916776,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4144238,
+              "processMemoryBeforeBytes": 241557504,
+              "processMemoryAfterBytes": 242819072,
+              "processPeakMemoryBytes": 245321728,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            }
+          ]
+        },
+        "true": {
+          "wallMicros": {
+            "n": 5,
+            "median": 6687437,
+            "min": 6630677,
+            "max": 6997410,
+            "p95": null,
+            "p99": null
+          },
+          "processingMicros": {
+            "n": 5,
+            "median": 3051319,
+            "min": 2941392,
+            "max": 3118895,
+            "p95": null,
+            "p99": null
+          },
+          "inferenceMicros": {
+            "n": 5,
+            "median": 3039471,
+            "min": 2929422,
+            "max": 3105665,
+            "p95": null,
+            "p99": null
+          },
+          "processCpuMicros": {
+            "n": 5,
+            "median": 3378514,
+            "min": 3285666,
+            "max": 3496684,
+            "p95": null,
+            "p99": null
+          },
+          "firstUpdateMicros": {
+            "n": 5,
+            "median": 322876,
+            "min": 319453,
+            "max": 323421,
+            "p95": null,
+            "p99": null
+          },
+          "samples": [
+            {
+              "pair": 0,
+              "lowCpu": true,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6687437,
+              "firstUpdateMicros": 323258,
+              "audioMicros": 5640000,
+              "processingMicros": 3051319,
+              "inferenceMicros": 3039471,
+              "realtimeFactor": 0.5410140070921986,
+              "speedMultiplier": 1.848380978848819,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3378514,
+              "processMemoryBeforeBytes": 212152320,
+              "processMemoryAfterBytes": 213692416,
+              "processPeakMemoryBytes": 229789696,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 1,
+              "lowCpu": true,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6981711,
+              "firstUpdateMicros": 323421,
+              "audioMicros": 5640000,
+              "processingMicros": 3092671,
+              "inferenceMicros": 3080670,
+              "realtimeFactor": 0.5483459219858157,
+              "speedMultiplier": 1.8236663389025212,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3480815,
+              "processMemoryBeforeBytes": 217804800,
+              "processMemoryAfterBytes": 232673280,
+              "processPeakMemoryBytes": 234713088,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 2,
+              "lowCpu": true,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6997410,
+              "firstUpdateMicros": 322876,
+              "audioMicros": 5640000,
+              "processingMicros": 3118895,
+              "inferenceMicros": 3105665,
+              "realtimeFactor": 0.5529955673758866,
+              "speedMultiplier": 1.8083327588777434,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3496684,
+              "processMemoryBeforeBytes": 235421696,
+              "processMemoryAfterBytes": 236490752,
+              "processPeakMemoryBytes": 238702592,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 3,
+              "lowCpu": true,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6635821,
+              "firstUpdateMicros": 320936,
+              "audioMicros": 5640000,
+              "processingMicros": 2941392,
+              "inferenceMicros": 2929422,
+              "realtimeFactor": 0.5215234042553192,
+              "speedMultiplier": 1.9174594885686775,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3285666,
+              "processMemoryBeforeBytes": 240562176,
+              "processMemoryAfterBytes": 241553408,
+              "processPeakMemoryBytes": 245104640,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 4,
+              "lowCpu": true,
+              "requestedNativeThreads": 1,
+              "wallMicros": 6630677,
+              "firstUpdateMicros": 319453,
+              "audioMicros": 5640000,
+              "processingMicros": 3026154,
+              "inferenceMicros": 3014084,
+              "realtimeFactor": 0.5365521276595745,
+              "speedMultiplier": 1.863751811705551,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3346015,
+              "processMemoryBeforeBytes": 242823168,
+              "processMemoryAfterBytes": 243875840,
+              "processPeakMemoryBytes": 246198272,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            }
+          ]
+        }
+      },
+      "2": {
+        "false": {
+          "wallMicros": {
+            "n": 5,
+            "median": 6548976,
+            "min": 6514806,
+            "max": 6834519,
+            "p95": null,
+            "p99": null
+          },
+          "processingMicros": {
+            "n": 5,
+            "median": 3221163,
+            "min": 3073377,
+            "max": 3242988,
+            "p95": null,
+            "p99": null
+          },
+          "inferenceMicros": {
+            "n": 5,
+            "median": 3196603,
+            "min": 3061668,
+            "max": 3228137,
+            "p95": null,
+            "p99": null
+          },
+          "processCpuMicros": {
+            "n": 5,
+            "median": 5629348,
+            "min": 5404833,
+            "max": 5709966,
+            "p95": null,
+            "p99": null
+          },
+          "firstUpdateMicros": {
+            "n": 5,
+            "median": 320294,
+            "min": 319982,
+            "max": 396302,
+            "p95": null,
+            "p99": null
+          },
+          "samples": [
+            {
+              "pair": 0,
+              "lowCpu": false,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6834519,
+              "firstUpdateMicros": 396302,
+              "audioMicros": 5640000,
+              "processingMicros": 3223123,
+              "inferenceMicros": 3196603,
+              "realtimeFactor": 0.5714757092198582,
+              "speedMultiplier": 1.7498556524215798,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 5709966,
+              "processMemoryBeforeBytes": 202006528,
+              "processMemoryAfterBytes": 214667264,
+              "processPeakMemoryBytes": 227532800,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 1,
+              "lowCpu": false,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6539951,
+              "firstUpdateMicros": 319982,
+              "audioMicros": 5640000,
+              "processingMicros": 3073377,
+              "inferenceMicros": 3061668,
+              "realtimeFactor": 0.544925,
+              "speedMultiplier": 1.83511492407212,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 5404833,
+              "processMemoryBeforeBytes": 216838144,
+              "processMemoryAfterBytes": 221335552,
+              "processPeakMemoryBytes": 233951232,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 2,
+              "lowCpu": false,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6514806,
+              "firstUpdateMicros": 320044,
+              "audioMicros": 5640000,
+              "processingMicros": 3221163,
+              "inferenceMicros": 3209422,
+              "realtimeFactor": 0.5711281914893618,
+              "speedMultiplier": 1.7509203973844227,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 5642008,
+              "processMemoryBeforeBytes": 222605312,
+              "processMemoryAfterBytes": 223416320,
+              "processPeakMemoryBytes": 236339200,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 3,
+              "lowCpu": false,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6548976,
+              "firstUpdateMicros": 320294,
+              "audioMicros": 5640000,
+              "processingMicros": 3206980,
+              "inferenceMicros": 3193998,
+              "realtimeFactor": 0.568613475177305,
+              "speedMultiplier": 1.7586639143368525,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 5629348,
+              "processMemoryBeforeBytes": 230076416,
+              "processMemoryAfterBytes": 231071744,
+              "processPeakMemoryBytes": 241086464,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 4,
+              "lowCpu": false,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6603999,
+              "firstUpdateMicros": 321073,
+              "audioMicros": 5640000,
+              "processingMicros": 3242988,
+              "inferenceMicros": 3228137,
+              "realtimeFactor": 0.5749978723404255,
+              "speedMultiplier": 1.7391368700716745,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 5470927,
+              "processMemoryBeforeBytes": 228708352,
+              "processMemoryAfterBytes": 236818432,
+              "processPeakMemoryBytes": 243576832,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            }
+          ]
+        },
+        "true": {
+          "wallMicros": {
+            "n": 5,
+            "median": 6401485,
+            "min": 6389649,
+            "max": 6405799,
+            "p95": null,
+            "p99": null
+          },
+          "processingMicros": {
+            "n": 5,
+            "median": 2174200,
+            "min": 2139662,
+            "max": 2257218,
+            "p95": null,
+            "p99": null
+          },
+          "inferenceMicros": {
+            "n": 5,
+            "median": 2159815,
+            "min": 2128397,
+            "max": 2244810,
+            "p95": null,
+            "p99": null
+          },
+          "processCpuMicros": {
+            "n": 5,
+            "median": 3950529,
+            "min": 3840125,
+            "max": 4143467,
+            "p95": null,
+            "p99": null
+          },
+          "firstUpdateMicros": {
+            "n": 5,
+            "median": 320829,
+            "min": 320680,
+            "max": 323412,
+            "p95": null,
+            "p99": null
+          },
+          "samples": [
+            {
+              "pair": 0,
+              "lowCpu": true,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6401485,
+              "firstUpdateMicros": 320829,
+              "audioMicros": 5640000,
+              "processingMicros": 2139662,
+              "inferenceMicros": 2128397,
+              "realtimeFactor": 0.379372695035461,
+              "speedMultiplier": 2.635930347877375,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3874160,
+              "processMemoryBeforeBytes": 214913024,
+              "processMemoryAfterBytes": 216838144,
+              "processPeakMemoryBytes": 229298176,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 1,
+              "lowCpu": true,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6405799,
+              "firstUpdateMicros": 320770,
+              "audioMicros": 5640000,
+              "processingMicros": 2257218,
+              "inferenceMicros": 2244810,
+              "realtimeFactor": 0.40021595744680855,
+              "speedMultiplier": 2.498650994277026,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4143467,
+              "processMemoryBeforeBytes": 221339648,
+              "processMemoryAfterBytes": 222605312,
+              "processPeakMemoryBytes": 236339200,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 2,
+              "lowCpu": true,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6404066,
+              "firstUpdateMicros": 322711,
+              "audioMicros": 5640000,
+              "processingMicros": 2174200,
+              "inferenceMicros": 2159815,
+              "realtimeFactor": 0.38549645390070925,
+              "speedMultiplier": 2.5940575843988594,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3950529,
+              "processMemoryBeforeBytes": 223416320,
+              "processMemoryAfterBytes": 230076416,
+              "processPeakMemoryBytes": 238723072,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 3,
+              "lowCpu": true,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6396051,
+              "firstUpdateMicros": 323412,
+              "audioMicros": 5640000,
+              "processingMicros": 2204085,
+              "inferenceMicros": 2188950,
+              "realtimeFactor": 0.39079521276595747,
+              "speedMultiplier": 2.558884979481281,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 4031301,
+              "processMemoryBeforeBytes": 231071744,
+              "processMemoryAfterBytes": 228708352,
+              "processPeakMemoryBytes": 243576832,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            },
+            {
+              "pair": 4,
+              "lowCpu": true,
+              "requestedNativeThreads": 2,
+              "wallMicros": 6389649,
+              "firstUpdateMicros": 320680,
+              "audioMicros": 5640000,
+              "processingMicros": 2153791,
+              "inferenceMicros": 2141444,
+              "realtimeFactor": 0.38187783687943266,
+              "speedMultiplier": 2.61863848442119,
+              "wordCount": 14,
+              "finalTextSha256": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+              "processCpuMicros": 3840125,
+              "processMemoryBeforeBytes": 236826624,
+              "processMemoryAfterBytes": 231792640,
+              "processPeakMemoryBytes": 245506048,
+              "activeOperationsAfter": 0,
+              "activeSessionsAfter": 0
+            }
+          ]
+        }
+      }
+    }
+  },
+  "sustainedLowCpu": {
+    "runs": {
+      "1": {
+        "audioDurationSeconds": 112.8,
+        "wallMicros": 119423264,
+        "processingMicros": 55038851,
+        "inferenceMicros": 54754798,
+        "processCpuMicros": 61659191,
+        "realtimeFactor": 0.4879330762411348,
+        "firstUpdateMicros": 388545,
+        "updateCount": 218,
+        "wordCount": 280,
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "finalTextSha256": "f27ecf35c496461de08f352f4ebc0597533baf5da54282d262b0b9d73cb8cef0",
+        "processMemoryBeforeBytes": 202334208,
+        "processMemoryAfterBytes": 242724864,
+        "processPeakMemoryBytes": 252461056
+      },
+      "2": {
+        "audioDurationSeconds": 112.8,
+        "wallMicros": 119635467,
+        "processingMicros": 43314424,
+        "inferenceMicros": 43028965,
+        "processCpuMicros": 78499477,
+        "realtimeFactor": 0.38399312056737595,
+        "firstUpdateMicros": 389641,
+        "updateCount": 207,
+        "wordCount": 280,
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "finalTextSha256": "f27ecf35c496461de08f352f4ebc0597533baf5da54282d262b0b9d73cb8cef0",
+        "processMemoryBeforeBytes": 201875456,
+        "processMemoryAfterBytes": 237334528,
+        "processPeakMemoryBytes": 249663488
+      }
+    },
+    "additionalSingleThreadFfiTiming": {
+      "calls": 353,
+      "audioSeconds": 112.8,
+      "pushSamplesPerCall": {
+        "n": 353,
+        "median": 5120,
+        "min": 2560,
+        "max": 5120,
+        "p95": 5120,
+        "p99": 5120
+      },
+      "prepareMicros": {
+        "n": 353,
+        "median": 28,
+        "min": 15,
+        "max": 945,
+        "p95": 46,
+        "p99": 176
+      },
+      "ffiMicros": {
+        "n": 353,
+        "median": 32255,
+        "min": 1904,
+        "max": 615811,
+        "p95": 532435,
+        "p99": 580416
+      },
+      "decodeMicros": {
+        "n": 353,
+        "median": 74,
+        "min": 49,
+        "max": 1249,
+        "p95": 239,
+        "p99": 460
+      },
+      "workerMicros": {
+        "n": 353,
+        "median": 32569,
+        "min": 6515,
+        "max": 616242,
+        "p95": 532748,
+        "p99": 580817
+      },
+      "finishMicros": {
+        "ffi": 590829,
+        "decode": 107,
+        "worker": 591286
+      }
+    }
+  },
+  "persian": {
+    "method": "One 16.98-second clip per cell, same model/fixture and 640-byte s16le chunks. WER/CER normalization below. One clip does not establish language-wide quality.",
+    "normalization": "NFC; map Arabic yeh/kaf to Persian; replace ZWNJ with space; remove combining marks; remove punctuation/symbols as spaces; map Persian/Arabic digits to ASCII; collapse whitespace; casefold.",
+    "runs": [
+      {
+        "requestedNativeThreads": 1,
+        "lowCpu": false,
+        "wallMicros": 19217101,
+        "processingMicros": 10519886,
+        "inferenceMicros": 10469179,
+        "processCpuMicros": 11697850,
+        "firstUpdateMicros": 393954,
+        "updateCount": 29,
+        "wordCount": 29,
+        "finalTextSha256": "85adabcce4e2d1a8978fe3a1dd7c32261b305e209b70146bd0725a93616b07b5",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "referenceWordCount": 30,
+        "wordErrors": 0,
+        "WER": 0.0,
+        "referenceCharacterCount": 136,
+        "characterErrors": 0,
+        "CER": 0.0
+      },
+      {
+        "requestedNativeThreads": 1,
+        "lowCpu": true,
+        "wallMicros": 18606643,
+        "processingMicros": 7645614,
+        "inferenceMicros": 7610152,
+        "processCpuMicros": 8566913,
+        "firstUpdateMicros": 320120,
+        "updateCount": 25,
+        "wordCount": 29,
+        "finalTextSha256": "85adabcce4e2d1a8978fe3a1dd7c32261b305e209b70146bd0725a93616b07b5",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "referenceWordCount": 30,
+        "wordErrors": 0,
+        "WER": 0.0,
+        "referenceCharacterCount": 136,
+        "characterErrors": 0,
+        "CER": 0.0
+      },
+      {
+        "requestedNativeThreads": 2,
+        "lowCpu": false,
+        "wallMicros": 18182728,
+        "processingMicros": 8832160,
+        "inferenceMicros": 8779038,
+        "processCpuMicros": 15660114,
+        "firstUpdateMicros": 387608,
+        "updateCount": 26,
+        "wordCount": 29,
+        "finalTextSha256": "85adabcce4e2d1a8978fe3a1dd7c32261b305e209b70146bd0725a93616b07b5",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "referenceWordCount": 30,
+        "wordErrors": 0,
+        "WER": 0.0,
+        "referenceCharacterCount": 136,
+        "characterErrors": 0,
+        "CER": 0.0
+      },
+      {
+        "requestedNativeThreads": 2,
+        "lowCpu": true,
+        "wallMicros": 18922611,
+        "processingMicros": 6659891,
+        "inferenceMicros": 6618435,
+        "processCpuMicros": 11506734,
+        "firstUpdateMicros": 321621,
+        "updateCount": 27,
+        "wordCount": 29,
+        "finalTextSha256": "85adabcce4e2d1a8978fe3a1dd7c32261b305e209b70146bd0725a93616b07b5",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0,
+        "referenceWordCount": 30,
+        "wordErrors": 0,
+        "WER": 0.0,
+        "referenceCharacterCount": 136,
+        "characterErrors": 0,
+        "CER": 0.0
+      }
+    ],
+    "ffiProbe": [
+      {
+        "threads": 1,
+        "lowCpu": false,
+        "pushCalls": 54,
+        "workerPcmSamples": {
+          "sum": 271680,
+          "min": 320,
+          "max": 5120
+        },
+        "phaseDistributionMicros": {
+          "prepareMicros": {
+            "n": 54,
+            "median": 28.5,
+            "min": 15,
+            "max": 956,
+            "p95": 45,
+            "p99": null
+          },
+          "ffiMicros": {
+            "n": 54,
+            "median": 33194.5,
+            "min": 6,
+            "max": 1380874,
+            "p95": 1102742,
+            "p99": null
+          },
+          "decodeMicros": {
+            "n": 54,
+            "median": 81.0,
+            "min": 40,
+            "max": 1313,
+            "p95": 791,
+            "p99": null
+          },
+          "workerMicros": {
+            "n": 54,
+            "median": 33610.0,
+            "min": 169,
+            "max": 1381509,
+            "p95": 1103413,
+            "p99": null
+          }
+        },
+        "phaseSumsMicros": {
+          "prepareMicros": 2476,
+          "ffiMicros": 10399595,
+          "decodeMicros": 13119,
+          "workerMicros": 10432544
+        },
+        "finishMicros": {
+          "finishFfiMicros": 255936,
+          "finishDecodeMicros": 87,
+          "finishWorkerMicros": 256383
+        },
+        "publicInferenceMicros": 10753393
+      },
+      {
+        "threads": 1,
+        "lowCpu": true,
+        "pushCalls": 54,
+        "workerPcmSamples": {
+          "sum": 271680,
+          "min": 320,
+          "max": 5120
+        },
+        "phaseDistributionMicros": {
+          "prepareMicros": {
+            "n": 54,
+            "median": 31.5,
+            "min": 17,
+            "max": 125,
+            "p95": 79,
+            "p99": null
+          },
+          "ffiMicros": {
+            "n": 54,
+            "median": 32908.0,
+            "min": 4,
+            "max": 1545529,
+            "p95": 815133,
+            "p99": null
+          },
+          "decodeMicros": {
+            "n": 54,
+            "median": 54.5,
+            "min": 18,
+            "max": 881,
+            "p95": 255,
+            "p99": null
+          },
+          "workerMicros": {
+            "n": 54,
+            "median": 33175.5,
+            "min": 94,
+            "max": 1546661,
+            "p95": 815605,
+            "p99": null
+          }
+        },
+        "phaseSumsMicros": {
+          "prepareMicros": 1941,
+          "ffiMicros": 7535588,
+          "decodeMicros": 6525,
+          "workerMicros": 7555547
+        },
+        "finishMicros": {
+          "finishFfiMicros": 339211,
+          "finishDecodeMicros": 54,
+          "finishWorkerMicros": 339393
+        },
+        "publicInferenceMicros": 7961807
+      },
+      {
+        "threads": 2,
+        "lowCpu": false,
+        "pushCalls": 54,
+        "workerPcmSamples": {
+          "sum": 271680,
+          "min": 320,
+          "max": 5120
+        },
+        "phaseDistributionMicros": {
+          "prepareMicros": {
+            "n": 54,
+            "median": 28.0,
+            "min": 16,
+            "max": 1031,
+            "p95": 88,
+            "p99": null
+          },
+          "ffiMicros": {
+            "n": 54,
+            "median": 27355.0,
+            "min": 7,
+            "max": 834446,
+            "p95": 687078,
+            "p99": null
+          },
+          "decodeMicros": {
+            "n": 54,
+            "median": 74.0,
+            "min": 38,
+            "max": 1449,
+            "p95": 750,
+            "p99": null
+          },
+          "workerMicros": {
+            "n": 54,
+            "median": 27732.0,
+            "min": 249,
+            "max": 834965,
+            "p95": 688884,
+            "p99": null
+          }
+        },
+        "phaseSumsMicros": {
+          "prepareMicros": 2862,
+          "ffiMicros": 8326865,
+          "decodeMicros": 13305,
+          "workerMicros": 8360577
+        },
+        "finishMicros": {
+          "finishFfiMicros": 186199,
+          "finishDecodeMicros": 77,
+          "finishWorkerMicros": 186672
+        },
+        "publicInferenceMicros": 8613315
+      },
+      {
+        "threads": 2,
+        "lowCpu": true,
+        "pushCalls": 54,
+        "workerPcmSamples": {
+          "sum": 271680,
+          "min": 320,
+          "max": 5120
+        },
+        "phaseDistributionMicros": {
+          "prepareMicros": {
+            "n": 54,
+            "median": 36.0,
+            "min": 16,
+            "max": 123,
+            "p95": 50,
+            "p99": null
+          },
+          "ffiMicros": {
+            "n": 54,
+            "median": 26230.0,
+            "min": 4,
+            "max": 806555,
+            "p95": 599516,
+            "p99": null
+          },
+          "decodeMicros": {
+            "n": 54,
+            "median": 58.0,
+            "min": 23,
+            "max": 369,
+            "p95": 295,
+            "p99": null
+          },
+          "workerMicros": {
+            "n": 54,
+            "median": 26559.0,
+            "min": 111,
+            "max": 806962,
+            "p95": 600043,
+            "p99": null
+          }
+        },
+        "phaseSumsMicros": {
+          "prepareMicros": 1953,
+          "ffiMicros": 6338640,
+          "decodeMicros": 5778,
+          "workerMicros": 6355997
+        },
+        "finishMicros": {
+          "finishFfiMicros": 185705,
+          "finishDecodeMicros": 77,
+          "finishWorkerMicros": 185905
+        },
+        "publicInferenceMicros": 6591141
+      }
+    ]
+  },
+  "interpretation": {
+    "measured": "Two requested native threads reduced processing/inference wall time in these English and Persian clips but increased process-wide CPU time. Paced 5.64-second English end-to-end time changed only slightly. lowCpu reduced measured processing and process CPU in both short-matrix thread settings. The 112.8-second lowCpu run completed in both settings without overflow and left zero active operations/sessions; the 2-thread run had lower processing RTF, higher process CPU and fewer updates, with the same final hash on that clip.",
+    "sourceConfirmed": "Models defaults to one caller thread. set_threads(N) creates a per-model pool with N-1 workers plus the caller, starts workers lazily, and serializes parallel steps per model. The SDK native recognizer worker does not call tinyasr_set_threads. lowCpu selects greedy beam 1 for intermediate full-context refreshes, doubles periodic refresh interval and changes adaptive refresh gap. x86 runtime dispatch detects AVX/AVX2/AVX-512 at runtime; this host exposes AVX but not AVX2. Portable target flags remain x86-64 baseline. ARM NEON/dotprod/i8mm and Wasm SIMD128 are source paths only here.",
+    "notEstablished": "No physical mobile thermal or power behavior, no ARM execution, no AVX2/AVX-512 hardware evidence, no broad accuracy guarantee. FFI timings are wall time and include native result JSON serialization. Rust internal VAD/stream encoder/refresh/full beam phases are not separately sampled because perf is unavailable; a slow session_push call cannot be attributed to one of those stages from these data."
+  },
+  "rawEvidencePath": "/workspace/reports/performance-audit/issue72/",
+  "multiInstanceAndLifecycle": {
+    "method": "Two FlutterASR instances, each loading the same licensed model and VAD under isolated scratch native thread setting 2; both 5.64s streams ran concurrently, then one instance cancelled a subsequent stream after first update, verified recovery with another completed stream, and both instances were unloaded/disposed.",
+    "processThreadsBeforeLoad": 12,
+    "processThreadsAfterLoadBeforeUse": 14,
+    "processThreadsAfterConcurrentStreams": 14,
+    "concurrentWallMicros": 7381756,
+    "processCpuMicros": 9753188,
+    "concurrentResults": [
+      {
+        "wallMicros": 7378631,
+        "firstUpdateMicros": 403347,
+        "updates": 12,
+        "wordCount": 14,
+        "finalHash": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0
+      },
+      {
+        "wallMicros": 7156570,
+        "firstUpdateMicros": 391268,
+        "updates": 11,
+        "wordCount": 14,
+        "finalHash": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+        "activeOperationsAfter": 0,
+        "activeSessionsAfter": 0
+      }
+    ],
+    "activeAfterConcurrentStreams": {
+      "first": 0,
+      "firstSessions": 0,
+      "second": 0,
+      "secondSessions": 0
+    },
+    "afterCancellation": {
+      "activeOperations": 0,
+      "activeSessions": 0
+    },
+    "recoveryResult": {
+      "wallMicros": 6491650,
+      "firstUpdateMicros": 323026,
+      "updates": 13,
+      "wordCount": 14,
+      "finalHash": "e1e80c3ef21014cf4dca1a220ce6de41c0d7654980259c4e1aaeb93771e067bd",
+      "activeOperationsAfter": 0,
+      "activeSessionsAfter": 0
+    },
+    "processThreadsAfterRecovery": 13,
+    "cleanupEvidence": "flutter test passed after awaited unload/dispose of both models and both FlutterASR instances; /proc task counts include Dart VM and worker threads and do not identify pool threads individually."
+  }
+}
