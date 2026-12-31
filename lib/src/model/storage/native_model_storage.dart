@@ -32,14 +32,30 @@ final class NativeModelArtifactInput {
     required this.sha256,
     required Uint8List bytes,
     this.descriptor,
-  }) : _bytes = Uint8List.fromList(bytes);
+  }) : _bytes = Uint8List.fromList(bytes),
+       _returnsOwnedBytes = false;
+
+  /// Accepts an SDK-owned buffer whose ownership is transferred to storage.
+  ///
+  /// The caller must not read or modify [bytes] after this call. External
+  /// caller-owned model inputs continue to use the defensive-copying default
+  /// constructor.
+  NativeModelArtifactInput.fromOwnedBytes({
+    required this.name,
+    required this.sha256,
+    required Uint8List bytes,
+    this.descriptor,
+  }) : _bytes = bytes,
+       _returnsOwnedBytes = true;
 
   final String name;
   final String sha256;
   final Uint8List _bytes;
+  final bool _returnsOwnedBytes;
   final AsrModelArtifact? descriptor;
 
-  Uint8List get bytes => Uint8List.fromList(_bytes);
+  Uint8List get bytes =>
+      _returnsOwnedBytes ? _bytes : Uint8List.fromList(_bytes);
 }
 
 @immutable

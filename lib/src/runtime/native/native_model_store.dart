@@ -1112,7 +1112,7 @@ final class NativeModelStore extends ModelStore {
           languages: catalogEntry.languages,
           artifacts: [
             for (final (binding, downloaded) in downloads)
-              NativeModelArtifactInput(
+              NativeModelArtifactInput.fromOwnedBytes(
                 name: binding.installName,
                 sha256: downloaded.installedSha256,
                 bytes: downloaded.bytes,
@@ -1228,7 +1228,7 @@ final class NativeModelStore extends ModelStore {
           languages: const [],
           artifacts: [
             for (final artifact in downloaded)
-              NativeModelArtifactInput(
+              NativeModelArtifactInput.fromOwnedBytes(
                 name: artifact.descriptor.name,
                 sha256: artifact.installedSha256,
                 bytes: artifact.bytes,
