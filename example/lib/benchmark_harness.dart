@@ -359,7 +359,14 @@ final class BenchmarkHarness {
               name: await config.vad.name() ?? 'vad',
             )
           : config.vad;
-      model = await asr.model.load(recognizer, vad: vad, id: config.modelId);
+      try {
+        model = await asr.model.load(recognizer, vad: vad, id: config.modelId);
+      } finally {
+        if (config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes) {
+          await recognizer.dispose();
+          await vad.dispose();
+        }
+      }
       final runtimeAfterModelLoad = _runtimeJson(await asr.runtime.info());
       final resourcesAfterModelLoad = _snapshotJson(
         await asr.monitor.snapshot(),
@@ -816,41 +823,52 @@ final class _BenchmarkMemoryXFile extends XFile {
 }
 
 final class _BenchmarkMemoryPlatformFile extends PlatformXFile {
-  _BenchmarkMemoryPlatformFile(this._bytes, this._name)
+  _BenchmarkMemoryPlatformFile(Uint8List bytes, this._name)
     : super(
         PlatformXFileCreationParams(
-          uri: 'benchmark-memory://${identityHashCode(_bytes)}',
+          uri: 'benchmark-memory://${identityHashCode(bytes)}',
         ),
-      );
+      ) {
+    _bytes = bytes;
+  }
 
-  final Uint8List _bytes;
+  Uint8List? _bytes;
   final String _name;
 
   @override
-  Future<bool> exists() async => true;
+  Future<bool> exists() async => _bytes != null;
 
   @override
   Future<DateTime?> lastModified() async => null;
 
   @override
-  Future<int?> length() async => _bytes.length;
+  Future<int?> length() async => _bytes?.length;
 
   @override
   Future<String?> name() async => _name;
 
   @override
   Stream<Uint8List> openRead([int? start, int? end]) async* {
+    final bytes = _requireBytes();
     final first = start ?? 0;
-    final last = end ?? _bytes.length;
-    yield Uint8List.sublistView(_bytes, first, last);
+    final last = end ?? bytes.length;
+    yield Uint8List.sublistView(bytes, first, last);
   }
 
   @override
-  Future<Uint8List> readAsBytes() async => Uint8List.fromList(_bytes);
+  Future<Uint8List> readAsBytes() async => Uint8List.fromList(_requireBytes());
 
   @override
   Future<String> readAsString({Encoding encoding = utf8}) async =>
-      encoding.decode(_bytes);
+      encoding.decode(_requireBytes());
+
+  @override
+  Future<void> dispose() async {
+    _bytes = null;
+  }
+
+  Uint8List _requireBytes() =>
+      _bytes ?? (throw StateError('The benchmark memory XFile was disposed.'));
 }
 
 Stream<Uint8List> _repeatPacedPcm(BenchmarkRequest request) async* {
