@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "title": "Native managed model download and install memory probe",
+  "environment": {
+    "os": "Debian 13.7",
+    "architecture": "x86_64",
+    "flutter": "3.47.9",
+    "dart": "3.13.7",
+    "cpuMax": "200000 100000",
+    "memoryMaxBytes": 5368709120,
+    "method": "Each measurement ran in a fresh Flutter test process in the existing k3s workspace. A local streamed HTTP test client fed the exact pinned gzip model through the production downloader into NativeModelStorage; no external network timing is included.",
+    "sampleCountPerRevision": 5
+  },
+  "fixture": {
+    "sourceSha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+    "sourceBytes": 30111631,
+    "installedSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    "installedBytes": 34619127,
+    "license": "GPL-3.0-or-later; pinned upstream model"
+  },
+  "baseline": {
+    "sdkCommit": "cce0af653141d8b3c767f336225f96c863728f20c890f1b4ea5bb448e96b587f",
+    "mode": "defensive copies"
+  },
+  "candidate": {
+    "sdkCommit": "cbcd681594eef501f8a8c288bc141f7fb022b01cfd1ae09219f5c121fb1d7ee3",
+    "mode": "SDK-owned buffers transferred; memory-backed XFiles staged by stream"
+  },
+  "measurements": {
+    "baseline": {
+      "runs": [
+        {
+          "rawFile": "managed-install-baseline.json",
+          "downloadMicros": 2845551,
+          "installMicros": 1192629,
+          "rssAfterDownloadDeltaBytes": 130363392,
+          "rssAfterInstallDeltaBytes": 135176192,
+          "processHighWaterDeltaBytes": 168992768
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat.json",
+          "downloadMicros": 5510598,
+          "installMicros": 1131992,
+          "rssAfterDownloadDeltaBytes": 122707968,
+          "rssAfterInstallDeltaBytes": 127578112,
+          "processHighWaterDeltaBytes": 161456128
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat2.json",
+          "downloadMicros": 2711478,
+          "installMicros": 2512219,
+          "rssAfterDownloadDeltaBytes": 121667584,
+          "rssAfterInstallDeltaBytes": 126517248,
+          "processHighWaterDeltaBytes": 160440320
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat3.json",
+          "downloadMicros": 2634355,
+          "installMicros": 1166017,
+          "rssAfterDownloadDeltaBytes": 124465152,
+          "rssAfterInstallDeltaBytes": 129277952,
+          "processHighWaterDeltaBytes": 163172352
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat4.json",
+          "downloadMicros": 3153265,
+          "installMicros": 1461376,
+          "rssAfterDownloadDeltaBytes": 118603776,
+          "rssAfterInstallDeltaBytes": 123392000,
+          "processHighWaterDeltaBytes": 157503488
+        }
+      ],
+      "summary": {
+        "downloadMicros": {
+          "median": 2845551,
+          "min": 2634355,
+          "max": 5510598
+        },
+        "installMicros": {
+          "median": 1192629,
+          "min": 1131992,
+          "max": 2512219
+        },
+        "rssAfterDownloadDeltaBytes": {
+          "median": 122707968,
+          "min": 118603776,
+          "max": 130363392
+        },
+        "rssAfterInstallDeltaBytes": {
+          "median": 127578112,
+          "min": 123392000,
+          "max": 135176192
+        },
+        "processHighWaterDeltaBytes": {
+          "median": 161456128,
+          "min": 157503488,
+          "max": 168992768
+        }
+      }
+    },
+    "candidate": {
+      "runs": [
+        {
+          "rawFile": "managed-install-candidate-committed.json",
+          "downloadMicros": 7113162,
+          "installMicros": 1169622,
+          "rssAfterDownloadDeltaBytes": 83456000,
+          "rssAfterInstallDeltaBytes": 118345728,
+          "processHighWaterDeltaBytes": 152305664
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat.json",
+          "downloadMicros": 2743768,
+          "installMicros": 2759838,
+          "rssAfterDownloadDeltaBytes": 91025408,
+          "rssAfterInstallDeltaBytes": 126017536,
+          "processHighWaterDeltaBytes": 159686656
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat2.json",
+          "downloadMicros": 3021293,
+          "installMicros": 1388470,
+          "rssAfterDownloadDeltaBytes": 83935232,
+          "rssAfterInstallDeltaBytes": 118861824,
+          "processHighWaterDeltaBytes": 152555520
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat3.json",
+          "downloadMicros": 6666795,
+          "installMicros": 2593033,
+          "rssAfterDownloadDeltaBytes": 85925888,
+          "rssAfterInstallDeltaBytes": 120795136,
+          "processHighWaterDeltaBytes": 154894336
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat4.json",
+          "downloadMicros": 2596424,
+          "installMicros": 1110089,
+          "rssAfterDownloadDeltaBytes": 96919552,
+          "rssAfterInstallDeltaBytes": 131833856,
+          "processHighWaterDeltaBytes": 165683200
+        }
+      ],
+      "summary": {
+        "downloadMicros": {
+          "median": 3021293,
+          "min": 2596424,
+          "max": 7113162
+        },
+        "installMicros": {
+          "median": 1388470,
+          "min": 1110089,
+          "max": 2759838
+        },
+        "rssAfterDownloadDeltaBytes": {
+          "median": 85925888,
+          "min": 83456000,
+          "max": 96919552
+        },
+        "rssAfterInstallDeltaBytes": {
+          "median": 120795136,
+          "min": 118345728,
+          "max": 131833856
+        },
+        "processHighWaterDeltaBytes": {
+          "median": 154894336,
+          "min": 152305664,
+          "max": 165683200
+        }
+      }
+    }
+  },
+  "lifecycleEvidence": {
+    "rawFile": "candidate-lifecycle-100.json",
+    "sdkCommit": "c95df0745b5ebb78e06a3a9943a0d06669e2702045bfd860fdcee38485a8f007",
+    "modelSource": "memoryBytes",
+    "operation": "100 sequential model.unload + model.warmup cycles on the same loaded handle",
+    "cycleElapsedMicros": {
+      "count": 100,
+      "median": 357976,
+      "p95NearestRank": 385787,
+      "min": 339004,
+      "max": 425329
+    },
+    "processRssBytes": {
+      "beforeCycles": 289579008,
+      "afterCycles": 300687360,
+      "delta": 11108352,
+      "afterRemoval": 300707840
+    },
+    "trackedModels": {
+      "beforeCycles": 1,
+      "afterCycles": 1,
+      "afterRemoval": 0
+    },
+    "activeOperationsAfterCycles": 0,
+    "cgroup": {
+      "cpuMax": "200000 100000",
+      "cpuStat": "usage_usec 10802550496\nuser_usec 9231472185\nsystem_usec 1571078310\nnice_usec 10000\ncore_sched.force_idle_usec 0\nnr_periods 129885\nnr_throttled 10213\nthrottled_usec 340201405\nnr_bursts 0\nburst_usec 0",
+      "memoryMax": "5368709120",
+      "memoryCurrent": "4884549632",
+      "memoryPeak": "5387816960",
+      "memoryEvents": "low 0\nhigh 0\nmax 15270\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 2048",
+      "cpuPressure": "some avg10=1.35 avg60=0.48 avg300=0.54 total=344239509\nfull avg10=1.35 avg60=0.45 avg300=0.47 total=327940981",
+      "memoryPressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=4537054\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=4517387"
+    }
+  }
+}
