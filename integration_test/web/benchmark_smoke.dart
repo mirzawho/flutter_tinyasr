@@ -186,24 +186,49 @@ Future<void> _runBenchmark() async {
       );
 
       stage = 'measuring live streaming';
-      final liveWatch = Stopwatch()..start();
-      final live = await asr.transcribe
-          .stream(
-            _pacedPcmChunks(pcmBytes),
-            model: model,
-            language: 'en',
-            sampleRate: 16000,
-            channels: 1,
-            encoding: PcmEncoding.f32le,
-            lowCpu: true,
-          )
-          .toList();
-      final liveWallMicros = liveWatch.elapsedMicroseconds;
-      final finalUpdate = live.where((update) => update.isFinal).single;
-      _expect(
-        finalUpdate.text.isNotEmpty,
-        'Browser live benchmark returned no final text.',
-      );
+      final liveSamples = <Map<String, Object?>>[];
+      final liveWallSamples = <int>[];
+      String? liveTranscriptHash;
+      for (var sample = 0; sample < 5; sample++) {
+        final liveWatch = Stopwatch()..start();
+        final live = await asr.transcribe
+            .stream(
+              _pacedPcmChunks(pcmBytes),
+              model: model,
+              language: 'en',
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.f32le,
+              lowCpu: true,
+            )
+            .toList();
+        final liveWallMicros = liveWatch.elapsedMicroseconds;
+        final finalUpdate = live.where((update) => update.isFinal).single;
+        _expect(
+          finalUpdate.text.isNotEmpty,
+          'Browser live benchmark returned no final text.',
+        );
+        final currentTranscriptHash = sha256
+            .convert(utf8.encode(finalUpdate.text))
+            .toString();
+        _expect(
+          liveTranscriptHash == null || liveTranscriptHash == currentTranscriptHash,
+          'Repeated live benchmark transcripts differed.',
+        );
+        liveTranscriptHash = currentTranscriptHash;
+        liveWallSamples.add(liveWallMicros);
+        liveSamples.add({
+          'wallMicros': liveWallMicros,
+          'audioMicros': finalUpdate.metrics?.audioDuration.inMicroseconds,
+          'processingMicros':
+              finalUpdate.metrics?.processingDuration.inMicroseconds,
+          'inferenceMicros':
+              finalUpdate.metrics?.inferenceDuration?.inMicroseconds,
+          'realtimeFactor': finalUpdate.metrics?.realtimeFactor,
+          'updates': live.length,
+          'transcriptSha256': currentTranscriptHash,
+        });
+      }
 
       final resourcesAfterWorkloads = await asr.monitor.snapshot(model: model);
       _expect(
@@ -307,6 +332,7 @@ Future<void> _runBenchmark() async {
         },
         'configuration': {
           'sampleCountPerFileMode': fileOff.samples.length,
+          'liveStreamSampleCount': liveSamples.length,
           'fileInput': 'same verified memory-backed XFile',
           'monitorIntervalMicros': 1000000,
           'modelLoadedBeforeWorkloads': true,
@@ -324,14 +350,8 @@ Future<void> _runBenchmark() async {
           'fromBytes': _transcriptTiming(fromBytes, fromBytesWallMicros),
           'fromPcm': _transcriptTiming(fromPcm, fromPcmWallMicros),
           'liveStream': {
-            'wallMicros': liveWallMicros,
-            'audioMicros': finalUpdate.metrics?.audioDuration.inMicroseconds,
-            'processingMicros':
-                finalUpdate.metrics?.processingDuration.inMicroseconds,
-            'inferenceMicros':
-                finalUpdate.metrics?.inferenceDuration?.inMicroseconds,
-            'realtimeFactor': finalUpdate.metrics?.realtimeFactor,
-            'updates': live.length,
+            'samples': liveSamples,
+            'wallSummary': _summary(liveWallSamples),
           },
           'callerEventLoopSchedulingLag': eventLoop,
         },
