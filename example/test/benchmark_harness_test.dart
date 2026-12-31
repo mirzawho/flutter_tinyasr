@@ -305,7 +305,8 @@ Future<void> _runNativeBenchmark() async {
       lifecycleModel['totalTranscriptions'],
       (report.configuration['sampleCount'] as int) * 3 +
           1 +
-          (fastLive.samples.single.errorCode == null ? 1 : 0),
+          (fastLive.samples.single.errorCode == null ? 1 : 0) +
+          (longRecordingRepeats > 0 ? 1 : 0),
       reason: 'only successful file and live operations increment the counter',
     );
     expect(report.resourcesAfterRemoval['trackedModelCount'], 0);
