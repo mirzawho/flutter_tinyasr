@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "title": "Native worker PCM transfer copy reduction",
+  "environment": {
+    "os": "Debian 13.7 in the existing k3s workspace",
+    "architecture": "x86_64",
+    "flutter": "3.47.9",
+    "dart": "3.13.7",
+    "cpuMax": "200000 100000",
+    "memoryMaxBytes": 5368709120,
+    "method": "Three independent fresh process runs per revision using scripts/run_native_benchmarks.py with samples=1 and lifecycle-cycles=1. The public native harness used the same pinned model and licensed 5.64-second English FLEURS fixture. Runs were sequential. The harness also ran one warmup and the documented event-loop/diagnostic workload series.",
+    "limitations": [
+      "One sample per process is not enough to establish a latency or throughput improvement.",
+      "The shared Pod was CPU-throttled and had shared-node contention; timings are not bare-metal results.",
+      "cgroup memoryPeak is cumulative for the Pod lifetime, not a per-run peak.",
+      "No allocation counter was available; eliminated copy bytes are derived from the exact code path and bounded chunk size."
+    ]
+  },
+  "fixture": {
+    "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+    "audioSha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+    "audioDurationMicros": 5640000,
+    "modelSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    "audioLicense": "CC-BY-4.0",
+    "modelLicense": "GPL-3.0-or-later; pinned upstream model"
+  },
+  "baseline": {
+    "sdkCommit": "c63d162ef8582b3fcef47dbaee09140895ece5657b67fe1cfae6fd459b3d458e",
+    "rawReports": [
+      "baseline-native-1x.json",
+      "baseline-native-1x-repeat1.json",
+      "baseline-native-1x-repeat2.json"
+    ]
+  },
+  "candidate": {
+    "sdkCommit": "f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863",
+    "rawReports": [
+      "candidate-native-1x-a.json",
+      "candidate-native-1x-b.json",
+      "candidate-native-1x-c.json"
+    ]
+  },
+  "measurements": {
+    "model.loadAndInitialize.elapsedMicros": {
+      "baseline": [1509557, 1535451, 1549748],
+      "candidate": [1543968, 1722823, 1479054],
+      "baselineMedian": 1535451,
+      "candidateMedian": 1543968
+    },
+    "file.transcription.monitoringDefaultInterval.inferenceMicros": {
+      "baseline": [565963, 575703, 586670],
+      "candidate": [548563, 536083, 547801],
+      "baselineMedian": 575703,
+      "candidateMedian": 547801
+    },
+    "live.firstUpdateAndFinalization.inferenceMicros": {
+      "baseline": [4059768, 3598740, 3957442],
+      "candidate": [3990242, 3961370, 3533082],
+      "baselineMedian": 3957442,
+      "candidateMedian": 3961370
+    },
+    "live.firstUpdateAndFinalization.firstUpdateMicros": {
+      "baseline": [351936, 349172, 349494],
+      "candidate": [347813, 353532, 355392],
+      "baselineMedian": 349494,
+      "candidateMedian": 353532
+    },
+    "live.fastProducerRecognition.inferenceMicros": {
+      "baseline": [3916245, 3799286, 3843597],
+      "candidate": [3877496, 3997836, 4065905],
+      "baselineMedian": 3843597,
+      "candidateMedian": 3997836
+    }
+  },
+  "derivedCopyReduction": {
+    "oldExtraCopy": "Each affected native worker PCM request first made Float32List.fromList(samples), then passed that clone to TransferableTypedData.fromList.",
+    "newPath": "TransferableTypedData.fromList receives the original typed list. Its synchronous snapshot/materialization contract remains unchanged; the worker still materializes and copies into its native FFI buffer.",
+    "maxNormalizedBlockSamples": 5120,
+    "bytesPerRemovedCloneAtMaxBlock": 20480,
+    "illustrativeRequestsPerHourAtOneMaxBlockPer320ms": 11250,
+    "illustrativeRemovedCloneBytesPerHour": 230400000,
+    "interpretation": "Derived allocation/copy traffic, not measured RSS reduction. Actual rate depends on input block sizes and cadence."
+  },
+  "decision": "Keep the safe TransferableTypedData snapshot and remove only the redundant explicit Dart clone. Do not claim a runtime speedup from this low-sample, noisy benchmark. Do not reuse the native FFI staging allocation: it is synchronously consumed and freed per request, and the current experiment did not establish that this allocation is a meaningful bottleneck."
+}

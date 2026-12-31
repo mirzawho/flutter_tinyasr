@@ -736,3 +736,59 @@ A subsequent full suite run on the current source passed 163 tests with the exis
 The opt-in overflow diagnostic now records the count, summed wall duration, and maximum wall duration for synchronous PCM-normalizer iterator steps observed before overflow. These timings bracket each moveNext() call and are wall-clock observations, not CPU time. They exclude the separately measured live push wall duration; they do not split worker message transport, native allocation/copy, TinyASR CPU, result return, or parse work. The queue-boundary test asserts that real normalization steps are counted and both duration fields are emitted. This supplements the prior long-stream accounting but does not retroactively instrument or explain the historical 564-second failure at subphase resolution.
 
 On the updated Issue #70 worktree, flutter analyze --no-pub passed, the focused diagnostics/stream tests passed (16 tests), and the complete package run passed 163 tests with the same two explicitly configured network catalog smoke skips. The full log is $WORKSPACE_ROOT/reports/performance-audit/issue70-final-package-test-4.log, SHA-256 e9d9e445df7f57bd93e03f1c9b9ac75fb63005f2704a8a0d790d3ff6afcd2621. Real Linux native worker inference and model reuse were included. This is a new validation run, separate from the earlier environment qualification run and earlier audit suite runs. It adds regression coverage for the timing fields; the historical 112.8-second paced stream and the three chunk/cadence runs remain the benchmark evidence and were not repeated.
+
+## Issue #74 — native PCM worker transfer copies
+
+Candidate `f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863`
+removes an explicit `Float32List.fromList` from the four PCM messages sent by
+`NativeWorkerClient`: TinyLID detection (`lib/src/runtime/native/native_worker.dart:309-315`),
+one-shot PCM transcription (`:367-379`), live-session pushes (`:520-528`), and
+recognition pushes (`:581-588`). Each path now passes the existing typed list
+to `TransferableTypedData.fromList`.
+
+This removes a redundant intermediate allocation and copy. It does not make
+worker transfer zero-copy: Dart documents `TransferableTypedData.fromList` as
+an O(n) construction, and the worker still materializes the transferable,
+allocates native float storage, and copies samples into it before calling the
+pinned native API. The C API accepts a borrowed `const float*` and consumes it
+synchronously; the Rust FFI converts it to a borrowed slice for the call.
+There is no evidence that the current per-request FFI staging allocation is a
+measured hotspot, so a reusable native buffer was not introduced. This keeps
+ownership and call lifetime simple and leaves cancellation and the 32,000
+sample request limit unchanged.
+
+The native smoke test now overwrites one-shot caller PCM immediately after
+starting the request, and overwrites sliced input views immediately after
+starting recognition and live pushes (`test/runtime/native/native_worker_smoke_test.dart:154-156,195-205,247-255`). The pinned real native runtime still returned recognized words and live events. This verifies the synchronous transferable snapshot boundary, including typed subviews, while exercising actual inference.
+
+Three independent baseline and three candidate process runs used
+`scripts/run_native_benchmarks.py --samples 1 --lifecycle-cycles 1
+--model-source file`, sequentially, with the same pinned runtime/model and
+5.64-second licensed English FLEURS fixture. Baseline/candidate medians were:
+one-shot inference 575.7/547.8 ms, paced-live inference 3.957/3.961 s, first
+update 349.5/353.5 ms, and unpaced fast-producer inference 3.844/3.998 s.
+Model load medians were 1.535/1.544 s. Each process contributed one sample per
+series; these values are too sparse and contention-sensitive for a speed claim.
+They show no clear regression in the exercised smoke workloads. Full rows,
+commit identities, fixture hashes and limitations are in
+[benchmark-results-linux-audio-ffi.json](benchmark-results-linux-audio-ffi.json);
+raw process reports are under `/workspace/reports/performance-audit/issue74/`.
+
+The removed clone is at most 5,120 float32 samples (20,480 bytes) for one
+maximum normalized block. At one such block every 320 ms, this derives to
+11,250 avoided clones or 230.4 MB of copy traffic per hour. This is an
+illustrative source-derived traffic figure, not measured RSS reduction or
+allocation count; actual input chunk sizes vary. Pod measurements used a
+2-CPU quota and 5-GiB memory limit with shared-node contention and cumulative
+throttling. No physical-device result is claimed. The issue #70 Android
+`bufferOverflow` incident remains unclassified: the present safe copy removal
+does not identify its originating API path or reproduce it on a device.
+
+Validation on the candidate: native worker smoke test passed with real model
+inference; the complete package test suite passed 171/171 with no skips;
+`flutter analyze --no-pub` passed for both SDK and Example. Browser execution was not repeated here; Chromium sandbox PID-namespace setup fails with EPERM. The shared native worker
+edit is covered by the repository platform CI matrix, and actual Web inference
+remains subject to its existing sandbox-capable CI evidence. The source
+checkout has only the worker transfer change and mutation-safety regression
+tests; no production API, native source, model, or infrastructure configuration
+changed.

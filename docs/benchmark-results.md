@@ -301,3 +301,36 @@ storage is unchanged and remains governed by its separate platform interface.
 Raw per-process snapshots and the summary JSON are under
 `/workspace/reports/performance-audit/issue73/`; the tracked measurements are in
 [benchmark-results-linux-model-memory.json](benchmark-results-linux-model-memory.json).
+
+## Native worker PCM transfer copy reduction — 2027-01-01
+
+Candidate `f08b26f0609040ac57659162e4bda9369231715e64b5d9eeeede0a228bcf7863`
+removes an explicit `Float32List.fromList` before each of four
+`TransferableTypedData.fromList` calls in the native worker (language detection,
+one-shot PCM, live session push, and recognition push). The worker still
+materializes the transferable and copies into the synchronous FFI staging
+buffer. Integration smoke tests mutate source and subview buffers immediately
+after each asynchronous call starts; native inference remains valid, confirming
+the caller-buffer snapshot boundary.
+
+Three sequential independent harness processes per revision ran the same pinned
+model and 5.64 s English FLEURS fixture (`scripts/run_native_benchmarks.py`,
+`samples=1`, `lifecycle-cycles=1`). Baseline and candidate live inference
+medians were 3.957 s and 3.961 s; first-update medians were 349.5 ms and
+353.5 ms. File inference medians were 575.7 ms and 547.8 ms. Fast-producer
+inference medians were 3.844 s and 3.998 s. With one sample per process,
+shared-node CPU throttling, and varying contention, these data do not establish
+a performance change. They do show no obvious functional regression in the
+bounded smoke workloads.
+
+The direct memory effect is derived from source: each former clone contained
+up to 5,120 float32 samples (20,480 bytes). At one maximum block every 320 ms,
+that corresponds to 11,250 avoidable clones or 230.4 MB of copy traffic per
+hour. This is illustrative traffic, not an observed RSS saving; actual chunks
+vary. `TransferableTypedData.fromList` remains an O(n) snapshot, and the native
+worker still makes its FFI buffer copy. The native pointer is consumed
+synchronously by the pinned C API, so FFI buffer reuse was not introduced.
+
+Raw per-process JSON is retained under
+`/workspace/reports/performance-audit/issue74/`; sanitized values and exact
+provenance are in [benchmark-results-linux-audio-ffi.json](benchmark-results-linux-audio-ffi.json).
