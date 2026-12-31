@@ -28,29 +28,8 @@ def main() -> int:
     baseline = args.base.strip()
     if not baseline or any(c.isspace() for c in baseline):
         parser.error("--base must be one commit identifier")
-    # Earlier CI validation scripts may import sibling helpers and leave Python
-    # bytecode under this ignored-as-runtime-output directory. Remove only those
-    # generated .pyc files so the clean-checkout guard sees source changes only.
-    bytecode = ROOT / "scripts" / "__pycache__"
-    if bytecode.is_dir():
-        for path in bytecode.glob("*.pyc"):
-            path.unlink()
-        if not any(bytecode.iterdir()):
-            bytecode.rmdir()
-
     candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    status = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
-    if status:
-        parser.error("A/B benchmarks require a clean candidate checkout")
-    try:
-        verified_base = subprocess.check_output(
-            ["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True
-        ).strip()
-    except subprocess.CalledProcessError:
-        run(["git", "fetch", "--no-tags", "--depth=1", "origin", baseline])
-        verified_base = subprocess.check_output(
-            ["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True
-        ).strip()
+    verified_base = subprocess.check_output(["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True).strip()
     if verified_base != baseline:
         parser.error("--base must be a full canonical commit identifier")
 
@@ -63,14 +42,44 @@ def main() -> int:
         if path.exists():
             raise FileExistsError(f"refusing to overwrite {path}")
 
-    with tempfile.TemporaryDirectory(prefix="tinyasr_web_baseline_") as temporary:
-        baseline_worktree = pathlib.Path(temporary) / "baseline"
-        run(["git", "worktree", "add", "--detach", str(baseline_worktree), baseline])
+    with tempfile.TemporaryDirectory(prefix="tinyasr_web_ab_") as temporary:
+        temporary_root = pathlib.Path(temporary)
+        baseline_worktree = temporary_root / "baseline"
+        candidate_worktree = temporary_root / "candidate"
+        baseline_added = False
+        candidate_added = False
         try:
-            run(["python3", "scripts/test_clean_web_consumer.py", "--fixture-dir", str(args.fixture_dir.resolve()), "--benchmark-output", str(base_report)], cwd=baseline_worktree)
+            run(["git", "worktree", "add", "--detach", str(baseline_worktree), baseline])
+            baseline_added = True
+            run(["git", "worktree", "add", "--detach", str(candidate_worktree), candidate])
+            candidate_added = True
+            run(
+                [
+                    "python3",
+                    "scripts/test_clean_web_consumer.py",
+                    "--fixture-dir",
+                    str(args.fixture_dir.resolve()),
+                    "--benchmark-output",
+                    str(base_report),
+                ],
+                cwd=baseline_worktree,
+            )
+            run(
+                [
+                    "python3",
+                    "scripts/test_clean_web_consumer.py",
+                    "--fixture-dir",
+                    str(args.fixture_dir.resolve()),
+                    "--benchmark-output",
+                    str(candidate_report),
+                ],
+                cwd=candidate_worktree,
+            )
         finally:
-            run(["git", "worktree", "remove", "--force", str(baseline_worktree)])
-    run(["python3", "scripts/test_clean_web_consumer.py", "--fixture-dir", str(args.fixture_dir.resolve()), "--benchmark-output", str(candidate_report)])
+            if candidate_added:
+                run(["git", "worktree", "remove", "--force", str(candidate_worktree)])
+            if baseline_added:
+                run(["git", "worktree", "remove", "--force", str(baseline_worktree)])
 
     base_data = json.loads(base_report.read_text(encoding="utf-8"))
     candidate_data = json.loads(candidate_report.read_text(encoding="utf-8"))
