@@ -61,8 +61,19 @@ CI output, or public diagnostics. The in-app report intentionally omits content.
 - [ ] Check the workflows on a small phone viewport and inspect Persian and
   mixed-direction transcript text.
 - [ ] Open **Diagnostics**. Verify runtime inspection does not load a model or
-  claim inference success. Copy the report and confirm it contains no audio or
-  transcript content.
+  claim inference success. Review the capability statuses and confirm unknown
+  fields remain unavailable.
+- [ ] Refresh one monitoring snapshot. Confirm process RSS/CPU are labeled
+  process-wide, device/headroom fields stay separate, model allocations are
+  described as estimates, and WebAssembly memory is not presented as process
+  RSS. Use the model filter and confirm it narrows model/task details only.
+- [ ] Start the monitoring stream and observe timestamped samples. Stop it and
+  confirm samples stop; leave Diagnostics while active and confirm the
+  subscription is cancelled.
+- [ ] Start SDK log capture, perform an explicit model operation, and verify
+  only stable component/event/error codes appear. Stop capture and clear the
+  bounded event list. Copy the report and confirm it omits audio, transcript,
+  credentials, and private source paths.
 - [ ] Record simulator/emulator observations separately from physical device
   observations. An emulator or simulator does not satisfy physical-device
   acceptance.

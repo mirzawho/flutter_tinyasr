@@ -1,6 +1,31 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_tinyasr_example/main.dart';
+
+Future<void> _scrollIntoListViewport(
+  WidgetTester tester,
+  Finder target, {
+  required bool forward,
+}) async {
+  final list = find.byType(ListView).first;
+  final viewport = tester.getRect(list);
+  for (var attempt = 0; attempt < 20; attempt++) {
+    if (target.evaluate().isNotEmpty) {
+      final targetRect = tester.getRect(target);
+      if (targetRect.top >= viewport.top &&
+          targetRect.bottom <= viewport.bottom) {
+        return;
+      }
+      final delta = targetRect.bottom > viewport.bottom ? -180.0 : 180.0;
+      await tester.drag(list, Offset(0, delta));
+    } else {
+      await tester.drag(list, Offset(0, forward ? -180 : 180));
+    }
+    await tester.pumpAndSettle();
+  }
+  throw TestFailure('Could not scroll $target into the diagnostics viewport.');
+}
 
 void main() {
   testWidgets('offers the three recognition modes and model library', (
@@ -32,4 +57,52 @@ void main() {
     expect(find.text('Choose and manage models'), findsOneWidget);
     expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
   });
+
+  testWidgets(
+    'diagnostic monitoring and log capture are opt-in and stoppable',
+    (tester) async {
+      await tester.pumpWidget(const TinyAsrExampleApp());
+      await tester.pump();
+      await tester.tap(find.byTooltip('Diagnostics and test report').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Diagnostics and monitoring'), findsOneWidget);
+      await _scrollIntoListViewport(
+        tester,
+        find.text('Start monitoring'),
+        forward: true,
+      );
+      await tester.tap(find.text('Start monitoring'));
+      await tester.pump();
+      expect(find.text('Stop monitoring'), findsOneWidget);
+      await tester.tap(find.text('Stop monitoring'));
+      await tester.pump();
+      expect(find.text('Start monitoring'), findsOneWidget);
+
+      await _scrollIntoListViewport(
+        tester,
+        find.text('Start log capture'),
+        forward: true,
+      );
+      expect(find.text('Start log capture'), findsOneWidget);
+      await tester.tap(find.text('Start log capture'));
+      await tester.pump();
+      expect(find.text('Stop log capture'), findsOneWidget);
+      await tester.tap(find.text('Stop log capture'));
+      await tester.pump();
+      expect(find.text('Start log capture'), findsOneWidget);
+
+      await _scrollIntoListViewport(
+        tester,
+        find.text('Start monitoring'),
+        forward: false,
+      );
+      await tester.tap(find.text('Start monitoring'));
+      await tester.pump();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Diagnostics and monitoring'), findsNothing);
+    },
+  );
 }

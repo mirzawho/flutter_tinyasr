@@ -12,6 +12,7 @@ part 'recognition_page.dart';
 part 'model_library_page.dart';
 part 'example_widgets.dart';
 part 'example_helpers.dart';
+part 'diagnostics_sheet.dart';
 
 void main() => runApp(const TinyAsrExampleApp());
 
@@ -25,6 +26,7 @@ class TinyAsrExampleApp extends StatefulWidget {
 class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     with WidgetsBindingObserver {
   late final FlutterASR _asr;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final AudioRecorder _recorder = AudioRecorder();
   final TextEditingController _transcriptController = TextEditingController();
   final BytesBuilder _recordingBytes = BytesBuilder(copy: false);
@@ -1122,7 +1124,9 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
+    final navigatorContext = _navigatorKey.currentContext;
+    if (navigatorContext == null) return;
+    ScaffoldMessenger.of(navigatorContext)
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -1152,98 +1156,18 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     }
   }
 
-  Future<void> _showDiagnostics() async {
-    RuntimeInfo? runtime;
-    String? inspectionError;
-    try {
-      runtime = await _asr.runtime.info();
-    } on Object catch (error) {
-      inspectionError = _errorCode(error);
-    }
-    if (!mounted) return;
-    final selected = _selectedModel;
-    final report = StringBuffer()
-      ..writeln('Flutter TinyASR local diagnostics')
-      ..writeln('Observed: ${DateTime.now().toUtc().toIso8601String()}')
-      ..writeln('Catalog entries: ${_catalog.length}')
-      ..writeln('Installed models: ${_installed.length}')
-      ..writeln('Selected model: ${selected?.id ?? 'none'}')
-      ..writeln('Selected language: ${_language.isEmpty ? 'none' : _language}')
-      ..writeln('Audio and transcript content: omitted');
-    if (runtime case final info?) {
-      report
-        ..writeln('Platform: ${info.platform.name}')
-        ..writeln('Backend: ${info.backend.name}')
-        ..writeln('Runtime available: ${info.runtimeAvailable}')
-        ..writeln(
-          'Worker API available: ${info.workerApiAvailable ?? 'unavailable'}',
-        )
-        ..writeln('Secure context: ${info.secureContext ?? 'unavailable'}')
-        ..writeln('API version: ${info.apiVersion ?? 'unavailable'}')
-        ..writeln('Runtime version: ${info.runtimeVersion ?? 'unavailable'}')
-        ..writeln(
-          'Wasm SIMD128: ${info.webAssemblySimd128Available ?? 'unavailable'}',
-        )
-        ..writeln(
-          'Effective threads: ${info.effectiveThreads ?? 'unavailable'}',
-        );
-    } else {
-      report.writeln(
-        'Runtime inspection failed: ${inspectionError ?? 'unknown error'}',
-      );
-    }
-    report.writeln('Recent app operations:');
-    if (_diagnosticEvents.isEmpty) {
-      report.writeln('  none recorded in this app session');
-    } else {
-      for (final event in _diagnosticEvents) {
-        report.writeln('  $event');
-      }
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Diagnostics',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Runtime inspection does not load a model or prove inference works. Fixture checks run separately through the native test commands.',
-              ),
-              const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 360),
-                child: SingleChildScrollView(
-                  child: SelectableText(report.toString()),
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(
-                    ClipboardData(text: report.toString()),
-                  );
-                  if (context.mounted) {
-                    Navigator.of(context).pop();
-                    _showMessage(
-                      'Local diagnostics copied. Audio and transcript were omitted.',
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy_outlined),
-                label: const Text('Copy local report'),
-              ),
-            ],
-          ),
+  void _showDiagnostics() {
+    final navigatorContext = _navigatorKey.currentContext;
+    if (navigatorContext == null) return;
+    Navigator.of(navigatorContext).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _DiagnosticsPage(
+          asr: _asr,
+          catalogCount: _catalog.length,
+          installedModels: List.of(_installed),
+          selectedModel: _selectedModel,
+          selectedLanguage: _language,
+          recentAppEvents: List.of(_diagnosticEvents),
         ),
       ),
     );
@@ -1397,6 +1321,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       ),
     ];
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Flutter TinyASR',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff176f67)),

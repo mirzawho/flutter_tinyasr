@@ -20,9 +20,11 @@ before any model bytes are fetched.
    for the SDK's final update; **Cancel session** cancels without a final result.
 6. Return to **Models** to unload or remove an installed model. Removal asks for
    confirmation and is disabled while the model is loaded or in use.
-7. Open the diagnostics icon for truthful runtime fields and a copyable local
-   operation report. Runtime inspection does not load a model or claim inference
-   passed. Reports omit all audio and transcript content.
+7. Open the diagnostics icon for runtime capabilities, on-demand and live
+   monitoring, and opt-in SDK log capture. Process, device, model, task, and Wasm
+   values are labeled by scope; unsupported measurements stay unavailable.
+   Runtime inspection does not load a model or claim inference passed. Reports
+   omit audio, transcript content, and private source paths.
 
 Audio and transcript processing remain on the device. The example uses its
 recording plugin only in the example app; it is not an SDK-core dependency.
