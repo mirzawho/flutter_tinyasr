@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument("--samples", default=5, type=int)
     parser.add_argument("--lifecycle-cycles", default=5, type=int)
+    parser.add_argument("--model-source", choices=("file", "bytes"), default="file")
+    parser.add_argument("--long-recording-repeats", default=0, type=int)
     args = parser.parse_args()
     fixtures = args.fixtures.resolve()
     output = args.output.resolve()
@@ -35,6 +37,8 @@ def main() -> int:
         parser.error("--samples must be between 1 and 100.")
     if not 1 <= args.lifecycle_cycles <= 1000:
         parser.error("--lifecycle-cycles must be between 1 and 1000.")
+    if not 0 <= args.long_recording_repeats <= 100:
+        parser.error("--long-recording-repeats must be between 0 and 100.")
     flutter = shutil.which("flutter")
     if flutter is None:
         parser.error("Flutter executable not found in PATH.")
@@ -66,6 +70,10 @@ def main() -> int:
             "TINYASR_BENCHMARK_OUTPUT": str(output),
             "TINYASR_BENCHMARK_SAMPLES": str(args.samples),
             "TINYASR_BENCHMARK_LIFECYCLE_CYCLES": str(args.lifecycle_cycles),
+            "TINYASR_BENCHMARK_MODEL_SOURCE": args.model_source,
+            "TINYASR_BENCHMARK_LONG_RECORDING_REPEATS": str(
+                args.long_recording_repeats
+            ),
             "TINYASR_BENCHMARK_SDK_COMMIT": commit,
         }
     )
@@ -90,9 +98,9 @@ def main() -> int:
     if not output.is_file():
         raise RuntimeError("The benchmark runner did not produce its report.")
     report = json.loads(output.read_text())
-    if report.get("schemaVersion") != 1:
+    if report.get("schemaVersion") != 2:
         raise RuntimeError("The benchmark report schema check failed.")
-    print(f"Validated benchmark report schema version 1: {output}")
+    print(f"Validated benchmark report schema version 2: {output}")
     return 0
 
 

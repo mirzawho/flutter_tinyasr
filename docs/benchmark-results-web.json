@@ -1,0 +1,1237 @@
+{
+  "host": {
+    "architecture": "arm64",
+    "cpuModel": "Apple M2",
+    "platform": "macOS-27.3.1-arm64-arm-64bit"
+  },
+  "runs": [
+    {
+      "backend": "JavaScript",
+      "configuration": {
+        "cancellation": "pre-cancelled PCM operation after successful workloads",
+        "cancellationSettlementMicros": 500,
+        "fileInput": "same verified memory-backed XFile",
+        "modelLoadedBeforeWorkloads": true,
+        "monitorIntervalMicros": 1000000,
+        "monitoringComparison": "same file input and model, off versus default interval",
+        "sampleCountPerFileMode": 5
+      },
+      "environment": {
+        "browserProcessMemoryBytes": null,
+        "buildMode": "release",
+        "effectiveThreads": 1,
+        "hardwareConcurrency": 8,
+        "platform": "web",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+      },
+      "fixtures": {
+        "audio": {
+          "audioDurationMicros": 5640000,
+          "bytes": 180558,
+          "datasetRevision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+          "fixtureRevision": "6e1c1eced6e68bb35b1f1d89c56478229201a2f7",
+          "license": "CC-BY-4.0",
+          "name": "fleurs_en_test_3529855487992513201.wav",
+          "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+        },
+        "modelRepository": "dkaraush/tinyasr",
+        "modelRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+        "pcmBytes": 360960,
+        "pcmSha256": "fa05b8a3d5755a296d4a11708cb1cecc81a6f47e6401af2f50785a23febec6e7",
+        "recognizerBytes": 34619127,
+        "recognizerPath": "models/en-fa.tzf.gz",
+        "recognizerSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+        "vadBytes": 2204103,
+        "vadPath": "models/silero_vad.onnx.gz",
+        "vadSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+      },
+      "harness": {
+        "http404Requests": []
+      },
+      "measuredAt": "2026-12-31T01:06:39.509Z",
+      "resources": {
+        "afterCancellation": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 13
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterModelLoad": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 0
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterRemoval": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 0,
+          "wasmLinearMemoryBytes": null
+        },
+        "afterWarmup": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 0
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterWorkloads": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 13
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "before": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 0,
+          "wasmLinearMemoryBytes": null
+        }
+      },
+      "runtime": {
+        "apiVersion": 10,
+        "correspondingSourceArtifactSha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+        "correspondingSourceSha256": "44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e",
+        "patchInventory": [
+          {
+            "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+            "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+          },
+          {
+            "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+            "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
+          }
+        ],
+        "pinnedApiVersion": 10,
+        "repository": "dkaraush/tinyasr",
+        "revision": "39021c5372df3d311c9968583c60331e03ab097b",
+        "selectedArtifact": "tinyasr.wasm",
+        "stateBeforeLoad": "notInitialized",
+        "upstreamSourceChecksums": [
+          {
+            "gitBlobSha1": "ea48d12147dfec00c33508c196955d3d27c7fc62",
+            "path": "Cargo.toml",
+            "sha256": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44"
+          },
+          {
+            "gitBlobSha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+            "path": "LICENSE",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          {
+            "gitBlobSha1": "e33bdd5ebf74f7753dd5724f8b8dd1a613c3d9cc",
+            "path": "README.md",
+            "sha256": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14"
+          },
+          {
+            "gitBlobSha1": "2e97db74fb34a57ca76f9f52c70d263620d5b6be",
+            "path": "include/tinyasr.h",
+            "sha256": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5"
+          },
+          {
+            "gitBlobSha1": "67c2980ec9ce21c59df2096e2b38519986e9a090",
+            "path": "include/tinylid.h",
+            "sha256": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b"
+          },
+          {
+            "gitBlobSha1": "6edbe2439ea19afc8a26198aed9edf8c0469f93d",
+            "path": "src/compat.rs",
+            "sha256": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0"
+          },
+          {
+            "gitBlobSha1": "4d4f8ccce059ad3fd35fedaa4b094930252cb615",
+            "path": "src/ffi.rs",
+            "sha256": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed"
+          },
+          {
+            "gitBlobSha1": "1928d3049158f03fb7bf11316b6bd689fd520e86",
+            "path": "src/lib.rs",
+            "sha256": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08"
+          },
+          {
+            "gitBlobSha1": "9b950bfff36681bcf38ba99db072c9ab967539eb",
+            "path": "src/lid/mod.rs",
+            "sha256": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934"
+          },
+          {
+            "gitBlobSha1": "d9b258861e0ffac110e8292eb1102e96e2417216",
+            "path": "src/model.rs",
+            "sha256": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96"
+          },
+          {
+            "gitBlobSha1": "6835a91c979cbbdaa8c4d21573bd27d5ddd08d4f",
+            "path": "src/onnx.rs",
+            "sha256": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245"
+          },
+          {
+            "gitBlobSha1": "d4dd3a7f6eaea9dea96283702713bf1239bc37ac",
+            "path": "src/tinypar.rs",
+            "sha256": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694"
+          },
+          {
+            "gitBlobSha1": "2acc62ea2a3d7727bbe1dcefd0de54e8db82f739",
+            "path": "src/vad.rs",
+            "sha256": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819"
+          },
+          {
+            "gitBlobSha1": "7a54c7270b1f40f0f43ee1199f187bddc9e7bab5",
+            "path": "src/zapformer.rs",
+            "sha256": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984"
+          },
+          {
+            "gitBlobSha1": "4295112f9c7629876e0e35ab551507099ea25796",
+            "path": "web/build.sh",
+            "sha256": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405"
+          },
+          {
+            "gitBlobSha1": "eecfad70cb208d40980a3060bd8e767b2057d75c",
+            "path": "web/wasm/Cargo.toml",
+            "sha256": "fdf7fa2a90f49a1d49791e1ec56966e18989baf49dc3db0ac566ac490202a307"
+          },
+          {
+            "gitBlobSha1": "d944a0a74832bf17d6765054b4a86b3bcc941804",
+            "path": "web/wasm/src/lib.rs",
+            "sha256": "75400bd18c29025f8ce7563ca317047891921f7289cf3ff3f4ed3d0fe0c34b82"
+          }
+        ],
+        "wasmSha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+        "workerBuildId": "tinyasr-worker-0e17c678baf046f0",
+        "workerSha256": "bea131fb9e81a273590a63c287790f64187010699c95316854536dd27b0eed64"
+      },
+      "schemaVersion": 1,
+      "sdkCommit": "ef6539c7caed637c80c093daf1d5156aa13d11a2b65826c1754b127824d9bf4f",
+      "timings": {
+        "callerEventLoopSchedulingLag": {
+          "intervalMicros": 16000,
+          "method": "caller isolate periodic Timer deadline drift",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "scope": "Dart isolate scheduling; not rendered frame time",
+          "summary": {
+            "count": 222,
+            "maxMicros": 0,
+            "medianMicros": 0,
+            "minMicros": 0,
+            "p95Micros": 0
+          }
+        },
+        "explicitWarmupAfterLoadMicros": 200,
+        "fileMonitoringDefaultInterval": {
+          "monitorSamples": 2,
+          "samples": [
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 227001,
+              "processingMicros": 368600,
+              "realtimeFactor": 0.06535460992907802,
+              "wallMicros": 369300
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 205399,
+              "processingMicros": 343800,
+              "realtimeFactor": 0.06095744680851064,
+              "wallMicros": 343900
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 211598,
+              "processingMicros": 353500,
+              "realtimeFactor": 0.06267730496453901,
+              "wallMicros": 353700
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 206999,
+              "processingMicros": 346900,
+              "realtimeFactor": 0.06150709219858156,
+              "wallMicros": 347000
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 209999,
+              "processingMicros": 352599,
+              "realtimeFactor": 0.06251755319148937,
+              "wallMicros": 352800
+            }
+          ],
+          "summary": {
+            "count": 5,
+            "maxMicros": 369300,
+            "medianMicros": 352800,
+            "minMicros": 343900,
+            "p95Micros": 369300
+          }
+        },
+        "fileMonitoringOff": {
+          "monitorSamples": 0,
+          "samples": [
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 229700,
+              "processingMicros": 376101,
+              "realtimeFactor": 0.06668457446808511,
+              "wallMicros": 376900
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 210202,
+              "processingMicros": 353200,
+              "realtimeFactor": 0.06262411347517731,
+              "wallMicros": 353500
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 212802,
+              "processingMicros": 354701,
+              "realtimeFactor": 0.06289024822695036,
+              "wallMicros": 354801
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 213600,
+              "processingMicros": 353400,
+              "realtimeFactor": 0.06265957446808511,
+              "wallMicros": 353699
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 214000,
+              "processingMicros": 353500,
+              "realtimeFactor": 0.06267730496453901,
+              "wallMicros": 353600
+            }
+          ],
+          "summary": {
+            "count": 5,
+            "maxMicros": 376900,
+            "medianMicros": 353699,
+            "minMicros": 353500,
+            "p95Micros": 376900
+          }
+        },
+        "fromBytes": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 215900,
+          "processingMicros": 357100,
+          "realtimeFactor": 0.06331560283687943,
+          "wallMicros": 357500
+        },
+        "fromPcm": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 215503,
+          "processingMicros": 570100,
+          "realtimeFactor": 0.10108156028368796,
+          "wallMicros": 570399
+        },
+        "liveStream": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 1410798,
+          "processingMicros": 1415299,
+          "realtimeFactor": 0.2509395390070922,
+          "updates": 11,
+          "wallMicros": 1418400
+        },
+        "modelLoadAndRuntimeInitializationMicros": 511699
+      },
+      "toolchain": {
+        "dartVersion": "3.13.7",
+        "flutterRevision": "c197ca5199e9ee5661e865596c9c07294dfab51c",
+        "flutterVersion": "3.47.9"
+      }
+    },
+    {
+      "backend": "Dart-Wasm",
+      "configuration": {
+        "cancellation": "pre-cancelled PCM operation after successful workloads",
+        "cancellationSettlementMicros": 500,
+        "fileInput": "same verified memory-backed XFile",
+        "modelLoadedBeforeWorkloads": true,
+        "monitorIntervalMicros": 1000000,
+        "monitoringComparison": "same file input and model, off versus default interval",
+        "sampleCountPerFileMode": 5
+      },
+      "environment": {
+        "browserProcessMemoryBytes": null,
+        "buildMode": "release",
+        "effectiveThreads": 1,
+        "hardwareConcurrency": 8,
+        "platform": "web",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+      },
+      "fixtures": {
+        "audio": {
+          "audioDurationMicros": 5640000,
+          "bytes": 180558,
+          "datasetRevision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+          "fixtureRevision": "6e1c1eced6e68bb35b1f1d89c56478229201a2f7",
+          "license": "CC-BY-4.0",
+          "name": "fleurs_en_test_3529855487992513201.wav",
+          "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+        },
+        "modelRepository": "dkaraush/tinyasr",
+        "modelRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+        "pcmBytes": 360960,
+        "pcmSha256": "fa05b8a3d5755a296d4a11708cb1cecc81a6f47e6401af2f50785a23febec6e7",
+        "recognizerBytes": 34619127,
+        "recognizerPath": "models/en-fa.tzf.gz",
+        "recognizerSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+        "vadBytes": 2204103,
+        "vadPath": "models/silero_vad.onnx.gz",
+        "vadSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+      },
+      "harness": {
+        "http404Requests": []
+      },
+      "measuredAt": "2026-12-31T01:07:05.803Z",
+      "resources": {
+        "afterCancellation": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 13
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterModelLoad": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 0
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterRemoval": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 0,
+          "wasmLinearMemoryBytes": null
+        },
+        "afterWarmup": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 0
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "afterWorkloads": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [
+            {
+              "activeSessions": 0,
+              "isLoaded": true,
+              "kind": "recognizer",
+              "state": "loaded",
+              "totalTranscriptions": 13
+            }
+          ],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 1,
+          "wasmLinearMemoryBytes": 86179840
+        },
+        "before": {
+          "activeOperationCount": 0,
+          "activeSessions": 0,
+          "browserProcessMemoryBytes": null,
+          "models": [],
+          "modelsTruncated": false,
+          "operationsTruncated": false,
+          "trackedModelCount": 0,
+          "wasmLinearMemoryBytes": null
+        }
+      },
+      "runtime": {
+        "apiVersion": 10,
+        "correspondingSourceArtifactSha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+        "correspondingSourceSha256": "44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e",
+        "patchInventory": [
+          {
+            "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+            "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+          },
+          {
+            "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+            "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
+          }
+        ],
+        "pinnedApiVersion": 10,
+        "repository": "dkaraush/tinyasr",
+        "revision": "39021c5372df3d311c9968583c60331e03ab097b",
+        "selectedArtifact": "tinyasr.wasm",
+        "stateBeforeLoad": "notInitialized",
+        "upstreamSourceChecksums": [
+          {
+            "gitBlobSha1": "ea48d12147dfec00c33508c196955d3d27c7fc62",
+            "path": "Cargo.toml",
+            "sha256": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44"
+          },
+          {
+            "gitBlobSha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+            "path": "LICENSE",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          {
+            "gitBlobSha1": "e33bdd5ebf74f7753dd5724f8b8dd1a613c3d9cc",
+            "path": "README.md",
+            "sha256": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14"
+          },
+          {
+            "gitBlobSha1": "2e97db74fb34a57ca76f9f52c70d263620d5b6be",
+            "path": "include/tinyasr.h",
+            "sha256": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5"
+          },
+          {
+            "gitBlobSha1": "67c2980ec9ce21c59df2096e2b38519986e9a090",
+            "path": "include/tinylid.h",
+            "sha256": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b"
+          },
+          {
+            "gitBlobSha1": "6edbe2439ea19afc8a26198aed9edf8c0469f93d",
+            "path": "src/compat.rs",
+            "sha256": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0"
+          },
+          {
+            "gitBlobSha1": "4d4f8ccce059ad3fd35fedaa4b094930252cb615",
+            "path": "src/ffi.rs",
+            "sha256": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed"
+          },
+          {
+            "gitBlobSha1": "1928d3049158f03fb7bf11316b6bd689fd520e86",
+            "path": "src/lib.rs",
+            "sha256": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08"
+          },
+          {
+            "gitBlobSha1": "9b950bfff36681bcf38ba99db072c9ab967539eb",
+            "path": "src/lid/mod.rs",
+            "sha256": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934"
+          },
+          {
+            "gitBlobSha1": "d9b258861e0ffac110e8292eb1102e96e2417216",
+            "path": "src/model.rs",
+            "sha256": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96"
+          },
+          {
+            "gitBlobSha1": "6835a91c979cbbdaa8c4d21573bd27d5ddd08d4f",
+            "path": "src/onnx.rs",
+            "sha256": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245"
+          },
+          {
+            "gitBlobSha1": "d4dd3a7f6eaea9dea96283702713bf1239bc37ac",
+            "path": "src/tinypar.rs",
+            "sha256": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694"
+          },
+          {
+            "gitBlobSha1": "2acc62ea2a3d7727bbe1dcefd0de54e8db82f739",
+            "path": "src/vad.rs",
+            "sha256": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819"
+          },
+          {
+            "gitBlobSha1": "7a54c7270b1f40f0f43ee1199f187bddc9e7bab5",
+            "path": "src/zapformer.rs",
+            "sha256": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984"
+          },
+          {
+            "gitBlobSha1": "4295112f9c7629876e0e35ab551507099ea25796",
+            "path": "web/build.sh",
+            "sha256": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405"
+          },
+          {
+            "gitBlobSha1": "eecfad70cb208d40980a3060bd8e767b2057d75c",
+            "path": "web/wasm/Cargo.toml",
+            "sha256": "fdf7fa2a90f49a1d49791e1ec56966e18989baf49dc3db0ac566ac490202a307"
+          },
+          {
+            "gitBlobSha1": "d944a0a74832bf17d6765054b4a86b3bcc941804",
+            "path": "web/wasm/src/lib.rs",
+            "sha256": "75400bd18c29025f8ce7563ca317047891921f7289cf3ff3f4ed3d0fe0c34b82"
+          }
+        ],
+        "wasmSha256": "3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b",
+        "workerBuildId": "tinyasr-worker-0e17c678baf046f0",
+        "workerSha256": "bea131fb9e81a273590a63c287790f64187010699c95316854536dd27b0eed64"
+      },
+      "schemaVersion": 1,
+      "sdkCommit": "ef6539c7caed637c80c093daf1d5156aa13d11a2b65826c1754b127824d9bf4f",
+      "timings": {
+        "callerEventLoopSchedulingLag": {
+          "intervalMicros": 16000,
+          "method": "caller isolate periodic Timer deadline drift",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "scope": "Dart isolate scheduling; not rendered frame time",
+          "summary": {
+            "count": 224,
+            "maxMicros": 0,
+            "medianMicros": 0,
+            "minMicros": 0,
+            "p95Micros": 0
+          }
+        },
+        "explicitWarmupAfterLoadMicros": 100,
+        "fileMonitoringDefaultInterval": {
+          "monitorSamples": 2,
+          "samples": [
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 217600,
+              "processingMicros": 356500,
+              "realtimeFactor": 0.06320921985815603,
+              "wallMicros": 357200
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 225700,
+              "processingMicros": 366200,
+              "realtimeFactor": 0.0649290780141844,
+              "wallMicros": 366400
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 209900,
+              "processingMicros": 346400,
+              "realtimeFactor": 0.06141843971631206,
+              "wallMicros": 346600
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 205800,
+              "processingMicros": 345100,
+              "realtimeFactor": 0.06118794326241135,
+              "wallMicros": 345200
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 208100,
+              "processingMicros": 348100,
+              "realtimeFactor": 0.06171985815602837,
+              "wallMicros": 348300
+            }
+          ],
+          "summary": {
+            "count": 5,
+            "maxMicros": 366400,
+            "medianMicros": 348300,
+            "minMicros": 345200,
+            "p95Micros": 366400
+          }
+        },
+        "fileMonitoringOff": {
+          "monitorSamples": 0,
+          "samples": [
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 250300,
+              "processingMicros": 398400,
+              "realtimeFactor": 0.07063829787234042,
+              "wallMicros": 399300
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 211200,
+              "processingMicros": 355100,
+              "realtimeFactor": 0.06296099290780142,
+              "wallMicros": 355300
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 216800,
+              "processingMicros": 356600,
+              "realtimeFactor": 0.06322695035460993,
+              "wallMicros": 356700
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 214600,
+              "processingMicros": 351200,
+              "realtimeFactor": 0.062269503546099295,
+              "wallMicros": 351400
+            },
+            {
+              "audioMicros": 5640000,
+              "inferenceMicros": 221800,
+              "processingMicros": 360600,
+              "realtimeFactor": 0.06393617021276596,
+              "wallMicros": 360700
+            }
+          ],
+          "summary": {
+            "count": 5,
+            "maxMicros": 399300,
+            "medianMicros": 356700,
+            "minMicros": 351400,
+            "p95Micros": 399300
+          }
+        },
+        "fromBytes": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 209500,
+          "processingMicros": 348800,
+          "realtimeFactor": 0.061843971631205676,
+          "wallMicros": 349100
+        },
+        "fromPcm": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 203600,
+          "processingMicros": 562500,
+          "realtimeFactor": 0.0997340425531915,
+          "wallMicros": 562800
+        },
+        "liveStream": {
+          "audioMicros": 5640000,
+          "inferenceMicros": 1406700,
+          "processingMicros": 1411400,
+          "realtimeFactor": 0.25024822695035465,
+          "updates": 11,
+          "wallMicros": 1414800
+        },
+        "modelLoadAndRuntimeInitializationMicros": 529700
+      },
+      "toolchain": {
+        "dartVersion": "3.13.7",
+        "flutterRevision": "c197ca5199e9ee5661e865596c9c07294dfab51c",
+        "flutterVersion": "3.47.9"
+      }
+    }
+  ],
+  "schemaVersion": 1,
+  "sdkCommit": "ef6539c7caed637c80c093daf1d5156aa13d11a2b65826c1754b127824d9bf4f"
+}

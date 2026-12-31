@@ -62,6 +62,43 @@ The raw versioned JSON, including per-sample timings, source and patch
 provenance, checksums, runtime state and nullable resource measurements, is
 [`benchmark-results-macos-arm64.json`](benchmark-results-macos-arm64.json).
 
+## macOS arm64 load-source comparison and long stream — 2026-12-31
+
+These schema-v2 reports use SDK commit
+`bf4f944069e25ae296e623c4ae051e519e2b1afad36c6ee20c016d43eaf09b93`, the same
+Apple M2 / macOS 27.3.1 host, Flutter 3.47.9 / Dart 3.13.7, Xcode 27.3,
+TinyASR API 10 revision `39021c5372df3d311c9968583c60331e03ab097b`, model
+hashes, and 5.64 second CC-BY-4.0 FLEURS fixture. Each load-source report is a
+fresh process with five file samples and five lifecycle cycles. Initial model
+load includes lazy native runtime startup in both modes.
+
+| Source mode | Load and initialization | RSS after load | Peak RSS after load | RSS increase from process start |
+| --- | ---: | ---: | ---: | ---: |
+| Selected file paths | 2.386 s | 190,693,376 B | 190,693,376 B | 47,235,072 B |
+| Memory-backed bytes | 1.125 s | 325,566,464 B | 325,566,464 B | 180,224,000 B |
+
+The memory-backed mode used an in-memory `XFile` adapter and included reading
+both inputs in the measured load and released its input buffers after model
+registration. The observed peak increase was 132,988,928 B higher in that run.
+These are process-wide RSS observations from one run per
+mode, not model allocations or a stable performance claim. Both one-repeat live
+smoke runs finalized the 5.64 second fixture, left zero active operations and
+sessions, and reported approximately 6.8 seconds wall time.
+
+A separate memory-backed run sent 20 paced repetitions (112.8 seconds of
+audio) through one live stream. It finalized in 130.375 seconds, reported a
+0.149 realtime factor, and reached a 345,178,112 B process high-watermark.
+After the stream, the snapshot showed zero active operations, zero active
+sessions, and no processing model; after removal it showed zero tracked models.
+The recorded process memory is still not an allocation measurement for the
+model.
+
+Raw reports:
+
+- [`benchmark-results-macos-arm64-file-v2.json`](benchmark-results-macos-arm64-file-v2.json), SHA-256 `97bbb44a91ca9b01338dc5a6f32234e97c68c1119f60a308a2c1c59cb710d3a8`
+- [`benchmark-results-macos-arm64-bytes-v2.json`](benchmark-results-macos-arm64-bytes-v2.json), SHA-256 `08bd3df6e118f76e04474719ce889af4779f61cefe0da6cd703927c58edb673a`
+- [`benchmark-results-macos-arm64-long-v2.json`](benchmark-results-macos-arm64-long-v2.json), SHA-256 `cb96cbd1627be24fb467831f3618c221bcec7faee17b6e82d76fc64701347854`
+
 ## Linux and Windows x86_64 hosted baselines — 2026-12-30
 
 Both reports were produced by hosted workflow run [52834588781](https://github.com/mirzawho/flutter_tinyasr/actions/runs/52834588781)
@@ -115,11 +152,59 @@ and `d4ff51ec134b702b22d4c3b24597a145be030496db61742ab95d648ccedb6fc2`.
 The same workflow also passed real JavaScript and Dart-Wasm browser inference;
 that is runtime smoke evidence, not a browser performance result.
 
+## Browser JavaScript and Dart-Wasm baselines — 2026-12-31
+
+These are real release-mode clean-consumer runs from one Apple M2, macOS
+27.3.1 arm64 host, using Flutter 3.47.9 / Dart 3.13.7 and Chrome 159.0.8154.113.
+The exact SDK commit is `ef6539c7caed637c80c093daf1d5156aa13d11a2b65826c1754b127824d9bf4f`.
+Both runs used TinyASR revision
+`39021c5372df3d311c9968583c60331e03ab097b`, API 10, effective threads 1, the
+same verified 5.64-second FLEURS English input, and identical file workloads.
+`model.load` began with an uninitialized Web runtime and includes lazy worker
+startup plus model loading. Each mode has five file samples; the monitored run
+received two snapshots.
+
+| Dart backend | Load and runtime start | Monitor off median / p95 | Default monitor median / p95 | Observed median delta |
+| --- | ---: | ---: | ---: | ---: |
+| JavaScript | 511.699 ms | 353.699 / 376.900 ms | 352.800 / 369.300 ms | -0.899 ms (-0.25%) |
+| Dart-Wasm | 529.700 ms | 356.700 / 399.300 ms | 348.300 / 366.400 ms | -8.400 ms (-2.35%) |
+
+These are sequential measurements from one run. The small negative deltas are
+noise; they do not show that monitoring improves throughput or establish a
+performance target. Each backend also recognized the same WAV through encoded
+bytes and PCM and returned a matching non-empty result. The live stream
+finalized 5.64 seconds of audio in 1.418 s (JavaScript) and 1.415 s (Dart-Wasm),
+with reported real-time factors 0.251 and 0.250. The pre-cancelled request
+settled in 0.5 ms in both runs and left the successful-transcription count at
+13. Each run ended with zero active operations and, after unload/removal, zero
+tracked models.
+
+Wasm linear memory after model load was 86,179,840 bytes for each backend;
+browser process RSS was unavailable and remains null. The worker, Wasm, source
+archive, 17 upstream source checksums and two patch hashes are included in the
+raw report. They bind the corresponding-source archive SHA-256
+`44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e` to the
+runtime SHA-256 `3ff6c831269dc690bf3c40f8902cc961b9200942f281eaee00e74e314baa682b`.
+
+The complete machine-readable results, including per-sample observations,
+fixture hashes, runtime/source identities, nullable measurements and cleanup
+snapshots, are in
+[`benchmark-results-web.json`](benchmark-results-web.json), SHA-256
+`4dce91ab1489890717929c3f772c2986ebffc1ad591c57e5f4a65434f40a43ae`.
+
+The broader clean-consumer smoke also passed JavaScript and Dart-Wasm at `/`
+and `/nested/`; each session completed 14 English segments and the lifecycle,
+monitoring, cancellation and cleanup checks. Its only HTTP 404 responses were
+the intentional negative-test requests for `missing.wasm` and
+`missing_worker.js` at both bases. Fixture preflight passed and no unexpected
+fixture or packaged-runtime 404 occurred.
+
 ## Remaining evidence
 
 These native baselines cover macOS arm64, Linux x86_64 and Windows x86_64. Web
-JavaScript and Dart-Wasm performance, Android emulator/physical-device results,
-iOS simulator/physical-device results, long-recording measurements, and the
-file-versus-memory-backed model-load peak-memory comparison remain pending.
-No browser, mobile, or physical-device performance is inferred from these
-native results.
+JavaScript and Dart-Wasm performance is now recorded for Chrome 159 on macOS
+arm64. Android emulator/physical-device results and iOS simulator/physical-device
+results remain pending with their native candidate acceptance. The macOS
+long-stream and file-versus-memory-backed observations above do not stand in
+for browser, Android or iOS performance. No browser, mobile, simulator, or
+physical-device performance is inferred from another target.
