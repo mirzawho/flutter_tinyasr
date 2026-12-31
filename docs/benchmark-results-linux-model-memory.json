@@ -9,7 +9,7 @@
     "cpuMax": "200000 100000",
     "memoryMaxBytes": 5368709120,
     "method": "Each measurement ran in a fresh Flutter test process in the existing k3s workspace. A local streamed HTTP test client fed the exact pinned gzip model through the production downloader into NativeModelStorage; no external network timing is included.",
-    "sampleCountPerRevision": 3
+    "sampleCountPerRevision": 5
   },
   "fixture": {
     "sourceSha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
@@ -52,12 +52,28 @@
           "rssAfterDownloadDeltaBytes": 121667584,
           "rssAfterInstallDeltaBytes": 126517248,
           "processHighWaterDeltaBytes": 160440320
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat3.json",
+          "downloadMicros": 2634355,
+          "installMicros": 1166017,
+          "rssAfterDownloadDeltaBytes": 124465152,
+          "rssAfterInstallDeltaBytes": 129277952,
+          "processHighWaterDeltaBytes": 163172352
+        },
+        {
+          "rawFile": "managed-install-baseline-repeat4.json",
+          "downloadMicros": 3153265,
+          "installMicros": 1461376,
+          "rssAfterDownloadDeltaBytes": 118603776,
+          "rssAfterInstallDeltaBytes": 123392000,
+          "processHighWaterDeltaBytes": 157503488
         }
       ],
       "summary": {
         "downloadMicros": {
           "median": 2845551,
-          "min": 2711478,
+          "min": 2634355,
           "max": 5510598
         },
         "installMicros": {
@@ -67,17 +83,17 @@
         },
         "rssAfterDownloadDeltaBytes": {
           "median": 122707968,
-          "min": 121667584,
+          "min": 118603776,
           "max": 130363392
         },
         "rssAfterInstallDeltaBytes": {
           "median": 127578112,
-          "min": 126517248,
+          "min": 123392000,
           "max": 135176192
         },
         "processHighWaterDeltaBytes": {
           "median": 161456128,
-          "min": 160440320,
+          "min": 157503488,
           "max": 168992768
         }
       }
@@ -107,33 +123,49 @@
           "rssAfterDownloadDeltaBytes": 83935232,
           "rssAfterInstallDeltaBytes": 118861824,
           "processHighWaterDeltaBytes": 152555520
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat3.json",
+          "downloadMicros": 6666795,
+          "installMicros": 2593033,
+          "rssAfterDownloadDeltaBytes": 85925888,
+          "rssAfterInstallDeltaBytes": 120795136,
+          "processHighWaterDeltaBytes": 154894336
+        },
+        {
+          "rawFile": "managed-install-candidate-repeat4.json",
+          "downloadMicros": 2596424,
+          "installMicros": 1110089,
+          "rssAfterDownloadDeltaBytes": 96919552,
+          "rssAfterInstallDeltaBytes": 131833856,
+          "processHighWaterDeltaBytes": 165683200
         }
       ],
       "summary": {
         "downloadMicros": {
           "median": 3021293,
-          "min": 2743768,
+          "min": 2596424,
           "max": 7113162
         },
         "installMicros": {
           "median": 1388470,
-          "min": 1169622,
+          "min": 1110089,
           "max": 2759838
         },
         "rssAfterDownloadDeltaBytes": {
-          "median": 83935232,
+          "median": 85925888,
           "min": 83456000,
-          "max": 91025408
+          "max": 96919552
         },
         "rssAfterInstallDeltaBytes": {
-          "median": 118861824,
+          "median": 120795136,
           "min": 118345728,
-          "max": 126017536
+          "max": 131833856
         },
         "processHighWaterDeltaBytes": {
-          "median": 152555520,
+          "median": 154894336,
           "min": 152305664,
-          "max": 159686656
+          "max": 165683200
         }
       }
     }

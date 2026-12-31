@@ -247,7 +247,7 @@ A paired source-level and process-level probe compared SDK baseline
 `cce0af653141d8b3c767f336225f96c863728f20c890f1b4ea5bb448e96b587f` with
 candidate `cbcd681594eef501f8a8c288bc141f7fb022b01cfd1ae09219f5c121fb1d7ee3`.
 Both used Flutter 3.47.9 / Dart 3.13.7 in the Debian 13.7 AMD64 k3s Pod
-(cgroup CPU quota 2 CPUs, memory limit 5 GiB). Three independent fresh test
+(cgroup CPU quota 2 CPUs, memory limit 5 GiB). Five independent fresh test
 processes per revision streamed the same pinned upstream gzip artifact through
 the production downloader and atomically installed it through
 `NativeModelStorage`. The test client read the local pinned compressed file;
@@ -258,17 +258,17 @@ The exact GPL-3.0-or-later fixture was 30,111,631 compressed bytes
 and 34,619,127 installed bytes (SHA-256
 `35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8`).
 
-| Process RSS delta from pre-download to | Baseline median (range), n=3 | Candidate median (range), n=3 |
+| Process RSS delta from pre-download to | Baseline median (range), n=5 | Candidate median (range), n=5 |
 | --- | ---: | ---: |
-| After verified download/decompression | 122.71 MB (121.67–130.36) | 83.94 MB (83.46–91.03) |
-| After atomic install | 127.58 MB (126.52–135.18) | 118.86 MB (118.35–126.02) |
-| Process high-water RSS | 161.46 MB (160.44–168.99) | 152.56 MB (152.31–159.69) |
+| After verified download/decompression | 122.71 MB (118.60–130.36) | 85.93 MB (83.46–96.92) |
+| After atomic install | 127.58 MB (123.39–135.18) | 120.80 MB (118.35–131.83) |
+| Process high-water RSS | 161.46 MB (157.50–168.99) | 154.89 MB (152.31–165.68) |
 
-The after-download median fell by 38.77 MB, close to the 34.62 MB installed
+The after-download median fell by 36.78 MB, close to the 34.62 MB installed
 payload, consistent with removing the full decoded-buffer clone formerly made
 by `DownloadedModelArtifact`. Final RSS delta and process high-water medians
-were 8.72 MB and 8.90 MB lower. These are process-wide RSS observations from
-three runs per revision, not per-model allocation counts or significance claims.
+were 6.78 MB and 6.56 MB lower. These are process-wide RSS observations from
+five runs per revision, not per-model allocation counts or significance claims.
 The 5-GiB Pod also had unrelated cgroup memory usage; RSS is not cgroup memory.
 Download/install timings varied substantially (baseline download median 2.85 s,
 candidate 3.02 s; install medians 1.19 s and 1.39 s), so no speed improvement is
