@@ -346,26 +346,27 @@ final class BenchmarkHarness {
       final resourcesBefore = _snapshotJson(await asr.monitor.snapshot());
 
       final registrationWatch = Stopwatch()..start();
-      final recognizer =
-          config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes
-          ? _BenchmarkMemoryXFile(
-              await config.recognizer.readAsBytes(),
-              name: await config.recognizer.name() ?? 'recognizer',
-            )
-          : config.recognizer;
-      final vad = config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes
-          ? _BenchmarkMemoryXFile(
-              await config.vad.readAsBytes(),
-              name: await config.vad.name() ?? 'vad',
-            )
-          : config.vad;
+      var recognizer = config.recognizer;
+      var vad = config.vad;
+      _BenchmarkMemoryXFile? memoryRecognizer;
+      _BenchmarkMemoryXFile? memoryVad;
       try {
+        if (config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes) {
+          memoryRecognizer = _BenchmarkMemoryXFile(
+            await config.recognizer.readAsBytes(),
+            name: await config.recognizer.name() ?? 'recognizer',
+          );
+          recognizer = memoryRecognizer;
+          memoryVad = _BenchmarkMemoryXFile(
+            await config.vad.readAsBytes(),
+            name: await config.vad.name() ?? 'vad',
+          );
+          vad = memoryVad;
+        }
         model = await asr.model.load(recognizer, vad: vad, id: config.modelId);
       } finally {
-        if (config.modelLoadMode == BenchmarkModelLoadMode.memoryBytes) {
-          await recognizer.dispose();
-          await vad.dispose();
-        }
+        await memoryRecognizer?.dispose();
+        await memoryVad?.dispose();
       }
       final runtimeAfterModelLoad = _runtimeJson(await asr.runtime.info());
       final resourcesAfterModelLoad = _snapshotJson(
