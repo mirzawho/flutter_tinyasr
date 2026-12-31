@@ -65,7 +65,7 @@ provenance, checksums, runtime state and nullable resource measurements, is
 ## macOS arm64 load-source comparison and long stream — 2026-12-31
 
 These schema-v2 reports use SDK commit
-`e03f3a79cec1b5d4290444ea286417e68c689775f80e718420dfc8571a692183`, the same
+`bf4f944069e25ae296e623c4ae051e519e2b1afad36c6ee20c016d43eaf09b93`, the same
 Apple M2 / macOS 27.3.1 host, Flutter 3.47.9 / Dart 3.13.7, Xcode 27.3,
 TinyASR API 10 revision `39021c5372df3d311c9968583c60331e03ab097b`, model
 hashes, and 5.64 second CC-BY-4.0 FLEURS fixture. Each load-source report is a
@@ -74,19 +74,20 @@ load includes lazy native runtime startup in both modes.
 
 | Source mode | Load and initialization | RSS after load | Peak RSS after load | RSS increase from process start |
 | --- | ---: | ---: | ---: | ---: |
-| Selected file paths | 1.520 s | 177,684,480 B | 177,684,480 B | 33,112,064 B |
-| Memory-backed bytes | 1.169 s | 325,812,224 B | 325,812,224 B | 181,272,576 B |
+| Selected file paths | 2.386 s | 190,693,376 B | 190,693,376 B | 47,235,072 B |
+| Memory-backed bytes | 1.125 s | 325,566,464 B | 325,566,464 B | 180,224,000 B |
 
 The memory-backed mode used an in-memory `XFile` adapter and included reading
-both inputs in the measured load. The observed peak increase was 148,160,512 B
-higher in that run. These are process-wide RSS observations from one run per
+both inputs in the measured load and released its input buffers after model
+registration. The observed peak increase was 132,988,928 B higher in that run.
+These are process-wide RSS observations from one run per
 mode, not model allocations or a stable performance claim. Both one-repeat live
 smoke runs finalized the 5.64 second fixture, left zero active operations and
 sessions, and reported approximately 6.8 seconds wall time.
 
 A separate memory-backed run sent 20 paced repetitions (112.8 seconds of
-audio) through one live stream. It finalized in 130.926 seconds, reported a
-0.151 realtime factor, and reached a 340,803,584 B process high-watermark.
+audio) through one live stream. It finalized in 130.375 seconds, reported a
+0.149 realtime factor, and reached a 345,178,112 B process high-watermark.
 After the stream, the snapshot showed zero active operations, zero active
 sessions, and no processing model; after removal it showed zero tracked models.
 The recorded process memory is still not an allocation measurement for the
@@ -94,9 +95,9 @@ model.
 
 Raw reports:
 
-- [`benchmark-results-macos-arm64-file-v2.json`](benchmark-results-macos-arm64-file-v2.json), SHA-256 `bfb2e6d10a7ebc581a13c2d62af947b8d3891272965d9ff87a4dbed6c5887498`
-- [`benchmark-results-macos-arm64-bytes-v2.json`](benchmark-results-macos-arm64-bytes-v2.json), SHA-256 `21de13ed74271012dd8c66e469b647d83d0c047dd1424e15f428fe0948e5b2b3`
-- [`benchmark-results-macos-arm64-long-v2.json`](benchmark-results-macos-arm64-long-v2.json), SHA-256 `29eb4f9eeb8cf041f08fb7a985a4b3df93e08de8e331519219b9603d62b4495f`
+- [`benchmark-results-macos-arm64-file-v2.json`](benchmark-results-macos-arm64-file-v2.json), SHA-256 `97bbb44a91ca9b01338dc5a6f32234e97c68c1119f60a308a2c1c59cb710d3a8`
+- [`benchmark-results-macos-arm64-bytes-v2.json`](benchmark-results-macos-arm64-bytes-v2.json), SHA-256 `08bd3df6e118f76e04474719ce889af4779f61cefe0da6cd703927c58edb673a`
+- [`benchmark-results-macos-arm64-long-v2.json`](benchmark-results-macos-arm64-long-v2.json), SHA-256 `cb96cbd1627be24fb467831f3618c221bcec7faee17b6e82d76fc64701347854`
 
 ## Linux and Windows x86_64 hosted baselines — 2026-12-30
 

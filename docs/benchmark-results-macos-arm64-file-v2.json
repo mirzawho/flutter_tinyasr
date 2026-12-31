@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "measuredAt": "2026-12-31T00:26:53.226458Z",
+  "measuredAt": "2026-12-31T00:37:24.915610Z",
   "configuration": {
     "sampleCount": 5,
     "lifecycleCycles": 5,
@@ -25,7 +25,7 @@
     "memoryMetricsScope": "process and runtime-wide fields; never per-model allocation"
   },
   "provenance": {
-    "sdkCommit": "e03f3a79cec1b5d4290444ea286417e68c689775f80e718420dfc8571a692183",
+    "sdkCommit": "bf4f944069e25ae296e623c4ae051e519e2b1afad36c6ee20c016d43eaf09b93",
     "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
     "apiVersion": 10,
     "expectedApiVersion": 10,
@@ -176,15 +176,15 @@
   },
   "resources": {
     "before": {
-      "timestamp": "2026-12-31T00:26:35.822478Z",
+      "timestamp": "2026-12-31T00:37:06.574128Z",
       "trackedModelCount": 0,
       "modelsTruncated": false,
       "models": [],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 144572416,
-      "peakProcessMemoryBytes": 149979136,
-      "processCpuMicros": 868423,
+      "processMemoryBytes": 143458304,
+      "peakProcessMemoryBytes": 148570112,
+      "processCpuMicros": 844380,
       "processCpuPercent": null,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
@@ -192,7 +192,7 @@
       "wasmLinearMemoryBytes": null
     },
     "afterModelLoad": {
-      "timestamp": "2026-12-31T00:26:37.342751Z",
+      "timestamp": "2026-12-31T00:37:08.961033Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -207,17 +207,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 177684480,
-      "peakProcessMemoryBytes": 177684480,
-      "processCpuMicros": 1430176,
-      "processCpuPercent": 36.92500336875179,
+      "processMemoryBytes": 190693376,
+      "peakProcessMemoryBytes": 190693376,
+      "processCpuMicros": 1381991,
+      "processCpuPercent": 22.510252087892027,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null
     },
     "afterLongRecording": {
-      "timestamp": "2026-12-31T00:26:52.295605Z",
+      "timestamp": "2026-12-31T00:37:24.004119Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -232,17 +232,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 148996096,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 4856439,
-      "processCpuPercent": 20.32951728027608,
+      "processMemoryBytes": 220758016,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 4899743,
+      "processCpuPercent": 20.708371405052997,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null
     },
     "afterFastProducer": {
-      "timestamp": "2026-12-31T00:26:52.405368Z",
+      "timestamp": "2026-12-31T00:37:24.104965Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -257,17 +257,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 158515200,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 4962334,
-      "processCpuPercent": 96.03594943137503,
+      "processMemoryBytes": 225198080,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 5002643,
+      "processCpuPercent": 101.9215530903328,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null
     },
     "afterCancellation": {
-      "timestamp": "2026-12-31T00:26:52.631776Z",
+      "timestamp": "2026-12-31T00:37:24.333335Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -282,17 +282,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 159285248,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 4973052,
-      "processCpuPercent": 61.70666666666666,
+      "processMemoryBytes": 214646784,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 5014662,
+      "processCpuPercent": 59.12821964336258,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null
     },
     "afterFailure": {
-      "timestamp": "2026-12-31T00:26:52.635756Z",
+      "timestamp": "2026-12-31T00:37:24.336463Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -307,17 +307,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 159727616,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 4977131,
-      "processCpuPercent": 105.72835666148264,
+      "processMemoryBytes": 214843392,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 5018403,
+      "processCpuPercent": 111.30615888128533,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null
     },
     "afterLifecycleCycles": {
-      "timestamp": "2026-12-31T00:26:53.214309Z",
+      "timestamp": "2026-12-31T00:37:24.910386Z",
       "trackedModelCount": 1,
       "modelsTruncated": false,
       "models": [
@@ -332,17 +332,17 @@
       ],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 163250176,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 5503099,
-      "processCpuPercent": 90.87073628779096,
+      "processMemoryBytes": 198901760,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 5530061,
+      "processCpuPercent": 89.14725575706468,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
       "wasmLinearMemoryBytes": null,
       "monitorSnapshotCount": 1,
       "firstMonitorSnapshot": {
-        "timestamp": "2026-12-31T00:26:37.809399Z",
+        "timestamp": "2026-12-31T00:37:09.430740Z",
         "trackedModelCount": 1,
         "modelsTruncated": false,
         "models": [
@@ -357,9 +357,9 @@
         ],
         "activeOperationCount": 0,
         "operationsTruncated": false,
-        "processMemoryBytes": 207454208,
-        "peakProcessMemoryBytes": 216432640,
-        "processCpuMicros": 1911559,
+        "processMemoryBytes": 229228544,
+        "peakProcessMemoryBytes": 229228544,
+        "processCpuMicros": 1881835,
         "processCpuPercent": null,
         "logicalCpuCount": 8,
         "availableDeviceMemoryBytes": null,
@@ -367,7 +367,7 @@
         "wasmLinearMemoryBytes": null
       },
       "lastMonitorSnapshot": {
-        "timestamp": "2026-12-31T00:26:37.809399Z",
+        "timestamp": "2026-12-31T00:37:09.430740Z",
         "trackedModelCount": 1,
         "modelsTruncated": false,
         "models": [
@@ -382,9 +382,9 @@
         ],
         "activeOperationCount": 0,
         "operationsTruncated": false,
-        "processMemoryBytes": 207454208,
-        "peakProcessMemoryBytes": 216432640,
-        "processCpuMicros": 1911559,
+        "processMemoryBytes": 229228544,
+        "peakProcessMemoryBytes": 229228544,
+        "processCpuMicros": 1881835,
         "processCpuPercent": null,
         "logicalCpuCount": 8,
         "availableDeviceMemoryBytes": null,
@@ -394,16 +394,16 @@
       "logEventCount": 9
     },
     "afterRemoval": {
-      "timestamp": "2026-12-31T00:26:53.222587Z",
+      "timestamp": "2026-12-31T00:37:24.913471Z",
       "trackedModelCount": 0,
       "modelsTruncated": false,
       "models": [],
       "activeOperationCount": 0,
       "operationsTruncated": false,
-      "processMemoryBytes": 164478976,
-      "peakProcessMemoryBytes": 216432640,
-      "processCpuMicros": 5507444,
-      "processCpuPercent": 51.93640927563949,
+      "processMemoryBytes": 199688192,
+      "peakProcessMemoryBytes": 229867520,
+      "processCpuMicros": 5533567,
+      "processCpuPercent": 111.33693235947919,
       "logicalCpuCount": 8,
       "availableDeviceMemoryBytes": null,
       "processMemoryHeadroomBytes": null,
@@ -416,7 +416,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 4455,
+          "elapsedMicros": 4481,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -428,10 +428,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 4455,
-        "medianMicros": 4455.0,
-        "p95Micros": 4455,
-        "maxMicros": 4455
+        "minMicros": 4481,
+        "medianMicros": 4481.0,
+        "p95Micros": 4481,
+        "maxMicros": 4481
       }
     },
     {
@@ -439,7 +439,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 1519699,
+          "elapsedMicros": 2386148,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -451,10 +451,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 1519699,
-        "medianMicros": 1519699.0,
-        "p95Micros": 1519699,
-        "maxMicros": 1519699
+        "minMicros": 2386148,
+        "medianMicros": 2386148.0,
+        "p95Micros": 2386148,
+        "maxMicros": 2386148
       }
     },
     {
@@ -462,7 +462,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 280,
+          "elapsedMicros": 305,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -474,10 +474,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 280,
-        "medianMicros": 280.0,
-        "p95Micros": 280,
-        "maxMicros": 280
+        "minMicros": 305,
+        "medianMicros": 305.0,
+        "p95Micros": 305,
+        "maxMicros": 305
       }
     },
     {
@@ -485,7 +485,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 1025,
+          "elapsedMicros": 3199,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -496,7 +496,7 @@
         },
         {
           "iteration": 1,
-          "elapsedMicros": 1200,
+          "elapsedMicros": 3103,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -507,7 +507,7 @@
         },
         {
           "iteration": 2,
-          "elapsedMicros": 432,
+          "elapsedMicros": 2232,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -518,7 +518,7 @@
         },
         {
           "iteration": 3,
-          "elapsedMicros": 2394,
+          "elapsedMicros": 690,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -529,7 +529,7 @@
         },
         {
           "iteration": 4,
-          "elapsedMicros": 2461,
+          "elapsedMicros": 1476,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -540,7 +540,7 @@
         },
         {
           "iteration": 5,
-          "elapsedMicros": 2537,
+          "elapsedMicros": 2020,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -551,7 +551,7 @@
         },
         {
           "iteration": 6,
-          "elapsedMicros": 928,
+          "elapsedMicros": 2592,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -562,7 +562,7 @@
         },
         {
           "iteration": 7,
-          "elapsedMicros": 1159,
+          "elapsedMicros": 2684,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -573,7 +573,7 @@
         },
         {
           "iteration": 8,
-          "elapsedMicros": 2042,
+          "elapsedMicros": 488,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -584,7 +584,7 @@
         },
         {
           "iteration": 9,
-          "elapsedMicros": 2322,
+          "elapsedMicros": 1243,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -595,7 +595,7 @@
         },
         {
           "iteration": 10,
-          "elapsedMicros": 648,
+          "elapsedMicros": 3309,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -606,7 +606,7 @@
         },
         {
           "iteration": 11,
-          "elapsedMicros": 2742,
+          "elapsedMicros": 2392,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -617,7 +617,7 @@
         },
         {
           "iteration": 12,
-          "elapsedMicros": 1632,
+          "elapsedMicros": 2463,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -628,7 +628,7 @@
         },
         {
           "iteration": 13,
-          "elapsedMicros": 2060,
+          "elapsedMicros": 395,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -639,7 +639,7 @@
         },
         {
           "iteration": 14,
-          "elapsedMicros": 3124,
+          "elapsedMicros": 1708,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -650,7 +650,7 @@
         },
         {
           "iteration": 15,
-          "elapsedMicros": 1216,
+          "elapsedMicros": 1545,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -661,7 +661,7 @@
         },
         {
           "iteration": 16,
-          "elapsedMicros": 1573,
+          "elapsedMicros": 2616,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -672,7 +672,7 @@
         },
         {
           "iteration": 17,
-          "elapsedMicros": 2102,
+          "elapsedMicros": 2716,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -683,7 +683,7 @@
         },
         {
           "iteration": 18,
-          "elapsedMicros": 348,
+          "elapsedMicros": 1412,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -694,7 +694,7 @@
         },
         {
           "iteration": 19,
-          "elapsedMicros": 1668,
+          "elapsedMicros": 1850,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -705,7 +705,7 @@
         },
         {
           "iteration": 20,
-          "elapsedMicros": 2732,
+          "elapsedMicros": 2932,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -716,7 +716,7 @@
         },
         {
           "iteration": 21,
-          "elapsedMicros": 1250,
+          "elapsedMicros": 3027,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -727,7 +727,7 @@
         },
         {
           "iteration": 22,
-          "elapsedMicros": 3310,
+          "elapsedMicros": 3070,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -738,7 +738,7 @@
         },
         {
           "iteration": 23,
-          "elapsedMicros": 1127,
+          "elapsedMicros": 1024,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -749,7 +749,7 @@
         },
         {
           "iteration": 24,
-          "elapsedMicros": 1084,
+          "elapsedMicros": 1841,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -760,7 +760,7 @@
         },
         {
           "iteration": 25,
-          "elapsedMicros": 2201,
+          "elapsedMicros": 2926,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -771,7 +771,7 @@
         },
         {
           "iteration": 26,
-          "elapsedMicros": 3275,
+          "elapsedMicros": 3003,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -782,7 +782,18 @@
         },
         {
           "iteration": 27,
-          "elapsedMicros": 1780,
+          "elapsedMicros": 2188,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 28,
+          "elapsedMicros": 1413,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -793,11 +804,11 @@
         }
       ],
       "summary": {
-        "count": 28,
-        "minMicros": 348,
-        "medianMicros": 1724.0,
-        "p95Micros": 3275,
-        "maxMicros": 3310
+        "count": 29,
+        "minMicros": 395,
+        "medianMicros": 2232.0,
+        "p95Micros": 3199,
+        "maxMicros": 3309
       }
     },
     {
@@ -805,55 +816,55 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 127302,
+          "elapsedMicros": 132634,
           "audioMicros": 5640000,
-          "processingMicros": 123372,
-          "inferenceMicros": 84650,
-          "realtimeFactor": 0.021874468085106385,
+          "processingMicros": 128378,
+          "inferenceMicros": 86331,
+          "realtimeFactor": 0.022762056737588653,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 1,
-          "elapsedMicros": 84509,
+          "elapsedMicros": 83885,
           "audioMicros": 5640000,
-          "processingMicros": 84018,
-          "inferenceMicros": 76590,
-          "realtimeFactor": 0.014896808510638298,
+          "processingMicros": 83550,
+          "inferenceMicros": 75618,
+          "realtimeFactor": 0.014813829787234042,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 2,
-          "elapsedMicros": 85335,
+          "elapsedMicros": 83690,
           "audioMicros": 5640000,
-          "processingMicros": 84891,
-          "inferenceMicros": 77355,
-          "realtimeFactor": 0.015051595744680851,
+          "processingMicros": 83091,
+          "inferenceMicros": 75499,
+          "realtimeFactor": 0.014732446808510638,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 3,
-          "elapsedMicros": 82533,
+          "elapsedMicros": 83091,
           "audioMicros": 5640000,
-          "processingMicros": 82224,
-          "inferenceMicros": 74802,
-          "realtimeFactor": 0.01457872340425532,
+          "processingMicros": 82730,
+          "inferenceMicros": 75484,
+          "realtimeFactor": 0.014668439716312057,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 4,
-          "elapsedMicros": 83584,
+          "elapsedMicros": 82979,
           "audioMicros": 5640000,
-          "processingMicros": 83272,
-          "inferenceMicros": 76298,
-          "realtimeFactor": 0.014764539007092198,
+          "processingMicros": 82649,
+          "inferenceMicros": 75469,
+          "realtimeFactor": 0.014654078014184398,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
@@ -861,10 +872,10 @@
       ],
       "summary": {
         "count": 5,
-        "minMicros": 82533,
-        "medianMicros": 84509.0,
-        "p95Micros": 127302,
-        "maxMicros": 127302
+        "minMicros": 82979,
+        "medianMicros": 83690.0,
+        "p95Micros": 132634,
+        "maxMicros": 132634
       }
     },
     {
@@ -872,7 +883,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 1301,
+          "elapsedMicros": 2127,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -883,7 +894,7 @@
         },
         {
           "iteration": 1,
-          "elapsedMicros": 2524,
+          "elapsedMicros": 3197,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -894,7 +905,7 @@
         },
         {
           "iteration": 2,
-          "elapsedMicros": 3598,
+          "elapsedMicros": 3283,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -905,7 +916,7 @@
         },
         {
           "iteration": 3,
-          "elapsedMicros": 3674,
+          "elapsedMicros": 2502,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -916,7 +927,7 @@
         },
         {
           "iteration": 4,
-          "elapsedMicros": 3810,
+          "elapsedMicros": 2901,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -927,7 +938,7 @@
         },
         {
           "iteration": 5,
-          "elapsedMicros": 1685,
+          "elapsedMicros": 1186,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -938,7 +949,7 @@
         },
         {
           "iteration": 6,
-          "elapsedMicros": 3747,
+          "elapsedMicros": 3291,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -949,7 +960,7 @@
         },
         {
           "iteration": 7,
-          "elapsedMicros": 3811,
+          "elapsedMicros": 2537,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -960,7 +971,7 @@
         },
         {
           "iteration": 8,
-          "elapsedMicros": 2872,
+          "elapsedMicros": 3623,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -971,7 +982,7 @@
         },
         {
           "iteration": 9,
-          "elapsedMicros": 1260,
+          "elapsedMicros": 2130,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -982,7 +993,7 @@
         },
         {
           "iteration": 10,
-          "elapsedMicros": 1147,
+          "elapsedMicros": 2398,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -993,7 +1004,7 @@
         },
         {
           "iteration": 11,
-          "elapsedMicros": 3536,
+          "elapsedMicros": 2891,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1004,7 +1015,7 @@
         },
         {
           "iteration": 12,
-          "elapsedMicros": 2429,
+          "elapsedMicros": 2971,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1015,7 +1026,7 @@
         },
         {
           "iteration": 13,
-          "elapsedMicros": 2835,
+          "elapsedMicros": 3047,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1026,7 +1037,7 @@
         },
         {
           "iteration": 14,
-          "elapsedMicros": 2900,
+          "elapsedMicros": 3138,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1037,7 +1048,7 @@
         },
         {
           "iteration": 15,
-          "elapsedMicros": 995,
+          "elapsedMicros": 1804,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1048,7 +1059,7 @@
         },
         {
           "iteration": 16,
-          "elapsedMicros": 1473,
+          "elapsedMicros": 2472,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1059,7 +1070,7 @@
         },
         {
           "iteration": 17,
-          "elapsedMicros": 2035,
+          "elapsedMicros": 2628,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1070,7 +1081,7 @@
         },
         {
           "iteration": 18,
-          "elapsedMicros": 3116,
+          "elapsedMicros": 3015,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1081,7 +1092,7 @@
         },
         {
           "iteration": 19,
-          "elapsedMicros": 2111,
+          "elapsedMicros": 2106,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1092,7 +1103,7 @@
         },
         {
           "iteration": 20,
-          "elapsedMicros": 2359,
+          "elapsedMicros": 939,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1103,7 +1114,7 @@
         },
         {
           "iteration": 21,
-          "elapsedMicros": 2196,
+          "elapsedMicros": 1339,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1114,7 +1125,7 @@
         },
         {
           "iteration": 22,
-          "elapsedMicros": 1515,
+          "elapsedMicros": 3411,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1125,7 +1136,7 @@
         },
         {
           "iteration": 23,
-          "elapsedMicros": 3579,
+          "elapsedMicros": 2797,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1136,7 +1147,7 @@
         },
         {
           "iteration": 24,
-          "elapsedMicros": 2620,
+          "elapsedMicros": 906,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1147,7 +1158,7 @@
         },
         {
           "iteration": 25,
-          "elapsedMicros": 3144,
+          "elapsedMicros": 1541,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1159,10 +1170,10 @@
       ],
       "summary": {
         "count": 26,
-        "minMicros": 995,
-        "medianMicros": 2572.0,
-        "p95Micros": 3810,
-        "maxMicros": 3811
+        "minMicros": 906,
+        "medianMicros": 2582.5,
+        "p95Micros": 3411,
+        "maxMicros": 3623
       }
     },
     {
@@ -1170,55 +1181,55 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 84797,
+          "elapsedMicros": 83748,
           "audioMicros": 5640000,
-          "processingMicros": 84474,
-          "inferenceMicros": 77093,
-          "realtimeFactor": 0.014977659574468085,
+          "processingMicros": 83402,
+          "inferenceMicros": 76046,
+          "realtimeFactor": 0.01478758865248227,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 1,
-          "elapsedMicros": 82883,
+          "elapsedMicros": 84140,
           "audioMicros": 5640000,
-          "processingMicros": 82549,
-          "inferenceMicros": 75497,
-          "realtimeFactor": 0.014636347517730497,
+          "processingMicros": 83844,
+          "inferenceMicros": 76410,
+          "realtimeFactor": 0.014865957446808511,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 2,
-          "elapsedMicros": 83948,
+          "elapsedMicros": 84651,
           "audioMicros": 5640000,
-          "processingMicros": 83604,
-          "inferenceMicros": 76653,
-          "realtimeFactor": 0.01482340425531915,
+          "processingMicros": 84334,
+          "inferenceMicros": 76325,
+          "realtimeFactor": 0.014952836879432626,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 3,
-          "elapsedMicros": 85326,
+          "elapsedMicros": 83050,
           "audioMicros": 5640000,
-          "processingMicros": 84970,
-          "inferenceMicros": 77797,
-          "realtimeFactor": 0.015065602836879435,
+          "processingMicros": 82752,
+          "inferenceMicros": 75262,
+          "realtimeFactor": 0.014672340425531916,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 4,
-          "elapsedMicros": 83542,
+          "elapsedMicros": 83186,
           "audioMicros": 5640000,
-          "processingMicros": 83238,
-          "inferenceMicros": 75660,
-          "realtimeFactor": 0.014758510638297874,
+          "processingMicros": 82908,
+          "inferenceMicros": 75207,
+          "realtimeFactor": 0.0147,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
@@ -1226,10 +1237,10 @@
       ],
       "summary": {
         "count": 5,
-        "minMicros": 82883,
-        "medianMicros": 83948.0,
-        "p95Micros": 85326,
-        "maxMicros": 85326
+        "minMicros": 83050,
+        "medianMicros": 83748.0,
+        "p95Micros": 84651,
+        "maxMicros": 84651
       }
     },
     {
@@ -1237,7 +1248,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 1762,
+          "elapsedMicros": 972,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1248,7 +1259,7 @@
         },
         {
           "iteration": 1,
-          "elapsedMicros": 2826,
+          "elapsedMicros": 3057,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1259,7 +1270,7 @@
         },
         {
           "iteration": 2,
-          "elapsedMicros": 2895,
+          "elapsedMicros": 2075,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1270,7 +1281,7 @@
         },
         {
           "iteration": 3,
-          "elapsedMicros": 2197,
+          "elapsedMicros": 3148,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1281,7 +1292,7 @@
         },
         {
           "iteration": 4,
-          "elapsedMicros": 2781,
+          "elapsedMicros": 1377,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1292,7 +1303,7 @@
         },
         {
           "iteration": 5,
-          "elapsedMicros": 1210,
+          "elapsedMicros": 1349,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1303,7 +1314,7 @@
         },
         {
           "iteration": 6,
-          "elapsedMicros": 1879,
+          "elapsedMicros": 986,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1314,7 +1325,7 @@
         },
         {
           "iteration": 7,
-          "elapsedMicros": 2965,
+          "elapsedMicros": 2699,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1325,7 +1336,7 @@
         },
         {
           "iteration": 8,
-          "elapsedMicros": 1451,
+          "elapsedMicros": 1759,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1336,7 +1347,7 @@
         },
         {
           "iteration": 9,
-          "elapsedMicros": 2564,
+          "elapsedMicros": 2574,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1347,7 +1358,7 @@
         },
         {
           "iteration": 10,
-          "elapsedMicros": 605,
+          "elapsedMicros": 449,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1358,7 +1369,7 @@
         },
         {
           "iteration": 11,
-          "elapsedMicros": 2340,
+          "elapsedMicros": 1419,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1369,7 +1380,7 @@
         },
         {
           "iteration": 12,
-          "elapsedMicros": 3454,
+          "elapsedMicros": 2494,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1380,7 +1391,7 @@
         },
         {
           "iteration": 13,
-          "elapsedMicros": 1856,
+          "elapsedMicros": 901,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1391,7 +1402,7 @@
         },
         {
           "iteration": 14,
-          "elapsedMicros": 1710,
+          "elapsedMicros": 2996,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1402,7 +1413,7 @@
         },
         {
           "iteration": 15,
-          "elapsedMicros": 1705,
+          "elapsedMicros": 270,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1413,7 +1424,7 @@
         },
         {
           "iteration": 16,
-          "elapsedMicros": 2557,
+          "elapsedMicros": 1314,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1424,7 +1435,7 @@
         },
         {
           "iteration": 17,
-          "elapsedMicros": 2629,
+          "elapsedMicros": 1372,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1435,7 +1446,7 @@
         },
         {
           "iteration": 18,
-          "elapsedMicros": 2702,
+          "elapsedMicros": 1925,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1446,7 +1457,7 @@
         },
         {
           "iteration": 19,
-          "elapsedMicros": 2175,
+          "elapsedMicros": 1973,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1457,7 +1468,7 @@
         },
         {
           "iteration": 20,
-          "elapsedMicros": 2755,
+          "elapsedMicros": 307,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1468,7 +1479,7 @@
         },
         {
           "iteration": 21,
-          "elapsedMicros": 1669,
+          "elapsedMicros": 1872,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1479,7 +1490,7 @@
         },
         {
           "iteration": 22,
-          "elapsedMicros": 1985,
+          "elapsedMicros": 1133,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1490,7 +1501,7 @@
         },
         {
           "iteration": 23,
-          "elapsedMicros": 2477,
+          "elapsedMicros": 3205,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1501,7 +1512,7 @@
         },
         {
           "iteration": 24,
-          "elapsedMicros": 1529,
+          "elapsedMicros": 1393,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1512,7 +1523,7 @@
         },
         {
           "iteration": 25,
-          "elapsedMicros": 2606,
+          "elapsedMicros": 1300,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1524,10 +1535,10 @@
       ],
       "summary": {
         "count": 26,
-        "minMicros": 605,
-        "medianMicros": 2268.5,
-        "p95Micros": 2965,
-        "maxMicros": 3454
+        "minMicros": 270,
+        "medianMicros": 1406.0,
+        "p95Micros": 3148,
+        "maxMicros": 3205
       }
     },
     {
@@ -1535,55 +1546,55 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 83225,
+          "elapsedMicros": 83020,
           "audioMicros": 5640000,
-          "processingMicros": 82281,
-          "inferenceMicros": 74778,
-          "realtimeFactor": 0.014588829787234045,
+          "processingMicros": 82167,
+          "inferenceMicros": 74715,
+          "realtimeFactor": 0.014568617021276598,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 1,
-          "elapsedMicros": 83070,
+          "elapsedMicros": 83266,
           "audioMicros": 5640000,
-          "processingMicros": 82709,
-          "inferenceMicros": 75736,
-          "realtimeFactor": 0.01466471631205674,
+          "processingMicros": 82909,
+          "inferenceMicros": 75543,
+          "realtimeFactor": 0.01470017730496454,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 2,
-          "elapsedMicros": 85822,
+          "elapsedMicros": 83363,
           "audioMicros": 5640000,
-          "processingMicros": 85455,
-          "inferenceMicros": 77981,
-          "realtimeFactor": 0.015151595744680852,
+          "processingMicros": 83042,
+          "inferenceMicros": 75161,
+          "realtimeFactor": 0.014723758865248229,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 3,
-          "elapsedMicros": 86175,
+          "elapsedMicros": 85093,
           "audioMicros": 5640000,
-          "processingMicros": 85830,
-          "inferenceMicros": 78196,
-          "realtimeFactor": 0.01521808510638298,
+          "processingMicros": 84714,
+          "inferenceMicros": 76730,
+          "realtimeFactor": 0.015020212765957447,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
         },
         {
           "iteration": 4,
-          "elapsedMicros": 82162,
+          "elapsedMicros": 92552,
           "audioMicros": 5640000,
-          "processingMicros": 81814,
-          "inferenceMicros": 74843,
-          "realtimeFactor": 0.014506028368794327,
+          "processingMicros": 92151,
+          "inferenceMicros": 83915,
+          "realtimeFactor": 0.016338829787234044,
           "firstUpdateMicros": null,
           "cancelSettleMicros": null,
           "errorCode": null
@@ -1591,10 +1602,10 @@
       ],
       "summary": {
         "count": 5,
-        "minMicros": 82162,
-        "medianMicros": 83225.0,
-        "p95Micros": 86175,
-        "maxMicros": 86175
+        "minMicros": 83020,
+        "medianMicros": 83363.0,
+        "p95Micros": 92552,
+        "maxMicros": 92552
       }
     },
     {
@@ -1602,22 +1613,22 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 6795460,
+          "elapsedMicros": 6851526,
           "audioMicros": 5640000,
-          "processingMicros": 886029,
-          "inferenceMicros": 871483,
-          "realtimeFactor": 0.15709734042553192,
-          "firstUpdateMicros": 2426233,
+          "processingMicros": 843386,
+          "inferenceMicros": 823742,
+          "realtimeFactor": 0.14953652482269503,
+          "firstUpdateMicros": 2373983,
           "cancelSettleMicros": null,
           "errorCode": null
         }
       ],
       "summary": {
         "count": 1,
-        "minMicros": 6795460,
-        "medianMicros": 6795460.0,
-        "p95Micros": 6795460,
-        "maxMicros": 6795460
+        "minMicros": 6851526,
+        "medianMicros": 6851526.0,
+        "p95Micros": 6851526,
+        "maxMicros": 6851526
       }
     },
     {
@@ -1625,22 +1636,22 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 6840420,
+          "elapsedMicros": 6872813,
           "audioMicros": 5640000,
-          "processingMicros": 864578,
-          "inferenceMicros": 847558,
-          "realtimeFactor": 0.15329397163120567,
-          "firstUpdateMicros": 2430812,
+          "processingMicros": 861223,
+          "inferenceMicros": 837504,
+          "realtimeFactor": 0.1526991134751773,
+          "firstUpdateMicros": 2452219,
           "cancelSettleMicros": null,
           "errorCode": null
         }
       ],
       "summary": {
         "count": 1,
-        "minMicros": 6840420,
-        "medianMicros": 6840420.0,
-        "p95Micros": 6840420,
-        "maxMicros": 6840420
+        "minMicros": 6872813,
+        "medianMicros": 6872813.0,
+        "p95Micros": 6872813,
+        "maxMicros": 6872813
       }
     },
     {
@@ -1648,7 +1659,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 109679,
+          "elapsedMicros": 100807,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1660,10 +1671,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 109679,
-        "medianMicros": 109679.0,
-        "p95Micros": 109679,
-        "maxMicros": 109679
+        "minMicros": 100807,
+        "medianMicros": 100807.0,
+        "p95Micros": 100807,
+        "maxMicros": 100807
       }
     },
     {
@@ -1671,66 +1682,66 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 483,
+          "elapsedMicros": 971,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
           "realtimeFactor": null,
           "firstUpdateMicros": null,
-          "cancelSettleMicros": 484,
+          "cancelSettleMicros": 972,
           "errorCode": null
         },
         {
           "iteration": 1,
-          "elapsedMicros": 2618,
+          "elapsedMicros": 1434,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
           "realtimeFactor": null,
           "firstUpdateMicros": null,
-          "cancelSettleMicros": 2619,
+          "cancelSettleMicros": 1434,
           "errorCode": null
         },
         {
           "iteration": 2,
-          "elapsedMicros": 5133,
+          "elapsedMicros": 2617,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
           "realtimeFactor": null,
           "firstUpdateMicros": null,
-          "cancelSettleMicros": 5133,
+          "cancelSettleMicros": 2617,
           "errorCode": null
         },
         {
           "iteration": 3,
-          "elapsedMicros": 3266,
+          "elapsedMicros": 3905,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
           "realtimeFactor": null,
           "firstUpdateMicros": null,
-          "cancelSettleMicros": 3267,
+          "cancelSettleMicros": 3905,
           "errorCode": null
         },
         {
           "iteration": 4,
-          "elapsedMicros": 1475,
+          "elapsedMicros": 2650,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
           "realtimeFactor": null,
           "firstUpdateMicros": null,
-          "cancelSettleMicros": 1476,
+          "cancelSettleMicros": 2651,
           "errorCode": null
         }
       ],
       "summary": {
         "count": 5,
-        "minMicros": 483,
-        "medianMicros": 2618.0,
-        "p95Micros": 5133,
-        "maxMicros": 5133
+        "minMicros": 971,
+        "medianMicros": 2617.0,
+        "p95Micros": 3905,
+        "maxMicros": 3905
       }
     },
     {
@@ -1738,7 +1749,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 3375,
+          "elapsedMicros": 2695,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1750,10 +1761,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 3375,
-        "medianMicros": 3375.0,
-        "p95Micros": 3375,
-        "maxMicros": 3375
+        "minMicros": 2695,
+        "medianMicros": 2695.0,
+        "p95Micros": 2695,
+        "maxMicros": 2695
       }
     },
     {
@@ -1761,7 +1772,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 170523,
+          "elapsedMicros": 176968,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1772,7 +1783,7 @@
         },
         {
           "iteration": 1,
-          "elapsedMicros": 95797,
+          "elapsedMicros": 101357,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1783,7 +1794,7 @@
         },
         {
           "iteration": 2,
-          "elapsedMicros": 103403,
+          "elapsedMicros": 101181,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1794,7 +1805,7 @@
         },
         {
           "iteration": 3,
-          "elapsedMicros": 103734,
+          "elapsedMicros": 97954,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1805,7 +1816,7 @@
         },
         {
           "iteration": 4,
-          "elapsedMicros": 104772,
+          "elapsedMicros": 96238,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1817,10 +1828,10 @@
       ],
       "summary": {
         "count": 5,
-        "minMicros": 95797,
-        "medianMicros": 103734.0,
-        "p95Micros": 170523,
-        "maxMicros": 170523
+        "minMicros": 96238,
+        "medianMicros": 101181.0,
+        "p95Micros": 176968,
+        "maxMicros": 176968
       }
     },
     {
@@ -1828,7 +1839,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 7932,
+          "elapsedMicros": 2799,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1840,10 +1851,10 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 7932,
-        "medianMicros": 7932.0,
-        "p95Micros": 7932,
-        "maxMicros": 7932
+        "minMicros": 2799,
+        "medianMicros": 2799.0,
+        "p95Micros": 2799,
+        "maxMicros": 2799
       }
     },
     {
@@ -1851,7 +1862,7 @@
       "samples": [
         {
           "iteration": 0,
-          "elapsedMicros": 3830,
+          "elapsedMicros": 2104,
           "audioMicros": null,
           "processingMicros": null,
           "inferenceMicros": null,
@@ -1863,25 +1874,25 @@
       ],
       "summary": {
         "count": 1,
-        "minMicros": 3830,
-        "medianMicros": 3830.0,
-        "p95Micros": 3830,
-        "maxMicros": 3830
+        "minMicros": 2104,
+        "medianMicros": 2104.0,
+        "p95Micros": 2104,
+        "maxMicros": 2104
       }
     }
   ],
   "instrumentationOverhead": {
     "defaultIntervalMonitoring": {
-      "baselineMedianMicros": 84509.0,
-      "instrumentedMedianMicros": 83948.0,
-      "absoluteDeltaMicros": -561.0,
-      "relativePercent": -0.6638346211646097
+      "baselineMedianMicros": 83690.0,
+      "instrumentedMedianMicros": 83748.0,
+      "absoluteDeltaMicros": 58.0,
+      "relativePercent": 0.06930338152706417
     },
     "logListener": {
-      "baselineMedianMicros": 84509.0,
-      "instrumentedMedianMicros": 83225.0,
-      "absoluteDeltaMicros": -1284.0,
-      "relativePercent": -1.5193648013821013
+      "baselineMedianMicros": 83690.0,
+      "instrumentedMedianMicros": 83363.0,
+      "absoluteDeltaMicros": -327.0,
+      "relativePercent": -0.39072768550603415
     }
   }
 }
