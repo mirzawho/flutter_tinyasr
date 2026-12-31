@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cross_file/cross_file.dart';
@@ -189,7 +190,7 @@ Future<void> _runBenchmark() async {
       final liveWatch = Stopwatch()..start();
       final live = await asr.transcribe
           .stream(
-            Stream<Uint8List>.value(pcmBytes),
+            _pacedPcmChunks(pcmBytes),
             model: model,
             language: 'en',
             sampleRate: 16000,
@@ -556,5 +557,14 @@ final class _EventLoopProbe {
       'samples': _delays,
       'summary': _delays.isEmpty ? null : _summary(_delays),
     };
+  }
+}
+
+Stream<Uint8List> _pacedPcmChunks(Uint8List pcmBytes) async* {
+  const chunkBytes = 3200; // 50 ms at 16 kHz, mono, float32.
+  for (var start = 0; start < pcmBytes.length; start += chunkBytes) {
+    final end = (start + chunkBytes).clamp(0, pcmBytes.length);
+    yield Uint8List.sublistView(pcmBytes, start, end);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
   }
 }

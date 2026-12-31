@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
 import subprocess
 import tempfile
 
@@ -61,6 +62,11 @@ def main() -> int:
             baseline_added = True
             run(["git", "worktree", "add", "--detach", str(candidate_worktree), candidate])
             candidate_added = True
+            # Keep the benchmark workload identical while varying runtime source.
+            shutil.copyfile(
+                candidate_worktree / "integration_test/web/benchmark_smoke.dart",
+                baseline_worktree / "integration_test/web/benchmark_smoke.dart",
+            )
             run(
                 [
                     "python3",
