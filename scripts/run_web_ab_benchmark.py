@@ -29,6 +29,14 @@ def main() -> int:
     if not baseline or any(c.isspace() for c in baseline):
         parser.error("--base must be one commit identifier")
     candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    base_check = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{baseline}^{{commit}}"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if base_check.returncode:
+        run(["git", "fetch", "--no-tags", "origin", baseline])
     verified_base = subprocess.check_output(["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True).strip()
     if verified_base != baseline:
         parser.error("--base must be a full canonical commit identifier")
