@@ -47,7 +47,7 @@ lipo -verify_arch arm64 "$artifact"
 
 for symbol in tinyasr_version tinyasr_decode_audio tinyasr_load_file tinyasr_free tinyasr_file_new \
   tinyasr_file_push tinyasr_file_finish tinyasr_file_next tinyasr_file_free; do
-  if ! nm -gU "$artifact" | awk '{print $NF}' | rg -Fqx "_$symbol"; then
+  if ! nm -gU "$artifact" | awk '{print $NF}' | grep -Fqx "_$symbol"; then
     echo "Missing required exported symbol: $symbol" >&2
     exit 1
   fi
