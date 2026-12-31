@@ -84,7 +84,7 @@ final class AsrDiagnosticData {
     this.pendingNormalizedSamples,
     this.inFlightBytes,
     this.inFlightSamples,
-    this.acceptedSamples,
+    this.acceptedSampleEstimate,
     this.consumedSamples,
     this.queueHighWaterSamples,
     this.interArrival,
@@ -104,18 +104,44 @@ final class AsrDiagnosticData {
   final AsrDiagnosticStage stage;
   final int? inputBytes;
   final int? pendingRawBytes;
+
+  /// Estimated normalized samples waiting in the input queue.
   final int? pendingNormalizedSamples;
+
+  /// Raw bytes represented by the one request currently in flight.
   final int? inFlightBytes;
+
+  /// Actual normalized sample count represented by the in-flight request.
   final int? inFlightSamples;
-  final int? acceptedSamples;
+
+  /// Queue-admission estimate for samples accepted so far.
+  final int? acceptedSampleEstimate;
+
+  /// Actual normalized samples whose native push completed.
   final int? consumedSamples;
+
+  /// High-water mark of the queue-admission sample estimate.
   final int? queueHighWaterSamples;
+
+  /// Time between the two most recent source chunk arrivals.
   final Duration? interArrival;
+
+  /// Wall duration of the request still in flight at failure, not CPU time.
   final Duration? inFlightDuration;
+
+  /// Number of completed native push requests observed before failure.
   final int? completedPushCount;
+
+  /// Cumulative wall duration of completed push requests.
   final Duration? completedPushTotal;
+
+  /// Maximum wall duration of a completed push request.
   final Duration? completedPushMax;
+
+  /// Actual normalized samples produced by the PCM normalizer.
   final int? normalizedSamples;
+
+  /// Queue-admission estimate rejected by the current failed chunk.
   final int? rejectedSamples;
   final int? pauseCount;
   final int? resumeCount;

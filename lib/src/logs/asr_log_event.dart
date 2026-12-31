@@ -95,7 +95,7 @@ final class AsrLogEvent {
     this.pendingNormalizedSamples,
     this.inFlightBytes,
     this.inFlightSamples,
-    this.acceptedSamples,
+    this.acceptedSampleEstimate,
     this.consumedSamples,
     this.queueHighWaterSamples,
     this.interArrival,
@@ -151,17 +151,37 @@ final class AsrLogEvent {
   /// Safe numeric queue/input context. These fields never contain user data.
   final int? inputBytes;
   final int? pendingRawBytes;
+
+  /// Queue-admission estimate of normalized samples still pending.
   final int? pendingNormalizedSamples;
+
+  /// Raw bytes in the request currently in flight.
   final int? inFlightBytes;
+
+  /// Actual normalized samples in the request currently in flight.
   final int? inFlightSamples;
-  final int? acceptedSamples;
+
+  /// Queue-admission estimate accepted so far.
+  final int? acceptedSampleEstimate;
+
+  /// Actual normalized samples whose native push completed.
   final int? consumedSamples;
+
+  /// High-water mark of estimated normalized pending samples.
   final int? queueHighWaterSamples;
+
+  /// Interval between recent source chunk arrivals.
   final Duration? interArrival;
+
+  /// In-flight request wall duration, not CPU time.
   final Duration? inFlightDuration;
+
+  /// Completed native push request count, total wall duration, and maximum.
   final int? completedPushCount;
   final Duration? completedPushTotal;
   final Duration? completedPushMax;
+
+  /// Actual samples produced by normalization and admission estimate rejected.
   final int? normalizedSamples;
   final int? rejectedSamples;
   final int? pauseCount;
@@ -193,7 +213,7 @@ final class AsrLogEvent {
     pendingNormalizedSamples: data.pendingNormalizedSamples,
     inFlightBytes: data.inFlightBytes,
     inFlightSamples: data.inFlightSamples,
-    acceptedSamples: data.acceptedSamples,
+    acceptedSampleEstimate: data.acceptedSampleEstimate,
     consumedSamples: data.consumedSamples,
     queueHighWaterSamples: data.queueHighWaterSamples,
     interArrival: data.interArrival,

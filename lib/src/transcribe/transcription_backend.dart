@@ -474,7 +474,7 @@ final class _LivePcmTranscriptionStream {
             inFlightSamples: source.collectDiagnostics
                 ? _inFlightSamples
                 : null,
-            acceptedSamples: source.collectDiagnostics
+            acceptedSampleEstimate: source.collectDiagnostics
                 ? _acceptedSampleEstimate
                 : null,
             consumedSamples: source.collectDiagnostics
