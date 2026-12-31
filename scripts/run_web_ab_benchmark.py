@@ -32,7 +32,15 @@ def main() -> int:
     status = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
     if status:
         parser.error("A/B benchmarks require a clean candidate checkout")
-    verified_base = subprocess.check_output(["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True).strip()
+    try:
+        verified_base = subprocess.check_output(
+            ["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True
+        ).strip()
+    except subprocess.CalledProcessError:
+        run(["git", "fetch", "--no-tags", "--depth=1", "origin", baseline])
+        verified_base = subprocess.check_output(
+            ["git", "rev-parse", f"{baseline}^{{commit}}"], cwd=ROOT, text=True
+        ).strip()
     if verified_base != baseline:
         parser.error("--base must be a full canonical commit identifier")
 
