@@ -266,9 +266,13 @@ final class WebWorkerClient {
       );
     }
     if (encoded.length > _maxCompressedAudioBytes) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Encoded audio is over the 16 MiB complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.encodedInputLimit,
+          inputBytes: encoded.length,
+        ),
       );
     }
     _enterCommand();
@@ -651,9 +655,14 @@ final class WebWorkerClient {
   ) async {
     _checkRecognition(recognition);
     if (samples.isEmpty || samples.length > _maxPcmSamples) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A Web live PCM chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.webRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     _enterCommand();
@@ -718,9 +727,14 @@ final class WebWorkerClient {
   }) async {
     _checkRecognition(recognition);
     if (samples.isEmpty || samples.length > _maxPcmSamples) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A Web recognition chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.webRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -1076,6 +1090,13 @@ final class WebWorkerClient {
         error['message'] is String
             ? error['message'] as String
             : 'TinyASR worker request failed.',
+        diagnostic:
+            _errorCode(error['code'] as String) ==
+                AsrExceptionCode.bufferOverflow
+            ? const AsrDiagnosticData(
+                stage: AsrDiagnosticStage.workerDecodeLimit,
+              )
+            : null,
       ),
     );
   }

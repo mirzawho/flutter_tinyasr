@@ -167,9 +167,13 @@ final class NativeWorkerClient {
       );
     }
     if (encoded.length > _maxCompressedAudioBytes) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Encoded audio is over the 16 MiB complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.encodedInputLimit,
+          inputBytes: encoded.length,
+        ),
       );
     }
     if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -505,9 +509,14 @@ final class NativeWorkerClient {
   ) async {
     _checkLiveSession(session);
     if (samples.isEmpty || samples.length > 32000) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A live recognition chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.nativeRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     final value = await _request(
@@ -560,9 +569,14 @@ final class NativeWorkerClient {
   }) async {
     _checkRecognition(recognition);
     if (samples.isEmpty || samples.length > 32000) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A native recognition chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.nativeRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -831,7 +845,15 @@ final class NativeWorkerClient {
     );
     final text = message['message'];
     completer.completeError(
-      AsrException(code, text is String ? text : 'The native request failed.'),
+      AsrException(
+        code,
+        text is String ? text : 'The native request failed.',
+        diagnostic: code == AsrExceptionCode.bufferOverflow
+            ? const AsrDiagnosticData(
+                stage: AsrDiagnosticStage.workerDecodeLimit,
+              )
+            : null,
+      ),
     );
   }
 

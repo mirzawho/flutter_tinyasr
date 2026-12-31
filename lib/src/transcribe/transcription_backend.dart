@@ -322,6 +322,39 @@ final class _LivePcmTranscriptionStream {
   Object? _pendingFailure;
   StackTrace? _pendingFailureStack;
   int _pendingInputSamples = 0;
+  int _pendingInputBytes = 0;
+  int _acceptedSampleEstimate = 0;
+  int _consumedSamples = 0;
+  int _queueHighWaterSamples = 0;
+  int _inFlightBytes = 0;
+  int _inFlightSamples = 0;
+  int _completedPushCount = 0;
+  int _completedPushTotalMicros = 0;
+  int _completedPushMaxMicros = 0;
+  int _normalizerStepCount = 0;
+  int _normalizerStepTotalMicros = 0;
+  int _normalizerStepMaxMicros = 0;
+  int _normalizedSamples = 0;
+  int _rejectedSamples = 0;
+  int _pauseCount = 0;
+  int _resumeCount = 0;
+  Stopwatch? _activePushWatch;
+  late final Stopwatch? _diagnosticClock = source.collectDiagnostics
+      ? (Stopwatch()..start())
+      : null;
+  Duration? _lastInputArrival;
+  Duration? _lastInterArrival;
+  late final List<int>? _recentChunkBytes = source.collectDiagnostics
+      ? List<int>.filled(64, 0)
+      : null;
+  late final List<int>? _chunkSizeHistogram = source.collectDiagnostics
+      ? List<int>.filled(8, 0)
+      : null;
+  late final List<int>? _interArrivalHistogram = source.collectDiagnostics
+      ? List<int>.filled(8, 0)
+      : null;
+  int _recentChunkCount = 0;
+  int _recentChunkCursor = 0;
   int _processingMicros = 0;
   int _inferenceMicros = 0;
   bool _inputDone = false;
@@ -412,14 +445,87 @@ final class _LivePcmTranscriptionStream {
                 (format.sampleRate * format.frameBytes))
             .ceil() +
         1;
+    if (source.collectDiagnostics) {
+      final now = _diagnosticClock!.elapsed;
+      final previous = _lastInputArrival;
+      _recordDiagnosticChunk(bytes.length);
+      if (previous != null) {
+        _lastInterArrival = now - previous;
+        _recordDiagnosticInterval(_lastInterArrival!.inMicroseconds);
+      }
+      _lastInputArrival = now;
+    }
     final startsImmediately =
         !_pumping && _pendingInput.isEmpty && !_controller.isPaused;
     if (!startsImmediately &&
         _pendingInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
+      if (source.collectDiagnostics) _rejectedSamples += estimatedSamples;
       _fail(
-        const AsrException(
+        AsrException(
           AsrExceptionCode.bufferOverflow,
           'Live PCM exceeded the two-second normalized input queue.',
+          diagnostic: AsrDiagnosticData(
+            stage: AsrDiagnosticStage.livePcmQueue,
+            inputBytes: bytes.length,
+            pendingRawBytes: source.collectDiagnostics
+                ? _pendingInputBytes
+                : null,
+            pendingNormalizedSamples: source.collectDiagnostics
+                ? _pendingInputSamples
+                : null,
+            inFlightBytes: source.collectDiagnostics ? _inFlightBytes : null,
+            inFlightSamples: source.collectDiagnostics
+                ? _inFlightSamples
+                : null,
+            acceptedSampleEstimate: source.collectDiagnostics
+                ? _acceptedSampleEstimate
+                : null,
+            consumedSamples: source.collectDiagnostics
+                ? _consumedSamples
+                : null,
+            queueHighWaterSamples: source.collectDiagnostics
+                ? _queueHighWaterSamples
+                : null,
+            interArrival: source.collectDiagnostics ? _lastInterArrival : null,
+            recentChunkBytes: source.collectDiagnostics
+                ? List<int>.unmodifiable(_recentChunkSnapshot())
+                : null,
+            chunkSizeHistogram: source.collectDiagnostics
+                ? List<int>.unmodifiable(_chunkSizeHistogram!)
+                : null,
+            interArrivalHistogram: source.collectDiagnostics
+                ? List<int>.unmodifiable(_interArrivalHistogram!)
+                : null,
+            inFlightDuration: source.collectDiagnostics
+                ? _activePushWatch?.elapsed
+                : null,
+            completedPushCount: source.collectDiagnostics
+                ? _completedPushCount
+                : null,
+            completedPushTotal: source.collectDiagnostics
+                ? Duration(microseconds: _completedPushTotalMicros)
+                : null,
+            completedPushMax: source.collectDiagnostics
+                ? Duration(microseconds: _completedPushMaxMicros)
+                : null,
+            normalizerStepCount: source.collectDiagnostics
+                ? _normalizerStepCount
+                : null,
+            normalizerStepTotal: source.collectDiagnostics
+                ? Duration(microseconds: _normalizerStepTotalMicros)
+                : null,
+            normalizerStepMax: source.collectDiagnostics
+                ? Duration(microseconds: _normalizerStepMaxMicros)
+                : null,
+            normalizedSamples: source.collectDiagnostics
+                ? _normalizedSamples
+                : null,
+            rejectedSamples: source.collectDiagnostics
+                ? _rejectedSamples
+                : null,
+            pauseCount: source.collectDiagnostics ? _pauseCount : null,
+            resumeCount: source.collectDiagnostics ? _resumeCount : null,
+          ),
         ),
         StackTrace.current,
       );
@@ -430,11 +536,60 @@ final class _LivePcmTranscriptionStream {
         : estimatedSamples;
     _pendingInput.addLast(_QueuedPcmInput(bytes, accountedSamples));
     _pendingInputSamples += accountedSamples;
+    if (source.collectDiagnostics) {
+      _pendingInputBytes += bytes.length;
+      _acceptedSampleEstimate += accountedSamples;
+      if (_pendingInputSamples > _queueHighWaterSamples) {
+        _queueHighWaterSamples = _pendingInputSamples;
+      }
+    }
     if (_pendingInputSamples >= maxNormalizedChunkSamples &&
         !source.chunks.isBroadcast) {
       _pauseInput();
     }
     return true;
+  }
+
+  void _recordDiagnosticChunk(int byteCount) {
+    final histogram = _chunkSizeHistogram!;
+    final bucket = switch (byteCount) {
+      <= 320 => 0,
+      <= 640 => 1,
+      <= 1280 => 2,
+      <= 2048 => 3,
+      <= 4096 => 4,
+      <= 8192 => 5,
+      <= 16384 => 6,
+      _ => 7,
+    };
+    histogram[bucket]++;
+    final tail = _recentChunkBytes!;
+    tail[_recentChunkCursor] = byteCount;
+    _recentChunkCursor = (_recentChunkCursor + 1) % tail.length;
+    if (_recentChunkCount < tail.length) _recentChunkCount++;
+  }
+
+  void _recordDiagnosticInterval(int microseconds) {
+    final histogram = _interArrivalHistogram!;
+    final bucket = switch (microseconds) {
+      <= 5000 => 0,
+      <= 10000 => 1,
+      <= 20000 => 2,
+      <= 40000 => 3,
+      <= 80000 => 4,
+      <= 160000 => 5,
+      <= 320000 => 6,
+      _ => 7,
+    };
+    histogram[bucket]++;
+  }
+
+  List<int> _recentChunkSnapshot() {
+    final tail = _recentChunkBytes!;
+    if (_recentChunkCount < tail.length) {
+      return tail.sublist(0, _recentChunkCount);
+    }
+    return [...tail.skip(_recentChunkCursor), ...tail.take(_recentChunkCursor)];
   }
 
   void _onInputError(Object error, StackTrace stackTrace) =>
@@ -468,6 +623,10 @@ final class _LivePcmTranscriptionStream {
           if (_pendingInput.isNotEmpty) {
             final queued = _pendingInput.removeFirst();
             _pendingInputSamples -= queued.accountedSamples;
+            if (source.collectDiagnostics) {
+              _pendingInputBytes -= queued.bytes.length;
+              _inFlightBytes = queued.bytes.length;
+            }
             if (_inputPaused &&
                 _pendingInputSamples < maxNormalizedChunkSamples) {
               _resumeInput();
@@ -486,13 +645,40 @@ final class _LivePcmTranscriptionStream {
         final hasSamples = _currentPcmIterator!.moveNext();
         decode.stop();
         _processingMicros += decode.elapsedMicroseconds;
+        if (source.collectDiagnostics) {
+          _normalizerStepCount++;
+          _normalizerStepTotalMicros += decode.elapsedMicroseconds;
+          if (decode.elapsedMicroseconds > _normalizerStepMaxMicros) {
+            _normalizerStepMaxMicros = decode.elapsedMicroseconds;
+          }
+        }
         if (!hasSamples) {
           _currentPcmIterator = null;
+          if (source.collectDiagnostics) {
+            _inFlightBytes = 0;
+            _inFlightSamples = 0;
+          }
           continue;
         }
+        final samples = _currentPcmIterator!.current;
+        if (source.collectDiagnostics) {
+          _normalizedSamples += samples.length;
+          _inFlightSamples = samples.length;
+        }
         final inference = Stopwatch()..start();
-        final events = await _session!.push(_currentPcmIterator!.current);
+        if (source.collectDiagnostics) _activePushWatch = inference;
+        final events = await _session!.push(samples);
         inference.stop();
+        if (source.collectDiagnostics) {
+          _activePushWatch = null;
+          _completedPushCount++;
+          _completedPushTotalMicros += inference.elapsedMicroseconds;
+          if (inference.elapsedMicroseconds > _completedPushMaxMicros) {
+            _completedPushMaxMicros = inference.elapsedMicroseconds;
+          }
+          _consumedSamples += samples.length;
+          _inFlightSamples = 0;
+        }
         _inferenceMicros += inference.elapsedMicroseconds;
         if (_pendingFailure != null || _cancelled) return;
         for (final event in events) {
@@ -555,12 +741,14 @@ final class _LivePcmTranscriptionStream {
   void _pauseInput() {
     if (_inputPaused || source.chunks.isBroadcast) return;
     _inputPaused = true;
+    if (source.collectDiagnostics) _pauseCount++;
     _inputSubscription?.pause();
   }
 
   void _resumeInput() {
     if (!_inputPaused) return;
     _inputPaused = false;
+    if (source.collectDiagnostics) _resumeCount++;
     _inputSubscription?.resume();
   }
 

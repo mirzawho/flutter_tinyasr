@@ -776,11 +776,27 @@ void main() {
       await streamDone.future.timeout(const Duration(seconds: 5));
       expect(
         error,
-        isA<AsrException>().having(
-          (value) => value.code,
-          'code',
-          AsrExceptionCode.bufferOverflow,
-        ),
+        isA<AsrException>()
+            .having(
+              (value) => value.code,
+              'code',
+              AsrExceptionCode.bufferOverflow,
+            )
+            .having(
+              (value) => value.diagnostic?.stage,
+              'diagnostic stage',
+              AsrDiagnosticStage.autoLanguageHold,
+            )
+            .having(
+              (value) => value.diagnostic?.pendingRawBytes,
+              'held prefix bytes',
+              80000,
+            )
+            .having(
+              (value) => value.diagnostic?.pendingNormalizedSamples,
+              'held prefix samples',
+              80001,
+            ),
       );
       expect(transcriber.streamCalls, 0);
       await subscription.cancel();

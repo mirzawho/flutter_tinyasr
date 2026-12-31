@@ -21,13 +21,19 @@ python3 scripts/run_native_benchmarks.py \
   --samples 5 \
   --lifecycle-cycles 5 \
   --model-source file \
-  --long-recording-repeats 0
+  --long-recording-repeats 0 \
+  --live-chunk-bytes 640 \
+  --live-interval-ms 20
 ```
 
-The runner refuses to replace an existing report. Fixture files and report
-output remain outside Git. The source commit in the report is the checked-out
-Flutter TinyASR commit at runner start.
-
+The runner refuses to replace an existing report. The live-chunk-bytes and
+live-interval-ms options set the 16 kHz mono s16le fixture chunk size and
+requested delay after each yield. Both are recorded as requested configuration.
+If the benchmark process fails, the runner writes a bounded failed-run JSON
+containing source/fixture hashes, process exit code and available cgroup
+context, without stderr or exception text. Fixture files and report output
+remain outside Git. The source commit in the report is the checked-out Flutter
+TinyASR commit at runner start.
 `model.loadAndInitialize` measures explicit model registration and runtime model
 loading. The report compares runtime state before and after that call to show
 whether it included lazy backend startup on the measured target.

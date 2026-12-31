@@ -262,6 +262,140 @@ void main() {
       },
     );
 
+    test('reports the 640-byte paused-source admission boundary', () async {
+      final inputListening = Completer<void>();
+      final input = StreamController<Uint8List>(
+        sync: true,
+        onListen: () => inputListening.complete(),
+      );
+      final pushStarted = Completer<void>();
+      final releasePush = Completer<void>();
+      final session = _FakeLiveSession()
+        ..pushStarted = pushStarted
+        ..pushGate = releasePush;
+      final updates =
+          _backend(
+            (
+              model,
+              language, {
+              required lowCpu,
+              context,
+              paragraphModel,
+            }) async => session,
+          ).stream(
+            PcmStreamAudioSource(
+              chunks: input.stream,
+              sampleRate: 16000,
+              channels: 1,
+              encoding: PcmEncoding.s16le,
+              diagnosticsEnabled: true,
+            ),
+            model: _model(),
+            language: 'en',
+          );
+      final result = updates.drain<void>();
+      await inputListening.future;
+      input.add(Uint8List(64000));
+      await pushStarted.future;
+      for (var index = 0; index < 99; index++) {
+        input.add(Uint8List(640));
+      }
+      input.add(Uint8List(640));
+      releasePush.complete();
+
+      await expectLater(
+        result,
+        throwsA(
+          isA<AsrException>()
+              .having(
+                (error) => error.diagnostic?.stage,
+                'diagnostic stage',
+                AsrDiagnosticStage.livePcmQueue,
+              )
+              .having(
+                (error) => error.diagnostic?.pendingNormalizedSamples,
+                'pending samples',
+                31779,
+              )
+              .having(
+                (error) => error.diagnostic?.pendingRawBytes,
+                'pending raw bytes',
+                63360,
+              )
+              .having(
+                (error) => error.diagnostic?.inputBytes,
+                'rejected bytes',
+                640,
+              )
+              .having(
+                (error) => error.diagnostic?.inFlightSamples,
+                'in-flight samples',
+                32000,
+              )
+              .having(
+                (error) => error.diagnostic?.inFlightBytes,
+                'in-flight bytes',
+                64000,
+              )
+              .having(
+                (error) => error.diagnostic?.normalizedSamples,
+                'normalized samples',
+                32000,
+              )
+              .having(
+                (error) => error.diagnostic?.normalizerStepCount,
+                'normalizer step count',
+                greaterThan(0),
+              )
+              .having(
+                (error) => error.diagnostic?.normalizerStepTotal,
+                'normalizer total wall time',
+                isA<Duration>(),
+              )
+              .having(
+                (error) => error.diagnostic?.normalizerStepMax,
+                'normalizer maximum wall time',
+                isA<Duration>(),
+              )
+              .having(
+                (error) => error.diagnostic?.rejectedSamples,
+                'rejected estimate',
+                321,
+              )
+              .having(
+                (error) => error.diagnostic?.inFlightDuration,
+                'in-flight request wall time',
+                isA<Duration>(),
+              )
+              .having(
+                (error) => error.diagnostic?.recentChunkBytes?.length,
+                'bounded chunk tail',
+                64,
+              )
+              .having(
+                (error) => error.diagnostic?.chunkSizeHistogram?[1],
+                '640-byte chunk histogram bucket',
+                100,
+              )
+              .having(
+                (error) => error.diagnostic?.chunkSizeHistogram?[7],
+                'large chunk histogram bucket',
+                1,
+              )
+              .having(
+                (error) => error.diagnostic?.interArrivalHistogram?.fold<int>(
+                  0,
+                  (sum, count) => sum + count,
+                ),
+                'observed inter-arrival count',
+                100,
+              ),
+        ),
+      );
+      expect(session.cancelled, isTrue);
+      await input.close();
+    });
+
     test(
       'fails a bursty broadcast source at the normalized queue limit',
       () async {
