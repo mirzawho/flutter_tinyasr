@@ -1,0 +1,1887 @@
+{
+  "schemaVersion": 2,
+  "measuredAt": "2026-12-31T00:26:53.226458Z",
+  "configuration": {
+    "sampleCount": 5,
+    "lifecycleCycles": 5,
+    "modelLoadMode": "filePath",
+    "longRecordingRepeats": 1,
+    "initialWarmupRuns": 1,
+    "modelLoadIncludesRuntimeStartup": true,
+    "initialWarmupIncludesRuntimeStartup": false,
+    "recognitionSamplesUseWarmModel": true,
+    "language": "en",
+    "liveInputChunkIntervalMicros": 20000,
+    "monitorIntervalMicros": 1000000,
+    "eventLoopProbe": {
+      "method": "periodic Timer deadline drift on caller isolate",
+      "intervalMicros": 16000,
+      "maxSamples": 10000,
+      "scope": "Dart isolate scheduling; does not measure rendered frame time"
+    },
+    "fileWorkload": "same verified WAV, model handle, and explicit language",
+    "fastLiveProducer": "same PCM fixture from an unpaced iterable; bufferOverflow is an expected bounded outcome",
+    "longRecording": "same paced PCM fixture repeated 1 times in one live session",
+    "memoryMetricsScope": "process and runtime-wide fields; never per-model allocation"
+  },
+  "provenance": {
+    "sdkCommit": "e03f3a79cec1b5d4290444ea286417e68c689775f80e718420dfc8571a692183",
+    "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+    "apiVersion": 10,
+    "expectedApiVersion": 10,
+    "modelRepository": "dkaraush/tinyasr",
+    "modelRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+    "modelSource": {
+      "artifacts": {
+        "recognizer.tzf": {
+          "file": "recognizer.tzf",
+          "installedSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+          "licenseEvidence": "The pinned upstream README states that its model files are GPL-3.0-or-later; verify each distributed model's own identity and notices.",
+          "sourcePath": "models/en-fa.tzf.gz",
+          "sourceSha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"
+        },
+        "silero_vad.onnx": {
+          "file": "silero_vad.onnx",
+          "installedSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+          "licenseEvidence": "The pinned upstream README attributes Silero VAD to its MIT license; verify the exact model artifact revision and notice before distribution.",
+          "sourcePath": "models/silero_vad.onnx.gz",
+          "sourceSha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+        }
+      },
+      "repository": "dkaraush/tinyasr",
+      "revision": "39021c5372df3d311c9968583c60331e03ab097b"
+    },
+    "modelIdentity": "benchmarkModel",
+    "runtimeSource": {
+      "apiVersion": 10,
+      "license": "GPL-3.0-or-later",
+      "patches": [
+        {
+          "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+          "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+        },
+        {
+          "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+          "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
+        }
+      ],
+      "repository": "dkaraush/tinyasr",
+      "revision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "sourceChecksums": {
+        "Cargo.toml": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44",
+        "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "README.md": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14",
+        "include/tinyasr.h": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5",
+        "include/tinylid.h": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b",
+        "src/compat.rs": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0",
+        "src/ffi.rs": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed",
+        "src/lib.rs": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08",
+        "src/lid/mod.rs": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934",
+        "src/model.rs": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96",
+        "src/onnx.rs": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245",
+        "src/tinypar.rs": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694",
+        "src/vad.rs": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819",
+        "src/zapformer.rs": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984",
+        "web/build.sh": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405",
+        "web/wasm/Cargo.toml": "fdf7fa2a90f49a1d49791e1ec56966e18989baf49dc3db0ac566ac490202a307",
+        "web/wasm/src/lib.rs": "75400bd18c29025f8ce7563ca317047891921f7289cf3ff3f4ed3d0fe0c34b82"
+      }
+    },
+    "audioFixture": {
+      "attribution": "Google FLEURS; Conneau et al. (2022)",
+      "datasetRepository": "google/fleurs",
+      "datasetRevision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "file": "fleurs_en_test_3529855487992513201.wav",
+      "fixtureRepository": "podscripter-project/test-fixtures",
+      "fixtureRevision": "6e1c1eced6e68bb35b1f1d89c56478229201a2f7",
+      "license": "CC-BY-4.0",
+      "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+    },
+    "audioDurationMicros": 5640000,
+    "artifacts": {
+      "recognizer": {
+        "sha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+        "sizeBytes": 34619127
+      },
+      "vad": {
+        "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+        "sizeBytes": 2204103
+      },
+      "audio": {
+        "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+        "sizeBytes": 180558
+      }
+    },
+    "audioLicense": "CC-BY-4.0"
+  },
+  "environment": {
+    "os": "macos",
+    "osVersion": "Version 27.3.1 (Build 26C91)",
+    "architecture": "macos_arm64",
+    "cpuModel": "Apple M2",
+    "runnerOs": null,
+    "runnerArchitecture": null,
+    "dartVersion": "3.13.7 (stable) (Thu Oct 22 14:28:57 2026 -0700) on \"macos_arm64\"",
+    "flutterToolchain": "Flutter 3.47.9; Dart 3.13.7; engine 89c39edfdfae2949f6806e4a315c0c08522238b7",
+    "nativeBuildToolchain": {
+      "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+      "xcodebuild": "Xcode 27.3; Build version 27C47"
+    },
+    "platform": "macos",
+    "backend": "native",
+    "buildMode": "flutter-test",
+    "effectiveThreads": null
+  },
+  "runtime": {
+    "before": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "notInitialized",
+      "runtimeAvailable": false,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": null,
+      "runtimeVersion": null,
+      "selectedArtifact": null,
+      "effectiveThreads": null,
+      "reason": "The native runtime has not been initialized; runtime.info() does not start a worker."
+    },
+    "afterModelLoad": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "available",
+      "runtimeAvailable": true,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": 10,
+      "runtimeVersion": "TinyASR C API 10",
+      "selectedArtifact": "package:flutter_tinyasr/tinyasr",
+      "effectiveThreads": null,
+      "reason": "The native API, model lifecycle and one-shot transcription path are available; platform coverage is recorded separately."
+    },
+    "after": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "available",
+      "runtimeAvailable": true,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": 10,
+      "runtimeVersion": "TinyASR C API 10",
+      "selectedArtifact": "package:flutter_tinyasr/tinyasr",
+      "effectiveThreads": null,
+      "reason": "The native API, model lifecycle and one-shot transcription path are available; platform coverage is recorded separately."
+    }
+  },
+  "resources": {
+    "before": {
+      "timestamp": "2026-12-31T00:26:35.822478Z",
+      "trackedModelCount": 0,
+      "modelsTruncated": false,
+      "models": [],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 144572416,
+      "peakProcessMemoryBytes": 149979136,
+      "processCpuMicros": 868423,
+      "processCpuPercent": null,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterModelLoad": {
+      "timestamp": "2026-12-31T00:26:37.342751Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 0
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 177684480,
+      "peakProcessMemoryBytes": 177684480,
+      "processCpuMicros": 1430176,
+      "processCpuPercent": 36.92500336875179,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterLongRecording": {
+      "timestamp": "2026-12-31T00:26:52.295605Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 17
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 148996096,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 4856439,
+      "processCpuPercent": 20.32951728027608,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterFastProducer": {
+      "timestamp": "2026-12-31T00:26:52.405368Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 17
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 158515200,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 4962334,
+      "processCpuPercent": 96.03594943137503,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterCancellation": {
+      "timestamp": "2026-12-31T00:26:52.631776Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 17
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 159285248,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 4973052,
+      "processCpuPercent": 61.70666666666666,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterFailure": {
+      "timestamp": "2026-12-31T00:26:52.635756Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 17
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 159727616,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 4977131,
+      "processCpuPercent": 105.72835666148264,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterLifecycleCycles": {
+      "timestamp": "2026-12-31T00:26:53.214309Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 17
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 163250176,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 5503099,
+      "processCpuPercent": 90.87073628779096,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null,
+      "monitorSnapshotCount": 1,
+      "firstMonitorSnapshot": {
+        "timestamp": "2026-12-31T00:26:37.809399Z",
+        "trackedModelCount": 1,
+        "modelsTruncated": false,
+        "models": [
+          {
+            "kind": "recognizer",
+            "state": "loaded",
+            "isLoaded": true,
+            "isProcessing": false,
+            "activeSessions": 0,
+            "totalTranscriptions": 5
+          }
+        ],
+        "activeOperationCount": 0,
+        "operationsTruncated": false,
+        "processMemoryBytes": 207454208,
+        "peakProcessMemoryBytes": 216432640,
+        "processCpuMicros": 1911559,
+        "processCpuPercent": null,
+        "logicalCpuCount": 8,
+        "availableDeviceMemoryBytes": null,
+        "processMemoryHeadroomBytes": null,
+        "wasmLinearMemoryBytes": null
+      },
+      "lastMonitorSnapshot": {
+        "timestamp": "2026-12-31T00:26:37.809399Z",
+        "trackedModelCount": 1,
+        "modelsTruncated": false,
+        "models": [
+          {
+            "kind": "recognizer",
+            "state": "loaded",
+            "isLoaded": true,
+            "isProcessing": false,
+            "activeSessions": 0,
+            "totalTranscriptions": 5
+          }
+        ],
+        "activeOperationCount": 0,
+        "operationsTruncated": false,
+        "processMemoryBytes": 207454208,
+        "peakProcessMemoryBytes": 216432640,
+        "processCpuMicros": 1911559,
+        "processCpuPercent": null,
+        "logicalCpuCount": 8,
+        "availableDeviceMemoryBytes": null,
+        "processMemoryHeadroomBytes": null,
+        "wasmLinearMemoryBytes": null
+      },
+      "logEventCount": 9
+    },
+    "afterRemoval": {
+      "timestamp": "2026-12-31T00:26:53.222587Z",
+      "trackedModelCount": 0,
+      "modelsTruncated": false,
+      "models": [],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 164478976,
+      "peakProcessMemoryBytes": 216432640,
+      "processCpuMicros": 5507444,
+      "processCpuPercent": 51.93640927563949,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    }
+  },
+  "series": [
+    {
+      "name": "runtime.instanceConstruction",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 4455,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 4455,
+        "medianMicros": 4455.0,
+        "p95Micros": 4455,
+        "maxMicros": 4455
+      }
+    },
+    {
+      "name": "model.loadAndInitialize",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1519699,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 1519699,
+        "medianMicros": 1519699.0,
+        "p95Micros": 1519699,
+        "maxMicros": 1519699
+      }
+    },
+    {
+      "name": "model.explicitWarmupAfterLoad",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 280,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 280,
+        "medianMicros": 280.0,
+        "p95Micros": 280,
+        "maxMicros": 280
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.monitoringOff",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1025,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 1200,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 432,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 2394,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 2461,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 5,
+          "elapsedMicros": 2537,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 6,
+          "elapsedMicros": 928,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 7,
+          "elapsedMicros": 1159,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 8,
+          "elapsedMicros": 2042,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 9,
+          "elapsedMicros": 2322,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 10,
+          "elapsedMicros": 648,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 11,
+          "elapsedMicros": 2742,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 12,
+          "elapsedMicros": 1632,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 13,
+          "elapsedMicros": 2060,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 14,
+          "elapsedMicros": 3124,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 15,
+          "elapsedMicros": 1216,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 16,
+          "elapsedMicros": 1573,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 17,
+          "elapsedMicros": 2102,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 18,
+          "elapsedMicros": 348,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 19,
+          "elapsedMicros": 1668,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 20,
+          "elapsedMicros": 2732,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 21,
+          "elapsedMicros": 1250,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 22,
+          "elapsedMicros": 3310,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 23,
+          "elapsedMicros": 1127,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 24,
+          "elapsedMicros": 1084,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 25,
+          "elapsedMicros": 2201,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 26,
+          "elapsedMicros": 3275,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 27,
+          "elapsedMicros": 1780,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 28,
+        "minMicros": 348,
+        "medianMicros": 1724.0,
+        "p95Micros": 3275,
+        "maxMicros": 3310
+      }
+    },
+    {
+      "name": "file.transcription.monitoringOff",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 127302,
+          "audioMicros": 5640000,
+          "processingMicros": 123372,
+          "inferenceMicros": 84650,
+          "realtimeFactor": 0.021874468085106385,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 84509,
+          "audioMicros": 5640000,
+          "processingMicros": 84018,
+          "inferenceMicros": 76590,
+          "realtimeFactor": 0.014896808510638298,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 85335,
+          "audioMicros": 5640000,
+          "processingMicros": 84891,
+          "inferenceMicros": 77355,
+          "realtimeFactor": 0.015051595744680851,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 82533,
+          "audioMicros": 5640000,
+          "processingMicros": 82224,
+          "inferenceMicros": 74802,
+          "realtimeFactor": 0.01457872340425532,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 83584,
+          "audioMicros": 5640000,
+          "processingMicros": 83272,
+          "inferenceMicros": 76298,
+          "realtimeFactor": 0.014764539007092198,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 82533,
+        "medianMicros": 84509.0,
+        "p95Micros": 127302,
+        "maxMicros": 127302
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.monitoringDefaultInterval",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1301,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 2524,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 3598,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 3674,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 3810,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 5,
+          "elapsedMicros": 1685,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 6,
+          "elapsedMicros": 3747,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 7,
+          "elapsedMicros": 3811,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 8,
+          "elapsedMicros": 2872,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 9,
+          "elapsedMicros": 1260,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 10,
+          "elapsedMicros": 1147,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 11,
+          "elapsedMicros": 3536,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 12,
+          "elapsedMicros": 2429,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 13,
+          "elapsedMicros": 2835,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 14,
+          "elapsedMicros": 2900,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 15,
+          "elapsedMicros": 995,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 16,
+          "elapsedMicros": 1473,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 17,
+          "elapsedMicros": 2035,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 18,
+          "elapsedMicros": 3116,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 19,
+          "elapsedMicros": 2111,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 20,
+          "elapsedMicros": 2359,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 21,
+          "elapsedMicros": 2196,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 22,
+          "elapsedMicros": 1515,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 23,
+          "elapsedMicros": 3579,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 24,
+          "elapsedMicros": 2620,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 25,
+          "elapsedMicros": 3144,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 26,
+        "minMicros": 995,
+        "medianMicros": 2572.0,
+        "p95Micros": 3810,
+        "maxMicros": 3811
+      }
+    },
+    {
+      "name": "file.transcription.monitoringDefaultInterval",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 84797,
+          "audioMicros": 5640000,
+          "processingMicros": 84474,
+          "inferenceMicros": 77093,
+          "realtimeFactor": 0.014977659574468085,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 82883,
+          "audioMicros": 5640000,
+          "processingMicros": 82549,
+          "inferenceMicros": 75497,
+          "realtimeFactor": 0.014636347517730497,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 83948,
+          "audioMicros": 5640000,
+          "processingMicros": 83604,
+          "inferenceMicros": 76653,
+          "realtimeFactor": 0.01482340425531915,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 85326,
+          "audioMicros": 5640000,
+          "processingMicros": 84970,
+          "inferenceMicros": 77797,
+          "realtimeFactor": 0.015065602836879435,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 83542,
+          "audioMicros": 5640000,
+          "processingMicros": 83238,
+          "inferenceMicros": 75660,
+          "realtimeFactor": 0.014758510638297874,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 82883,
+        "medianMicros": 83948.0,
+        "p95Micros": 85326,
+        "maxMicros": 85326
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.loggingListener",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1762,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 2826,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 2895,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 2197,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 2781,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 5,
+          "elapsedMicros": 1210,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 6,
+          "elapsedMicros": 1879,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 7,
+          "elapsedMicros": 2965,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 8,
+          "elapsedMicros": 1451,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 9,
+          "elapsedMicros": 2564,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 10,
+          "elapsedMicros": 605,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 11,
+          "elapsedMicros": 2340,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 12,
+          "elapsedMicros": 3454,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 13,
+          "elapsedMicros": 1856,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 14,
+          "elapsedMicros": 1710,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 15,
+          "elapsedMicros": 1705,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 16,
+          "elapsedMicros": 2557,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 17,
+          "elapsedMicros": 2629,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 18,
+          "elapsedMicros": 2702,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 19,
+          "elapsedMicros": 2175,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 20,
+          "elapsedMicros": 2755,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 21,
+          "elapsedMicros": 1669,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 22,
+          "elapsedMicros": 1985,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 23,
+          "elapsedMicros": 2477,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 24,
+          "elapsedMicros": 1529,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 25,
+          "elapsedMicros": 2606,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 26,
+        "minMicros": 605,
+        "medianMicros": 2268.5,
+        "p95Micros": 2965,
+        "maxMicros": 3454
+      }
+    },
+    {
+      "name": "file.transcription.loggingListener",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 83225,
+          "audioMicros": 5640000,
+          "processingMicros": 82281,
+          "inferenceMicros": 74778,
+          "realtimeFactor": 0.014588829787234045,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 83070,
+          "audioMicros": 5640000,
+          "processingMicros": 82709,
+          "inferenceMicros": 75736,
+          "realtimeFactor": 0.01466471631205674,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 85822,
+          "audioMicros": 5640000,
+          "processingMicros": 85455,
+          "inferenceMicros": 77981,
+          "realtimeFactor": 0.015151595744680852,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 86175,
+          "audioMicros": 5640000,
+          "processingMicros": 85830,
+          "inferenceMicros": 78196,
+          "realtimeFactor": 0.01521808510638298,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 82162,
+          "audioMicros": 5640000,
+          "processingMicros": 81814,
+          "inferenceMicros": 74843,
+          "realtimeFactor": 0.014506028368794327,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 82162,
+        "medianMicros": 83225.0,
+        "p95Micros": 86175,
+        "maxMicros": 86175
+      }
+    },
+    {
+      "name": "live.firstUpdateAndFinalization",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 6795460,
+          "audioMicros": 5640000,
+          "processingMicros": 886029,
+          "inferenceMicros": 871483,
+          "realtimeFactor": 0.15709734042553192,
+          "firstUpdateMicros": 2426233,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 6795460,
+        "medianMicros": 6795460.0,
+        "p95Micros": 6795460,
+        "maxMicros": 6795460
+      }
+    },
+    {
+      "name": "live.longRecording",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 6840420,
+          "audioMicros": 5640000,
+          "processingMicros": 864578,
+          "inferenceMicros": 847558,
+          "realtimeFactor": 0.15329397163120567,
+          "firstUpdateMicros": 2430812,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 6840420,
+        "medianMicros": 6840420.0,
+        "p95Micros": 6840420,
+        "maxMicros": 6840420
+      }
+    },
+    {
+      "name": "live.fastProducerRecognition",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 109679,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": "bufferOverflow"
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 109679,
+        "medianMicros": 109679.0,
+        "p95Micros": 109679,
+        "maxMicros": 109679
+      }
+    },
+    {
+      "name": "live.cancellationSettlement",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 483,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 484,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 2618,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 2619,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 5133,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 5133,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 3266,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 3267,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 1475,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 1476,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 483,
+        "medianMicros": 2618.0,
+        "p95Micros": 5133,
+        "maxMicros": 5133
+      }
+    },
+    {
+      "name": "error.malformedAudio",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 3375,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": "invalidAudio"
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 3375,
+        "medianMicros": 3375.0,
+        "p95Micros": 3375,
+        "maxMicros": 3375
+      }
+    },
+    {
+      "name": "model.unloadReload",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 170523,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 95797,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 103403,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 103734,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 104772,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 95797,
+        "medianMicros": 103734.0,
+        "p95Micros": 170523,
+        "maxMicros": 170523
+      }
+    },
+    {
+      "name": "model.removeRegistration",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 7932,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 7932,
+        "medianMicros": 7932.0,
+        "p95Micros": 7932,
+        "maxMicros": 7932
+      }
+    },
+    {
+      "name": "runtime.dispose",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 3830,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 3830,
+        "medianMicros": 3830.0,
+        "p95Micros": 3830,
+        "maxMicros": 3830
+      }
+    }
+  ],
+  "instrumentationOverhead": {
+    "defaultIntervalMonitoring": {
+      "baselineMedianMicros": 84509.0,
+      "instrumentedMedianMicros": 83948.0,
+      "absoluteDeltaMicros": -561.0,
+      "relativePercent": -0.6638346211646097
+    },
+    "logListener": {
+      "baselineMedianMicros": 84509.0,
+      "instrumentedMedianMicros": 83225.0,
+      "absoluteDeltaMicros": -1284.0,
+      "relativePercent": -1.5193648013821013
+    }
+  }
+}

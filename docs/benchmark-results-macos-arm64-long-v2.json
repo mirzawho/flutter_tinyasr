@@ -1,0 +1,996 @@
+{
+  "schemaVersion": 2,
+  "measuredAt": "2026-12-31T00:30:29.212315Z",
+  "configuration": {
+    "sampleCount": 1,
+    "lifecycleCycles": 1,
+    "modelLoadMode": "memoryBytes",
+    "longRecordingRepeats": 20,
+    "initialWarmupRuns": 1,
+    "modelLoadIncludesRuntimeStartup": true,
+    "initialWarmupIncludesRuntimeStartup": false,
+    "recognitionSamplesUseWarmModel": true,
+    "language": "en",
+    "liveInputChunkIntervalMicros": 20000,
+    "monitorIntervalMicros": 1000000,
+    "eventLoopProbe": {
+      "method": "periodic Timer deadline drift on caller isolate",
+      "intervalMicros": 16000,
+      "maxSamples": 10000,
+      "scope": "Dart isolate scheduling; does not measure rendered frame time"
+    },
+    "fileWorkload": "same verified WAV, model handle, and explicit language",
+    "fastLiveProducer": "same PCM fixture from an unpaced iterable; bufferOverflow is an expected bounded outcome",
+    "longRecording": "same paced PCM fixture repeated 20 times in one live session",
+    "memoryMetricsScope": "process and runtime-wide fields; never per-model allocation"
+  },
+  "provenance": {
+    "sdkCommit": "e03f3a79cec1b5d4290444ea286417e68c689775f80e718420dfc8571a692183",
+    "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+    "apiVersion": 10,
+    "expectedApiVersion": 10,
+    "modelRepository": "dkaraush/tinyasr",
+    "modelRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+    "modelSource": {
+      "artifacts": {
+        "recognizer.tzf": {
+          "file": "recognizer.tzf",
+          "installedSha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+          "licenseEvidence": "The pinned upstream README states that its model files are GPL-3.0-or-later; verify each distributed model's own identity and notices.",
+          "sourcePath": "models/en-fa.tzf.gz",
+          "sourceSha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"
+        },
+        "silero_vad.onnx": {
+          "file": "silero_vad.onnx",
+          "installedSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+          "licenseEvidence": "The pinned upstream README attributes Silero VAD to its MIT license; verify the exact model artifact revision and notice before distribution.",
+          "sourcePath": "models/silero_vad.onnx.gz",
+          "sourceSha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+        }
+      },
+      "repository": "dkaraush/tinyasr",
+      "revision": "39021c5372df3d311c9968583c60331e03ab097b"
+    },
+    "modelIdentity": "benchmarkModel",
+    "runtimeSource": {
+      "apiVersion": 10,
+      "license": "GPL-3.0-or-later",
+      "patches": [
+        {
+          "path": "native/upstream/patches/0001-mmla-output-offset-debug-underflow.patch",
+          "sha256": "4352b7d93293ee5aeb52fa55c947bad56bb2c0304e2607f366c4e81c067a9753"
+        },
+        {
+          "path": "native/upstream/patches/0002-compressed-audio-decoder.patch",
+          "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
+        }
+      ],
+      "repository": "dkaraush/tinyasr",
+      "revision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "sourceChecksums": {
+        "Cargo.toml": "2f378d093bc0744cf771ef8b8ffc86ed10f898d5925710da5871f417bba48c44",
+        "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "README.md": "2e5676dbcb3e48a1a41d842333654cc89aa7dba686f21e17a49a0012f5a5fe14",
+        "include/tinyasr.h": "56637eb7785bbe79e38f97dc445ff47773f4f24ae1aa18bf379d1aec177962d5",
+        "include/tinylid.h": "ec9f63396528f6cdd334b81620dc48c1bb9c0f6d0d1329cf3667b066a64d719b",
+        "src/compat.rs": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0",
+        "src/ffi.rs": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed",
+        "src/lib.rs": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08",
+        "src/lid/mod.rs": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934",
+        "src/model.rs": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96",
+        "src/onnx.rs": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245",
+        "src/tinypar.rs": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694",
+        "src/vad.rs": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819",
+        "src/zapformer.rs": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984",
+        "web/build.sh": "d9e7d9d222e77155a071f3b2270b9641f5c7f37d83ab5055a844afb280f91405",
+        "web/wasm/Cargo.toml": "fdf7fa2a90f49a1d49791e1ec56966e18989baf49dc3db0ac566ac490202a307",
+        "web/wasm/src/lib.rs": "75400bd18c29025f8ce7563ca317047891921f7289cf3ff3f4ed3d0fe0c34b82"
+      }
+    },
+    "audioFixture": {
+      "attribution": "Google FLEURS; Conneau et al. (2022)",
+      "datasetRepository": "google/fleurs",
+      "datasetRevision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "file": "fleurs_en_test_3529855487992513201.wav",
+      "fixtureRepository": "podscripter-project/test-fixtures",
+      "fixtureRevision": "6e1c1eced6e68bb35b1f1d89c56478229201a2f7",
+      "license": "CC-BY-4.0",
+      "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784"
+    },
+    "audioDurationMicros": 5640000,
+    "artifacts": {
+      "recognizer": {
+        "sha256": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+        "sizeBytes": 34619127
+      },
+      "vad": {
+        "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+        "sizeBytes": 2204103
+      },
+      "audio": {
+        "sha256": "b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784",
+        "sizeBytes": 180558
+      }
+    },
+    "audioLicense": "CC-BY-4.0"
+  },
+  "environment": {
+    "os": "macos",
+    "osVersion": "Version 27.3.1 (Build 26C91)",
+    "architecture": "macos_arm64",
+    "cpuModel": "Apple M2",
+    "runnerOs": null,
+    "runnerArchitecture": null,
+    "dartVersion": "3.13.7 (stable) (Thu Oct 22 14:28:57 2026 -0700) on \"macos_arm64\"",
+    "flutterToolchain": "Flutter 3.47.9; Dart 3.13.7; engine 89c39edfdfae2949f6806e4a315c0c08522238b7",
+    "nativeBuildToolchain": {
+      "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+      "xcodebuild": "Xcode 27.3; Build version 27C47"
+    },
+    "platform": "macos",
+    "backend": "native",
+    "buildMode": "flutter-test",
+    "effectiveThreads": null
+  },
+  "runtime": {
+    "before": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "notInitialized",
+      "runtimeAvailable": false,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": null,
+      "runtimeVersion": null,
+      "selectedArtifact": null,
+      "effectiveThreads": null,
+      "reason": "The native runtime has not been initialized; runtime.info() does not start a worker."
+    },
+    "afterModelLoad": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "available",
+      "runtimeAvailable": true,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": 10,
+      "runtimeVersion": "TinyASR C API 10",
+      "selectedArtifact": "package:flutter_tinyasr/tinyasr",
+      "effectiveThreads": null,
+      "reason": "The native API, model lifecycle and one-shot transcription path are available; platform coverage is recorded separately."
+    },
+    "after": {
+      "platform": "macos",
+      "backend": "native",
+      "state": "available",
+      "runtimeAvailable": true,
+      "engineRevision": "39021c5372df3d311c9968583c60331e03ab097b",
+      "pinnedApiVersion": 10,
+      "apiVersion": 10,
+      "runtimeVersion": "TinyASR C API 10",
+      "selectedArtifact": "package:flutter_tinyasr/tinyasr",
+      "effectiveThreads": null,
+      "reason": "The native API, model lifecycle and one-shot transcription path are available; platform coverage is recorded separately."
+    }
+  },
+  "resources": {
+    "before": {
+      "timestamp": "2026-12-31T00:28:09.469398Z",
+      "trackedModelCount": 0,
+      "modelsTruncated": false,
+      "models": [],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 132612096,
+      "peakProcessMemoryBytes": 156975104,
+      "processCpuMicros": 885127,
+      "processCpuPercent": null,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterModelLoad": {
+      "timestamp": "2026-12-31T00:28:10.802517Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 0
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 301023232,
+      "peakProcessMemoryBytes": 301023232,
+      "processCpuMicros": 1787361,
+      "processCpuPercent": 67.62080711708032,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterLongRecording": {
+      "timestamp": "2026-12-31T00:30:28.854263Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 5
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 158711808,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24601934,
+      "processCpuPercent": 16.4242760192372,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterFastProducer": {
+      "timestamp": "2026-12-31T00:30:28.969750Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 5
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 165773312,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24705563,
+      "processCpuPercent": 89.10107046128714,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterCancellation": {
+      "timestamp": "2026-12-31T00:30:29.015514Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 5
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 165937152,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24707589,
+      "processCpuPercent": 31.08695652173913,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterFailure": {
+      "timestamp": "2026-12-31T00:30:29.016877Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 5
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 166379520,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24708757,
+      "processCpuPercent": 87.35976065818998,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    },
+    "afterLifecycleCycles": {
+      "timestamp": "2026-12-31T00:30:29.195190Z",
+      "trackedModelCount": 1,
+      "modelsTruncated": false,
+      "models": [
+        {
+          "kind": "recognizer",
+          "state": "loaded",
+          "isLoaded": true,
+          "isProcessing": false,
+          "activeSessions": 0,
+          "totalTranscriptions": 5
+        }
+      ],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 169230336,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24820023,
+      "processCpuPercent": 62.403113818128794,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null,
+      "monitorSnapshotCount": 1,
+      "firstMonitorSnapshot": {
+        "timestamp": "2026-12-31T00:28:10.957535Z",
+        "trackedModelCount": 1,
+        "modelsTruncated": false,
+        "models": [
+          {
+            "kind": "recognizer",
+            "state": "loaded",
+            "isLoaded": true,
+            "isProcessing": false,
+            "activeSessions": 0,
+            "totalTranscriptions": 1
+          }
+        ],
+        "activeOperationCount": 0,
+        "operationsTruncated": false,
+        "processMemoryBytes": 333185024,
+        "peakProcessMemoryBytes": 333447168,
+        "processCpuMicros": 1953560,
+        "processCpuPercent": null,
+        "logicalCpuCount": 8,
+        "availableDeviceMemoryBytes": null,
+        "processMemoryHeadroomBytes": null,
+        "wasmLinearMemoryBytes": null
+      },
+      "lastMonitorSnapshot": {
+        "timestamp": "2026-12-31T00:28:10.957535Z",
+        "trackedModelCount": 1,
+        "modelsTruncated": false,
+        "models": [
+          {
+            "kind": "recognizer",
+            "state": "loaded",
+            "isLoaded": true,
+            "isProcessing": false,
+            "activeSessions": 0,
+            "totalTranscriptions": 1
+          }
+        ],
+        "activeOperationCount": 0,
+        "operationsTruncated": false,
+        "processMemoryBytes": 333185024,
+        "peakProcessMemoryBytes": 333447168,
+        "processCpuMicros": 1953560,
+        "processCpuPercent": null,
+        "logicalCpuCount": 8,
+        "availableDeviceMemoryBytes": null,
+        "processMemoryHeadroomBytes": null,
+        "wasmLinearMemoryBytes": null
+      },
+      "logEventCount": 1
+    },
+    "afterRemoval": {
+      "timestamp": "2026-12-31T00:30:29.208986Z",
+      "trackedModelCount": 0,
+      "modelsTruncated": false,
+      "models": [],
+      "activeOperationCount": 0,
+      "operationsTruncated": false,
+      "processMemoryBytes": 170868736,
+      "peakProcessMemoryBytes": 340803584,
+      "processCpuMicros": 24824300,
+      "processCpuPercent": 30.8719503392522,
+      "logicalCpuCount": 8,
+      "availableDeviceMemoryBytes": null,
+      "processMemoryHeadroomBytes": null,
+      "wasmLinearMemoryBytes": null
+    }
+  },
+  "series": [
+    {
+      "name": "runtime.instanceConstruction",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 6784,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 6784,
+        "medianMicros": 6784.0,
+        "p95Micros": 6784,
+        "maxMicros": 6784
+      }
+    },
+    {
+      "name": "model.loadAndInitialize",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1331815,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 1331815,
+        "medianMicros": 1331815.0,
+        "p95Micros": 1331815,
+        "maxMicros": 1331815
+      }
+    },
+    {
+      "name": "model.explicitWarmupAfterLoad",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 289,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 289,
+        "medianMicros": 289.0,
+        "p95Micros": 289,
+        "maxMicros": 289
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.monitoringOff",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 6085,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 1947,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 793,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 1251,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 1954,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 5,
+          "elapsedMicros": 2766,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 6,
+          "elapsedMicros": 1892,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 7,
+          "elapsedMicros": 2220,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 8,
+          "elapsedMicros": 2788,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 9,
+        "minMicros": 793,
+        "medianMicros": 1954.0,
+        "p95Micros": 6085,
+        "maxMicros": 6085
+      }
+    },
+    {
+      "name": "file.transcription.monitoringOff",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 151482,
+          "audioMicros": 5640000,
+          "processingMicros": 146649,
+          "inferenceMicros": 99355,
+          "realtimeFactor": 0.026001595744680854,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 151482,
+        "medianMicros": 151482.0,
+        "p95Micros": 151482,
+        "maxMicros": 151482
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.monitoringDefaultInterval",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1355,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 3493,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 3618,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 2966,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 1669,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 1355,
+        "medianMicros": 2966.0,
+        "p95Micros": 3618,
+        "maxMicros": 3618
+      }
+    },
+    {
+      "name": "file.transcription.monitoringDefaultInterval",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 93889,
+          "audioMicros": 5640000,
+          "processingMicros": 93252,
+          "inferenceMicros": 83792,
+          "realtimeFactor": 0.01653404255319149,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 93889,
+        "medianMicros": 93889.0,
+        "p95Micros": 93889,
+        "maxMicros": 93889
+      }
+    },
+    {
+      "name": "runtime.eventLoopSchedulingLag.loggingListener",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1378,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 1,
+          "elapsedMicros": 1946,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 2,
+          "elapsedMicros": 1188,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 3,
+          "elapsedMicros": 3308,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        },
+        {
+          "iteration": 4,
+          "elapsedMicros": 1673,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 5,
+        "minMicros": 1188,
+        "medianMicros": 1673.0,
+        "p95Micros": 3308,
+        "maxMicros": 3308
+      }
+    },
+    {
+      "name": "file.transcription.loggingListener",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 93159,
+          "audioMicros": 5640000,
+          "processingMicros": 92048,
+          "inferenceMicros": 82960,
+          "realtimeFactor": 0.016320567375886528,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 93159,
+        "medianMicros": 93159.0,
+        "p95Micros": 93159,
+        "maxMicros": 93159
+      }
+    },
+    {
+      "name": "live.firstUpdateAndFinalization",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 6776590,
+          "audioMicros": 5640000,
+          "processingMicros": 891471,
+          "inferenceMicros": 881943,
+          "realtimeFactor": 0.1580622340425532,
+          "firstUpdateMicros": 2377917,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 6776590,
+        "medianMicros": 6776590.0,
+        "p95Micros": 6776590,
+        "maxMicros": 6776590
+      }
+    },
+    {
+      "name": "live.longRecording",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 130926060,
+          "audioMicros": 112800000,
+          "processingMicros": 17043102,
+          "inferenceMicros": 16490890,
+          "realtimeFactor": 0.15109132978723405,
+          "firstUpdateMicros": 2455165,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 130926060,
+        "medianMicros": 130926060.0,
+        "p95Micros": 130926060,
+        "maxMicros": 130926060
+      }
+    },
+    {
+      "name": "live.fastProducerRecognition",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 115407,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": "bufferOverflow"
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 115407,
+        "medianMicros": 115407.0,
+        "p95Micros": 115407,
+        "maxMicros": 115407
+      }
+    },
+    {
+      "name": "live.cancellationSettlement",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1801,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": 1803,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 1801,
+        "medianMicros": 1801.0,
+        "p95Micros": 1801,
+        "maxMicros": 1801
+      }
+    },
+    {
+      "name": "error.malformedAudio",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 1210,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": "invalidAudio"
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 1210,
+        "medianMicros": 1210.0,
+        "p95Micros": 1210,
+        "maxMicros": 1210
+      }
+    },
+    {
+      "name": "model.unloadReload",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 178100,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 178100,
+        "medianMicros": 178100.0,
+        "p95Micros": 178100,
+        "maxMicros": 178100
+      }
+    },
+    {
+      "name": "model.removeRegistration",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 13485,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 13485,
+        "medianMicros": 13485.0,
+        "p95Micros": 13485,
+        "maxMicros": 13485
+      }
+    },
+    {
+      "name": "runtime.dispose",
+      "samples": [
+        {
+          "iteration": 0,
+          "elapsedMicros": 3168,
+          "audioMicros": null,
+          "processingMicros": null,
+          "inferenceMicros": null,
+          "realtimeFactor": null,
+          "firstUpdateMicros": null,
+          "cancelSettleMicros": null,
+          "errorCode": null
+        }
+      ],
+      "summary": {
+        "count": 1,
+        "minMicros": 3168,
+        "medianMicros": 3168.0,
+        "p95Micros": 3168,
+        "maxMicros": 3168
+      }
+    }
+  ],
+  "instrumentationOverhead": {
+    "defaultIntervalMonitoring": {
+      "baselineMedianMicros": 151482.0,
+      "instrumentedMedianMicros": 93889.0,
+      "absoluteDeltaMicros": -57593.0,
+      "relativePercent": -38.01969871007776
+    },
+    "logListener": {
+      "baselineMedianMicros": 151482.0,
+      "instrumentedMedianMicros": 93159.0,
+      "absoluteDeltaMicros": -58323.0,
+      "relativePercent": -38.501604150988236
+    }
+  }
+}
