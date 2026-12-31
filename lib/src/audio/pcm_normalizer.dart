@@ -5,6 +5,12 @@ import '../transcribe/transcript.dart';
 
 const int normalizedPcmSampleRate = 16000;
 const int maxNormalizedChunkSamples = 32000;
+const int maxLiveInputChunkSamples = normalizedPcmSampleRate + 1;
+const int maxOversizedLiveInputChunkSamples = normalizedPcmSampleRate * 4 + 1;
+const int livePcmOutputBlockSamples = normalizedPcmSampleRate * 320 ~/ 1000;
+const int livePcmQueueHighWaterSamples =
+    maxNormalizedChunkSamples - maxLiveInputChunkSamples;
+const int livePcmQueueLowWaterSamples = normalizedPcmSampleRate ~/ 2;
 
 /// Validated input metadata for the supported raw PCM and RIFF/WAVE formats.
 final class PcmInputFormat {
@@ -55,19 +61,24 @@ final class PcmInputFormat {
 }
 
 /// Incrementally decodes interleaved PCM, downmixes to mono and linearly
-/// resamples to 16 kHz. Returned blocks are independent and at most two
-/// seconds long.
+/// resamples to 16 kHz. Returned blocks are independent and do not exceed
+/// [maxOutputSamples].
 final class PcmNormalizer {
-  PcmNormalizer(this.format)
-    : outputSampleRate = normalizedPcmSampleRate,
-      _output = Float32List(maxNormalizedChunkSamples + 2),
-      _historyLimit =
-          (format.sampleRate + normalizedPcmSampleRate - 1) ~/
-              normalizedPcmSampleRate +
-          2;
+  PcmNormalizer(
+    this.format, {
+    this.maxOutputSamples = maxNormalizedChunkSamples,
+  }) : assert(maxOutputSamples > 0),
+       assert(maxOutputSamples <= maxNormalizedChunkSamples),
+       outputSampleRate = normalizedPcmSampleRate,
+       _output = Float32List(maxOutputSamples + 2),
+       _historyLimit =
+           (format.sampleRate + normalizedPcmSampleRate - 1) ~/
+               normalizedPcmSampleRate +
+           2;
 
   final PcmInputFormat format;
   final int outputSampleRate;
+  final int maxOutputSamples;
   final Float32List _output;
   final int _historyLimit;
   final List<double> _history = [];
@@ -112,8 +123,8 @@ final class PcmNormalizer {
       }
       _partialFrame = Uint8List(0);
       _processFrame(ByteData.sublistView(combined), 0);
-      while (_outputCount >= maxNormalizedChunkSamples) {
-        yield _takeOutput(maxNormalizedChunkSamples);
+      while (_outputCount >= maxOutputSamples) {
+        yield _takeOutput(maxOutputSamples);
       }
     }
 
@@ -131,8 +142,8 @@ final class PcmNormalizer {
         frameOffset += format.frameBytes
       ) {
         _processFrame(data, frameOffset);
-        while (_outputCount >= maxNormalizedChunkSamples) {
-          yield _takeOutput(maxNormalizedChunkSamples);
+        while (_outputCount >= maxOutputSamples) {
+          yield _takeOutput(maxOutputSamples);
         }
       }
       offset += completeLength;
@@ -171,8 +182,8 @@ final class PcmNormalizer {
           ? _sampleAt(_sourceFrameCount - 1)
           : _interpolate(leftIndex, fractionNumerator);
       _appendOutput(value);
-      while (_outputCount >= maxNormalizedChunkSamples) {
-        yield _takeOutput(maxNormalizedChunkSamples);
+      while (_outputCount >= maxOutputSamples) {
+        yield _takeOutput(maxOutputSamples);
       }
     }
     if (_outputCount > 0) yield _takeOutput(_outputCount);

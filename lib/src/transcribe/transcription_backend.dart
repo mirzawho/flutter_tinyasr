@@ -322,6 +322,9 @@ final class _LivePcmTranscriptionStream {
   Object? _pendingFailure;
   StackTrace? _pendingFailureStack;
   int _pendingInputSamples = 0;
+  int _inFlightInputSampleEstimate = 0;
+  bool _hasOversizedLiveInputChunk = false;
+  bool _currentInputOversized = false;
   int _pendingInputBytes = 0;
   int _acceptedSampleEstimate = 0;
   int _consumedSamples = 0;
@@ -400,7 +403,10 @@ final class _LivePcmTranscriptionStream {
         encoding: source.encoding,
       );
       _format = format;
-      _normalizer = PcmNormalizer(format);
+      _normalizer = PcmNormalizer(
+        format,
+        maxOutputSamples: livePcmOutputBlockSamples,
+      );
       _reducer = TranscriptEventReducer(language: language);
       final session = await factory(
         model,
@@ -457,16 +463,33 @@ final class _LivePcmTranscriptionStream {
     }
     final startsImmediately =
         !_pumping && _pendingInput.isEmpty && !_controller.isPaused;
-    if (!startsImmediately &&
-        _pendingInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
+    final oversizedInput = estimatedSamples > maxLiveInputChunkSamples;
+    final canAdmitOversizedInput =
+        oversizedInput &&
+        estimatedSamples <= maxOversizedLiveInputChunkSamples &&
+        !_hasOversizedLiveInputChunk &&
+        _pendingInput.isEmpty &&
+        _inFlightInputSampleEstimate <= maxLiveInputChunkSamples;
+    final exceedsQueue =
+        _pendingInputSamples + estimatedSamples > maxNormalizedChunkSamples;
+    if ((oversizedInput && !canAdmitOversizedInput) ||
+        (exceedsQueue && !canAdmitOversizedInput)) {
       if (source.collectDiagnostics) _rejectedSamples += estimatedSamples;
+      final stage = oversizedInput
+          ? AsrDiagnosticStage.livePcmInputChunkLimit
+          : AsrDiagnosticStage.livePcmQueue;
       _fail(
         AsrException(
           AsrExceptionCode.bufferOverflow,
-          'Live PCM exceeded the two-second normalized input queue.',
+          oversizedInput
+              ? 'A live PCM input chunk exceeded its bounded isolated-chunk admission.'
+              : 'Live PCM exceeded the two-second normalized input queue.',
           diagnostic: AsrDiagnosticData(
-            stage: AsrDiagnosticStage.livePcmQueue,
+            stage: stage,
             inputBytes: bytes.length,
+            limitSamples: oversizedInput
+                ? maxOversizedLiveInputChunkSamples
+                : maxNormalizedChunkSamples,
             pendingRawBytes: source.collectDiagnostics
                 ? _pendingInputBytes
                 : null,
@@ -476,6 +499,9 @@ final class _LivePcmTranscriptionStream {
             inFlightBytes: source.collectDiagnostics ? _inFlightBytes : null,
             inFlightSamples: source.collectDiagnostics
                 ? _inFlightSamples
+                : null,
+            inFlightInputSampleEstimate: source.collectDiagnostics
+                ? _inFlightInputSampleEstimate
                 : null,
             acceptedSampleEstimate: source.collectDiagnostics
                 ? _acceptedSampleEstimate
@@ -531,19 +557,27 @@ final class _LivePcmTranscriptionStream {
       );
       return false;
     }
-    final accountedSamples = estimatedSamples > maxNormalizedChunkSamples
-        ? maxNormalizedChunkSamples
-        : estimatedSamples;
-    _pendingInput.addLast(_QueuedPcmInput(bytes, accountedSamples));
+    final accountedSamples = estimatedSamples;
+    _pendingInput.addLast(
+      _QueuedPcmInput(
+        Uint8List.fromList(bytes),
+        accountedSamples,
+        canAdmitOversizedInput,
+      ),
+    );
     _pendingInputSamples += accountedSamples;
-    if (source.collectDiagnostics) {
-      _pendingInputBytes += bytes.length;
-      _acceptedSampleEstimate += accountedSamples;
-      if (_pendingInputSamples > _queueHighWaterSamples) {
-        _queueHighWaterSamples = _pendingInputSamples;
-      }
+    if (canAdmitOversizedInput) _hasOversizedLiveInputChunk = true;
+    if (source.collectDiagnostics) _pendingInputBytes += bytes.length;
+    _acceptedSampleEstimate += source.collectDiagnostics ? accountedSamples : 0;
+    final pendingSamples = _pendingInputSamples;
+    if (source.collectDiagnostics &&
+        !canAdmitOversizedInput &&
+        pendingSamples > _queueHighWaterSamples) {
+      _queueHighWaterSamples = pendingSamples;
     }
-    if (_pendingInputSamples >= maxNormalizedChunkSamples &&
+    if ((canAdmitOversizedInput ||
+            (!startsImmediately &&
+                pendingSamples >= livePcmQueueHighWaterSamples)) &&
         !source.chunks.isBroadcast) {
       _pauseInput();
     }
@@ -623,12 +657,15 @@ final class _LivePcmTranscriptionStream {
           if (_pendingInput.isNotEmpty) {
             final queued = _pendingInput.removeFirst();
             _pendingInputSamples -= queued.accountedSamples;
+            _inFlightInputSampleEstimate = queued.accountedSamples;
+            _currentInputOversized = queued.isOversized;
             if (source.collectDiagnostics) {
               _pendingInputBytes -= queued.bytes.length;
               _inFlightBytes = queued.bytes.length;
             }
             if (_inputPaused &&
-                _pendingInputSamples < maxNormalizedChunkSamples) {
+                _inFlightInputSampleEstimate <= maxLiveInputChunkSamples &&
+                _pendingInputSamples <= livePcmQueueLowWaterSamples) {
               _resumeInput();
             }
             _currentPcmIterator = _normalizer!.add(queued.bytes).iterator;
@@ -654,9 +691,17 @@ final class _LivePcmTranscriptionStream {
         }
         if (!hasSamples) {
           _currentPcmIterator = null;
+          _inFlightInputSampleEstimate = 0;
+          if (_currentInputOversized) _hasOversizedLiveInputChunk = false;
+          _currentInputOversized = false;
           if (source.collectDiagnostics) {
             _inFlightBytes = 0;
             _inFlightSamples = 0;
+          }
+          if (_inputPaused &&
+              _inFlightInputSampleEstimate <= maxLiveInputChunkSamples &&
+              _pendingInputSamples <= livePcmQueueLowWaterSamples) {
+            _resumeInput();
           }
           continue;
         }
@@ -791,6 +836,7 @@ final class _LivePcmTranscriptionStream {
           // Keep the original stream failure visible.
         }
       }
+      _clearPendingInput();
       _elapsed.stop();
       final error = _pendingFailure;
       if (error != null && !_cancelled) {
@@ -801,6 +847,18 @@ final class _LivePcmTranscriptionStream {
       _failureSettling = false;
       if (!(_failureSettled?.isCompleted ?? true)) _failureSettled!.complete();
     }
+  }
+
+  void _clearPendingInput() {
+    _pendingInput.clear();
+    _pendingInputSamples = 0;
+    _pendingInputBytes = 0;
+    _inFlightInputSampleEstimate = 0;
+    _inFlightBytes = 0;
+    _inFlightSamples = 0;
+    _currentPcmIterator = null;
+    _hasOversizedLiveInputChunk = false;
+    _currentInputOversized = false;
   }
 
   Future<void> _onCancel() async {
@@ -828,6 +886,7 @@ final class _LivePcmTranscriptionStream {
           failureSettled.complete();
         }
       }
+      _clearPendingInput();
       return;
     }
     if (_terminal) return;
@@ -846,12 +905,14 @@ final class _LivePcmTranscriptionStream {
       await pumpSettled.future;
     }
     if (!_sessionFinished) await _session?.cancel();
+    _clearPendingInput();
   }
 }
 
 final class _QueuedPcmInput {
-  const _QueuedPcmInput(this.bytes, this.accountedSamples);
+  const _QueuedPcmInput(this.bytes, this.accountedSamples, this.isOversized);
 
   final Uint8List bytes;
   final int accountedSamples;
+  final bool isOversized;
 }

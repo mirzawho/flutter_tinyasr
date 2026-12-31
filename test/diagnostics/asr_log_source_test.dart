@@ -90,10 +90,12 @@ void main() {
                 diagnostic: const AsrDiagnosticData(
                   stage: AsrDiagnosticStage.livePcmQueue,
                   inputBytes: 640,
+                  limitSamples: 32000,
                   pendingRawBytes: 63360,
                   pendingNormalizedSamples: 31779,
                   inFlightBytes: 640,
                   inFlightSamples: 321,
+                  inFlightInputSampleEstimate: 16001,
                   acceptedSampleEstimate: 32100,
                   normalizerStepCount: 2,
                   normalizerStepTotal: Duration(microseconds: 30),
@@ -114,6 +116,7 @@ void main() {
     );
     expect(overflow.diagnosticStage, AsrDiagnosticStage.livePcmQueue);
     expect(overflow.inputBytes, 640);
+    expect(overflow.limitSamples, 32000);
     expect(overflow.pendingRawBytes, 63360);
     expect(overflow.pendingNormalizedSamples, 31779);
     expect(overflow.acceptedSampleEstimate, 32100);
@@ -121,6 +124,7 @@ void main() {
     expect(overflow.normalizerStepTotal, const Duration(microseconds: 30));
     expect(overflow.normalizerStepMax, const Duration(microseconds: 20));
     expect(overflow.inFlightSamples, 321);
+    expect(overflow.inFlightInputSampleEstimate, 16001);
     expect(overflow.operationId, isNotNull);
     expect(
       received.map((event) => event.toString()).join(' '),

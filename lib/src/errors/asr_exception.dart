@@ -64,7 +64,9 @@ enum AsrExceptionCode {
 /// The bounded origin category for an input or transfer overflow.
 enum AsrDiagnosticStage {
   livePcmQueue,
+  livePcmInputChunkLimit,
   autoLanguageHold,
+  autoLanguageInputChunkLimit,
   encodedInputLimit,
   decodedInputLimit,
   nativeRequestLimit,
@@ -80,10 +82,12 @@ final class AsrDiagnosticData {
   const AsrDiagnosticData({
     required this.stage,
     this.inputBytes,
+    this.limitSamples,
     this.pendingRawBytes,
     this.pendingNormalizedSamples,
     this.inFlightBytes,
     this.inFlightSamples,
+    this.inFlightInputSampleEstimate,
     this.acceptedSampleEstimate,
     this.consumedSamples,
     this.queueHighWaterSamples,
@@ -106,6 +110,9 @@ final class AsrDiagnosticData {
 
   final AsrDiagnosticStage stage;
   final int? inputBytes;
+
+  /// The configured sample admission limit for the overflow stage.
+  final int? limitSamples;
   final int? pendingRawBytes;
 
   /// Estimated normalized samples waiting in the input queue.
@@ -116,6 +123,9 @@ final class AsrDiagnosticData {
 
   /// Actual normalized sample count represented by the in-flight request.
   final int? inFlightSamples;
+
+  /// Estimated normalized samples retained by the current raw input chunk.
+  final int? inFlightInputSampleEstimate;
 
   /// Queue-admission estimate for samples accepted so far.
   final int? acceptedSampleEstimate;

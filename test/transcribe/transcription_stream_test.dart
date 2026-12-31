@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/src/audio/audio_source.dart';
+import 'package:flutter_tinyasr/src/audio/pcm_normalizer.dart';
 import 'package:flutter_tinyasr/src/cancellation/cancellation_token.dart';
 import 'package:flutter_tinyasr/src/errors/asr_exception.dart';
 import 'package:flutter_tinyasr/src/model/asr_model.dart';
@@ -211,7 +212,7 @@ void main() {
                 .toList();
 
         expect(requestedLowCpu, isTrue);
-        expect(session.sampleCounts, [32000, 32000]);
+        expect(session.sampleCounts, [...List<int>.filled(12, 5120), 2560]);
         expect(updates.where((update) => update.isFinal), hasLength(1));
         expect(updates.last.isFinal, isTrue);
         expect(updates.last.text, 'hello there.');
@@ -254,7 +255,7 @@ void main() {
                 )
                 .toList();
 
-        expect(session.sampleCounts, [16000]);
+        expect(session.sampleCounts, [5120, 5120, 5120, 640]);
         expect(updates.where((update) => update.isFinal), hasLength(1));
         expect(updates.last.text, isEmpty);
         expect(updates.last.metrics?.audioDuration, const Duration(seconds: 1));
@@ -262,139 +263,246 @@ void main() {
       },
     );
 
-    test('reports the 640-byte paused-source admission boundary', () async {
-      final inputListening = Completer<void>();
-      final input = StreamController<Uint8List>(
-        sync: true,
-        onListen: () => inputListening.complete(),
-      );
-      final pushStarted = Completer<void>();
-      final releasePush = Completer<void>();
-      final session = _FakeLiveSession()
-        ..pushStarted = pushStarted
-        ..pushGate = releasePush;
-      final updates =
-          _backend(
-            (
-              model,
-              language, {
-              required lowCpu,
-              context,
-              paragraphModel,
-            }) async => session,
-          ).stream(
-            PcmStreamAudioSource(
-              chunks: input.stream,
-              sampleRate: 16000,
-              channels: 1,
-              encoding: PcmEncoding.s16le,
-              diagnosticsEnabled: true,
-            ),
-            model: _model(),
-            language: 'en',
-          );
-      final result = updates.drain<void>();
-      await inputListening.future;
-      input.add(Uint8List(64000));
-      await pushStarted.future;
-      for (var index = 0; index < 99; index++) {
-        input.add(Uint8List(640));
-      }
-      input.add(Uint8List(640));
-      releasePush.complete();
-
-      await expectLater(
-        result,
-        throwsA(
-          isA<AsrException>()
-              .having(
-                (error) => error.diagnostic?.stage,
-                'diagnostic stage',
-                AsrDiagnosticStage.livePcmQueue,
-              )
-              .having(
-                (error) => error.diagnostic?.pendingNormalizedSamples,
-                'pending samples',
-                31779,
-              )
-              .having(
-                (error) => error.diagnostic?.pendingRawBytes,
-                'pending raw bytes',
-                63360,
-              )
-              .having(
-                (error) => error.diagnostic?.inputBytes,
-                'rejected bytes',
-                640,
-              )
-              .having(
-                (error) => error.diagnostic?.inFlightSamples,
-                'in-flight samples',
-                32000,
-              )
-              .having(
-                (error) => error.diagnostic?.inFlightBytes,
-                'in-flight bytes',
-                64000,
-              )
-              .having(
-                (error) => error.diagnostic?.normalizedSamples,
-                'normalized samples',
-                32000,
-              )
-              .having(
-                (error) => error.diagnostic?.normalizerStepCount,
-                'normalizer step count',
-                greaterThan(0),
-              )
-              .having(
-                (error) => error.diagnostic?.normalizerStepTotal,
-                'normalizer total wall time',
-                isA<Duration>(),
-              )
-              .having(
-                (error) => error.diagnostic?.normalizerStepMax,
-                'normalizer maximum wall time',
-                isA<Duration>(),
-              )
-              .having(
-                (error) => error.diagnostic?.rejectedSamples,
-                'rejected estimate',
-                321,
-              )
-              .having(
-                (error) => error.diagnostic?.inFlightDuration,
-                'in-flight request wall time',
-                isA<Duration>(),
-              )
-              .having(
-                (error) => error.diagnostic?.recentChunkBytes?.length,
-                'bounded chunk tail',
-                64,
-              )
-              .having(
-                (error) => error.diagnostic?.chunkSizeHistogram?[1],
-                '640-byte chunk histogram bucket',
-                100,
-              )
-              .having(
-                (error) => error.diagnostic?.chunkSizeHistogram?[7],
-                'large chunk histogram bucket',
-                1,
-              )
-              .having(
-                (error) => error.diagnostic?.interArrivalHistogram?.fold<int>(
-                  0,
-                  (sum, count) => sum + count,
-                ),
-                'observed inter-arrival count',
-                100,
+    test(
+      'snapshots accepted input before a producer reuses its buffer',
+      () async {
+        final inputListening = Completer<void>();
+        final input = StreamController<Uint8List>(
+          sync: true,
+          onListen: () => inputListening.complete(),
+        );
+        final pushStarted = Completer<void>();
+        final releasePush = Completer<void>();
+        final session = _FakeLiveSession()
+          ..pushStarted = pushStarted
+          ..pushGate = releasePush;
+        final updates =
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: input.stream,
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
               ),
-        ),
-      );
-      expect(session.cancelled, isTrue);
-      await input.close();
+              model: _model(),
+              language: 'en',
+            );
+        final done = updates.drain<void>();
+        await inputListening.future;
+        input.add(Uint8List(16000 * 2));
+        await pushStarted.future;
+        final reused = Uint8List(640);
+        for (var offset = 1; offset < reused.length; offset += 2) {
+          reused[offset] = 0x40;
+        }
+        input.add(reused);
+        reused.fillRange(0, reused.length, 0);
+        final inputClosed = input.close();
+        releasePush.complete();
+        await done;
+        await inputClosed;
+
+        expect(session.sampleCounts, [5120, 5120, 5120, 960]);
+        expect(
+          session.pushedSamples.last.where((sample) => sample > 0.4).length,
+          greaterThan(300),
+        );
+        expect(session.finishCalls, 1);
+      },
+    );
+
+    test(
+      'pauses before the 640-byte queue boundary and resumes losslessly',
+      () async {
+        final inputListening = Completer<void>();
+        var sourcePauseCount = 0;
+        final input = StreamController<Uint8List>(
+          sync: true,
+          onListen: () => inputListening.complete(),
+          onPause: () => sourcePauseCount++,
+        );
+        final pushStarted = Completer<void>();
+        final releasePush = Completer<void>();
+        final session = _FakeLiveSession()
+          ..pushStarted = pushStarted
+          ..pushGate = releasePush;
+        final updates =
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: input.stream,
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+                diagnosticsEnabled: true,
+              ),
+              model: _model(),
+              language: 'en',
+            );
+        final result = updates.drain<void>();
+        await inputListening.future;
+        input.add(Uint8List(64000));
+        await pushStarted.future;
+        for (var index = 0; index < 100; index++) {
+          input.add(Uint8List(640));
+        }
+        final inputClosed = input.close();
+        expect(sourcePauseCount, greaterThan(0));
+        releasePush.complete();
+
+        await result;
+        await inputClosed;
+        expect(session.sampleCounts, [...List<int>.filled(12, 5120), 2560]);
+        expect(session.cancelled, isFalse);
+        expect(session.finishCalls, 1);
+      },
+    );
+
+    test(
+      'cooperative producer stops at the pause and resumes without loss',
+      () async {
+        final pushStarted = Completer<void>();
+        final releasePush = Completer<void>();
+        final session = _FakeLiveSession()
+          ..pushStarted = pushStarted
+          ..pushGate = releasePush;
+        var producedAfterFirstChunk = 0;
+
+        Stream<Uint8List> cooperativeInput() async* {
+          yield Uint8List(64000);
+          for (var index = 0; index < 100; index++) {
+            producedAfterFirstChunk++;
+            yield Uint8List(640);
+          }
+        }
+
+        final updates =
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: cooperativeInput(),
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+              ),
+              model: _model(),
+              language: 'en',
+            );
+        final result = updates.drain<void>();
+        await pushStarted.future;
+        expect(producedAfterFirstChunk, 0);
+        releasePush.complete();
+        await result;
+
+        expect(producedAfterFirstChunk, 100);
+        expect(session.sampleCounts, [...List<int>.filled(12, 5120), 2560]);
+        expect(session.cancelled, isFalse);
+        expect(session.finishCalls, 1);
+      },
+    );
+
+    test('normalizes one-second stereo chunks at 44.1 and 48 kHz', () async {
+      for (final (sampleRate, encoding) in [
+        (44100, PcmEncoding.s16le),
+        (48000, PcmEncoding.f32le),
+      ]) {
+        final bytesPerSample = encoding == PcmEncoding.s16le ? 2 : 4;
+        final session = _FakeLiveSession();
+        final updates =
+            await _backend(
+                  (
+                    model,
+                    language, {
+                    required lowCpu,
+                    context,
+                    paragraphModel,
+                  }) async => session,
+                )
+                .stream(
+                  PcmStreamAudioSource(
+                    chunks: Stream<Uint8List>.value(
+                      Uint8List(sampleRate * 2 * bytesPerSample),
+                    ),
+                    sampleRate: sampleRate,
+                    channels: 2,
+                    encoding: encoding,
+                  ),
+                  model: _model(),
+                  language: 'en',
+                )
+                .toList();
+
+        expect(session.sampleCounts, [5120, 5120, 5120, 640]);
+        expect(updates.last.metrics?.audioDuration, const Duration(seconds: 1));
+      }
     });
+
+    test(
+      'rejects a raw PCM input larger than the isolated chunk bound',
+      () async {
+        final session = _FakeLiveSession();
+        final updates =
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: Stream<Uint8List>.value(Uint8List(16000 * 2 * 5)),
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+                diagnosticsEnabled: true,
+              ),
+              model: _model(),
+              language: 'en',
+            );
+        await expectLater(
+          updates.drain<void>(),
+          throwsA(
+            isA<AsrException>()
+                .having(
+                  (error) => error.diagnostic?.stage,
+                  'overflow stage',
+                  AsrDiagnosticStage.livePcmInputChunkLimit,
+                )
+                .having(
+                  (error) => error.diagnostic?.limitSamples,
+                  'isolated chunk limit',
+                  maxOversizedLiveInputChunkSamples,
+                ),
+          ),
+        );
+        expect(session.cancelled, isTrue);
+        expect(session.finishCalls, 0);
+      },
+    );
 
     test(
       'fails a bursty broadcast source at the normalized queue limit',
@@ -424,26 +532,127 @@ void main() {
                 sampleRate: 16000,
                 channels: 1,
                 encoding: PcmEncoding.s16le,
+                diagnosticsEnabled: true,
               ),
               model: _model(),
               language: 'en',
             );
         final result = stream.toList();
         await inputListening.future;
-        input.add(Uint8List(16000 * 2 * 2));
+        input.add(Uint8List(64000));
         await pushStarted.future;
-        input.add(Uint8List(16000 * 2 * 1500 ~/ 1000));
-        input.add(Uint8List(16000 * 2 * 1500 ~/ 1000));
+        for (var index = 0; index < 100; index++) {
+          input.add(Uint8List(640));
+        }
         releasePush.complete();
 
         await expectLater(
           result,
           throwsA(
-            isA<AsrException>().having(
-              (error) => error.code,
-              'code',
-              AsrExceptionCode.bufferOverflow,
-            ),
+            isA<AsrException>()
+                .having(
+                  (error) => error.code,
+                  'code',
+                  AsrExceptionCode.bufferOverflow,
+                )
+                .having(
+                  (error) => error.diagnostic?.stage,
+                  'overflow stage',
+                  AsrDiagnosticStage.livePcmQueue,
+                )
+                .having(
+                  (error) => error.diagnostic?.pendingNormalizedSamples,
+                  'pending estimate',
+                  31779,
+                )
+                .having(
+                  (error) => error.diagnostic?.inputBytes,
+                  'rejected bytes',
+                  640,
+                )
+                .having(
+                  (error) => error.diagnostic?.inFlightInputSampleEstimate,
+                  'in-flight input estimate',
+                  32001,
+                )
+                .having(
+                  (error) => error.diagnostic?.limitSamples,
+                  'queue limit',
+                  maxNormalizedChunkSamples,
+                ),
+          ),
+        );
+        expect(session.cancelled, isTrue);
+        expect(session.finishCalls, 0);
+        await input.close();
+      },
+    );
+
+    test(
+      'bounds mixed-size broadcast bursts without dropping accepted input',
+      () async {
+        final inputListening = Completer<void>();
+        final input = StreamController<Uint8List>.broadcast(
+          sync: true,
+          onListen: () => inputListening.complete(),
+        );
+        final pushStarted = Completer<void>();
+        final releasePush = Completer<void>();
+        final session = _FakeLiveSession()
+          ..pushStarted = pushStarted
+          ..pushGate = releasePush;
+        final stream =
+            _backend(
+              (
+                model,
+                language, {
+                required lowCpu,
+                context,
+                paragraphModel,
+              }) async => session,
+            ).stream(
+              PcmStreamAudioSource(
+                chunks: input.stream,
+                sampleRate: 16000,
+                channels: 1,
+                encoding: PcmEncoding.s16le,
+                diagnosticsEnabled: true,
+              ),
+              model: _model(),
+              language: 'en',
+            );
+        final result = stream.drain<void>();
+        await inputListening.future;
+        input.add(Uint8List(64000));
+        await pushStarted.future;
+        const chunkSizes = [320, 1280, 640];
+        for (var index = 0; index < 100; index++) {
+          input.add(Uint8List(chunkSizes[index % chunkSizes.length]));
+        }
+        releasePush.complete();
+
+        await expectLater(
+          result,
+          throwsA(
+            isA<AsrException>()
+                .having(
+                  (error) => error.diagnostic?.stage,
+                  'overflow stage',
+                  AsrDiagnosticStage.livePcmQueue,
+                )
+                .having(
+                  (error) => error.diagnostic?.pendingNormalizedSamples,
+                  'pending estimate',
+                  allOf(
+                    greaterThan(0),
+                    lessThanOrEqualTo(maxNormalizedChunkSamples),
+                  ),
+                )
+                .having(
+                  (error) => error.diagnostic?.queueHighWaterSamples,
+                  'bounded high water',
+                  lessThanOrEqualTo(maxNormalizedChunkSamples),
+                ),
           ),
         );
         expect(session.cancelled, isTrue);
@@ -454,13 +663,11 @@ void main() {
 
     test('propagates pause and resume to a pausable input stream', () async {
       var pauseCount = 0;
-      var resumeCount = 0;
       final inputListening = Completer<void>();
       final input = StreamController<Uint8List>(
         sync: true,
         onListen: () => inputListening.complete(),
         onPause: () => pauseCount++,
-        onResume: () => resumeCount++,
       );
       final pushStarted = Completer<void>();
       final releasePush = Completer<void>();
@@ -509,7 +716,7 @@ void main() {
       subscription.resume();
       await input.close();
       await done.future;
-      expect(resumeCount, greaterThanOrEqualTo(1));
+      expect(input.isPaused, isFalse);
       await subscription.cancel();
     });
 
@@ -550,6 +757,9 @@ void main() {
         await inputListening.future;
         input.add(Uint8List(16000 * 2 * 2));
         await pushStarted.future;
+        for (var index = 0; index < 20; index++) {
+          input.add(Uint8List(640));
+        }
         final cancelling = subscription.cancel();
         releasePush.complete();
         await cancelling;
@@ -662,6 +872,7 @@ final class _UnusedFileSession implements TranscriptionSession {
 final class _FakeLiveSession implements LiveTranscriptionSession {
   final List<List<TranscriptionEvent>> pushEvents = [];
   final List<int> sampleCounts = [];
+  final List<List<double>> pushedSamples = [];
   Completer<void>? onStart;
   Completer<void>? pushStarted;
   Completer<void>? pushGate;
@@ -672,6 +883,7 @@ final class _FakeLiveSession implements LiveTranscriptionSession {
   @override
   Future<List<TranscriptionEvent>> push(Float32List samples) async {
     sampleCounts.add(samples.length);
+    pushedSamples.add(samples.toList());
     if (sampleCounts.length == 1) {
       if (onStart case final completer?) {
         if (!completer.isCompleted) completer.complete();

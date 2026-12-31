@@ -522,7 +522,14 @@ void main() {
         );
         final liveUpdates = await asr.transcribe
             .stream(
-              Stream<Uint8List>.value(pcmBytes),
+              Stream<Uint8List>.fromIterable([
+                for (var offset = 0; offset < pcmBytes.length; offset += 8192)
+                  Uint8List.sublistView(
+                    pcmBytes,
+                    offset,
+                    (offset + 8192).clamp(0, pcmBytes.length),
+                  ),
+              ]),
               model: model,
               language: 'en',
               sampleRate: 16000,
@@ -539,7 +546,10 @@ void main() {
         expect(liveUpdates, isNotEmpty);
         expect(liveUpdates.where((update) => update.isFinal), hasLength(1));
         expect(liveUpdates.last.isFinal, isTrue);
-        expect(liveUpdates.last.text, isNotEmpty);
+        expect(
+          liveUpdates.last.text.toLowerCase(),
+          fromFile.text.toLowerCase(),
+        );
         expect(liveUpdates.last.language, 'en');
         expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
         expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));
