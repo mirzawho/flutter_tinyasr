@@ -19,6 +19,39 @@ const int _maxPcmSamples = 32000;
 const int _maxCompressedAudioBytes = 16 * 1024 * 1024;
 const int _maxCompressedAudioSamples = 16000 * 60;
 
+/// A dedicated JS typed-array buffer that the client may transfer to its worker.
+///
+/// The copy from [source] happens before posting the message. The buffer is
+/// private to this operation, so transferring it cannot detach caller-owned
+/// data. Constructing the view over a JS-owned buffer also avoids the extra
+/// typed-data conversion clone used by the Dart-Wasm compiler.
+final class _WebTransferBuffer {
+  const _WebTransferBuffer(this.value, this.buffer);
+
+  factory _WebTransferBuffer.bytes(Uint8List source) {
+    final buffer = JSArrayBuffer(source.length);
+    final view = JSUint8Array(buffer);
+    view.toDart.setRange(0, source.length, source);
+    return _WebTransferBuffer(view, buffer);
+  }
+
+  factory _WebTransferBuffer.floats(
+    Float32List source, {
+    int start = 0,
+    int? end,
+  }) {
+    final stop = end ?? source.length;
+    final length = stop - start;
+    final buffer = JSArrayBuffer(length * Float32List.bytesPerElement);
+    final view = JSFloat32Array(buffer);
+    view.toDart.setRange(0, length, source, start);
+    return _WebTransferBuffer(view, buffer);
+  }
+
+  final JSAny value;
+  final JSArrayBuffer buffer;
+}
+
 /// A capability snapshot that does not start a worker or load an artifact.
 final class WebRuntimeCapabilities {
   const WebRuntimeCapabilities({
@@ -284,10 +317,12 @@ final class WebWorkerClient {
           'This Web runtime does not include compressed audio decoding.',
         );
       }
+      final encodedTransfer = _WebTransferBuffer.bytes(encoded);
       final response = _map(
         await _send(
           'decodeAudio',
-          arguments: {'encoded': Uint8List.fromList(encoded).toJS},
+          arguments: {'encoded': encodedTransfer.value},
+          transferables: [encodedTransfer.buffer],
         ),
       );
       if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -332,13 +367,17 @@ final class WebWorkerClient {
           'This Web Worker already owns a loaded model.',
         );
       }
-      // These SDK-owned copies are structured-cloned. Caller buffers are never
-      // transferred or detached.
-      final ownedRecognizer = Uint8List.fromList(recognizer);
-      final ownedVad = Uint8List.fromList(vad);
+      // Dedicated SDK-owned buffers preserve caller ownership and can be
+      // transferred without a second structured-clone copy.
+      final recognizerTransfer = _WebTransferBuffer.bytes(recognizer);
+      final vadTransfer = _WebTransferBuffer.bytes(vad);
       final value = await _send(
         'loadModel',
-        arguments: {'recognizer': ownedRecognizer.toJS, 'vad': ownedVad.toJS},
+        arguments: {
+          'recognizer': recognizerTransfer.value,
+          'vad': vadTransfer.value,
+        },
+        transferables: [recognizerTransfer.buffer, vadTransfer.buffer],
       );
       final response = _map(value);
       final modelId = _integer(response['modelId']);
@@ -371,12 +410,12 @@ final class WebWorkerClient {
           'TinyLID and VAD model bytes must not be empty.',
         );
       }
+      final tinylidTransfer = _WebTransferBuffer.bytes(tinylid);
+      final vadTransfer = _WebTransferBuffer.bytes(vad);
       final value = await _send(
         'loadLanguageModel',
-        arguments: {
-          'tinylid': Uint8List.fromList(tinylid).toJS,
-          'vad': Uint8List.fromList(vad).toJS,
-        },
+        arguments: {'tinylid': tinylidTransfer.value, 'vad': vadTransfer.value},
+        transferables: [tinylidTransfer.buffer, vadTransfer.buffer],
       );
       final response = _map(value);
       final modelId = _integer(response['modelId']);
@@ -422,13 +461,15 @@ final class WebWorkerClient {
     _enterCommand();
     try {
       if (cancellation?.isCancelled ?? false) _throwCancelled();
+      final samplesTransfer = _WebTransferBuffer.floats(samples);
       final value = await _send(
         'detectLanguage',
         arguments: {
           'modelId': model._id.toJS,
-          'samples': Float32List.fromList(samples).toJS,
+          'samples': samplesTransfer.value,
           if (candidates != null) 'candidates': candidates.join(',').toJS,
         },
+        transferables: [samplesTransfer.buffer],
       );
       final result = _map(value);
       if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -520,14 +561,18 @@ final class WebWorkerClient {
         final end = (start + _maxPcmSamples < pcm.length)
             ? start + _maxPcmSamples
             : pcm.length;
-        final ownedChunk = Float32List(end - start)
-          ..setRange(0, end - start, pcm, start);
+        final chunkTransfer = _WebTransferBuffer.floats(
+          pcm,
+          start: start,
+          end: end,
+        );
         final result = await _send(
           'pushPcm',
           arguments: {
             'operationId': recognition._id.toJS,
-            'samples': ownedChunk.toJS,
+            'samples': chunkTransfer.value,
           },
+          transferables: [chunkTransfer.buffer],
         );
         segments.addAll(_segments(_map(result)['segments']));
       }
@@ -578,15 +623,21 @@ final class WebWorkerClient {
           'The Web worker already has an active recognition session.',
         );
       }
+      final paragraphTransfer = paragraphModel == null
+          ? null
+          : _WebTransferBuffer.bytes(paragraphModel);
       final begin = await _send(
         'beginRecognition',
         arguments: {
           'modelId': model._id.toJS,
           'language': language.toJS,
           if (context != null) 'context': context.toJS,
-          if (paragraphModel != null)
-            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
+          if (paragraphTransfer != null)
+            'paragraphModel': paragraphTransfer.value,
         },
+        transferables: [
+          if (paragraphTransfer != null) paragraphTransfer.buffer,
+        ],
       );
       final recognition = WebWorkerRecognitionHandle._(
         _ownerToken,
@@ -626,6 +677,9 @@ final class WebWorkerClient {
     }
     _enterCommand();
     try {
+      final paragraphTransfer = paragraphModel == null
+          ? null
+          : _WebTransferBuffer.bytes(paragraphModel);
       final begin = await _send(
         'beginLiveSession',
         arguments: {
@@ -633,9 +687,12 @@ final class WebWorkerClient {
           'language': language.toJS,
           'lowCpu': lowCpu.toJS,
           if (context != null) 'context': context.toJS,
-          if (paragraphModel != null)
-            'paragraphModel': Uint8List.fromList(paragraphModel).toJS,
+          if (paragraphTransfer != null)
+            'paragraphModel': paragraphTransfer.value,
         },
+        transferables: [
+          if (paragraphTransfer != null) paragraphTransfer.buffer,
+        ],
       );
       final recognition = WebWorkerRecognitionHandle._(
         _ownerToken,
@@ -667,13 +724,14 @@ final class WebWorkerClient {
     }
     _enterCommand();
     try {
-      final ownedChunk = Float32List.fromList(samples);
+      final chunkTransfer = _WebTransferBuffer.floats(samples);
       final value = await _send(
         'pushLivePcm',
         arguments: {
           'operationId': recognition._id.toJS,
-          'samples': ownedChunk.toJS,
+          'samples': chunkTransfer.value,
         },
+        transferables: [chunkTransfer.buffer],
       );
       return TranscriptionEvent.parseList(_map(value)['events']);
     } catch (error) {
@@ -750,13 +808,14 @@ final class WebWorkerClient {
           }),
         );
       }
-      final ownedChunk = Float32List.fromList(samples);
+      final chunkTransfer = _WebTransferBuffer.floats(samples);
       final result = await _send(
         'pushPcm',
         arguments: {
           'operationId': recognition._id.toJS,
-          'samples': ownedChunk.toJS,
+          'samples': chunkTransfer.value,
         },
+        transferables: [chunkTransfer.buffer],
       );
       if (cancellation?.isCancelled ?? false) _throwCancelled();
       return _segments(_map(result)['segments']);
@@ -1001,6 +1060,7 @@ final class WebWorkerClient {
   Future<Object?> _send(
     String method, {
     Map<String, JSAny?> arguments = const {},
+    List<JSObject> transferables = const [],
     bool allowClosing = false,
   }) {
     if (!allowClosing) _ensureOpen();
@@ -1024,7 +1084,11 @@ final class WebWorkerClient {
       message[entry.key] = entry.value;
     }
     try {
-      _worker.postMessage(message);
+      if (transferables.isEmpty) {
+        _worker.postMessage(message);
+      } else {
+        _worker.postMessage(message, transferables.toJS);
+      }
     } catch (error) {
       _pending.remove(id);
       completer.completeError(

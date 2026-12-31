@@ -8,7 +8,7 @@
     "recipeSha256": "e2cc55b0f0c6dc625ed6721f1c6d8bb4a3b42d3d8093c9e44afd1d6173f716af",
     "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
     "rustcCommitDate": "2026-09-01",
-    "rustcHost": "aarch64-apple-darwin",
+    "rustcHost": "x86_64-unknown-linux-gnu",
     "rustflags": "-C target-feature=+simd128 with source-path remapping",
     "target": "wasm32-unknown-unknown",
     "toolchain": "rustc/cargo 1.98.1"
@@ -27,8 +27,8 @@
         "sha256": "e700435afc23fad48f786ef1be07115ba611310b2a1b867ef8c91f3eb6dc4844"
       }
     ],
-    "sha256": "44d73ae0d4baf47dbaae2820494614006668fc7c980fa0c39524df3c2f9f882e",
-    "sizeBytes": 2057896,
+    "sha256": "d2b479e831b0c6a316424e999433a3247447fd0373c8eae2da6e9e7916533afd",
+    "sizeBytes": 2058049,
     "upstreamCommit": "39021c5372df3d311c9968583c60331e03ab097b"
   },
   "notices": [
@@ -168,12 +168,12 @@
   },
   "worker": {
     "apiVersion": 10,
-    "buildId": "tinyasr-worker-0e17c678baf046f0",
+    "buildId": "tinyasr-worker-17596692bbf58627",
     "packageAsset": "packages/flutter_tinyasr/web/workers/tinyasr_worker.js",
     "protocolVersion": 1,
-    "sha256": "bea131fb9e81a273590a63c287790f64187010699c95316854536dd27b0eed64",
-    "sizeBytes": 34449,
+    "sha256": "f3fcecc2cfff18a222ab7dd7001992e0c1c286d1193a0bc000cfb9d8d14f5b4d",
+    "sizeBytes": 34875,
     "urlPath": "assets/packages/flutter_tinyasr/web/workers/tinyasr_worker.js"
   },
-  "workerBuildId": "tinyasr-worker-0e17c678baf046f0"
+  "workerBuildId": "tinyasr-worker-17596692bbf58627"
 }

@@ -7,7 +7,7 @@
 
 const PROTOCOL_VERSION = 1;
 const TINYASR_API_VERSION = 10;
-const WORKER_BUILD_ID = 'tinyasr-worker-0e17c678baf046f0';
+const WORKER_BUILD_ID = 'tinyasr-worker-17596692bbf58627';
 const MAX_PCM_SAMPLES_PER_MESSAGE = 32_000; // 2 seconds at 16 kHz, 128,000 bytes.
 const MAX_COMPRESSED_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_DECODED_AUDIO_SAMPLES = 16_000 * 60;
@@ -23,16 +23,18 @@ let activeOperation = null;
 let disposed = false;
 let commandInFlight = false;
 
-function send(id, ok, value, error) {
+function send(id, ok, value, error, transfer = []) {
   const memoryBytes = exports?.memory?.buffer?.byteLength;
-  self.postMessage({
+  const response = {
     protocolVersion: PROTOCOL_VERSION,
     instanceId,
     id,
     ok,
     ...(Number.isSafeInteger(memoryBytes) ? { memoryBytes } : {}),
     ...(ok ? { value } : { error }),
-  });
+  };
+  if (transfer.length > 0) self.postMessage(response, transfer);
+  else self.postMessage(response);
 }
 
 function fail(code, message) {
@@ -836,7 +838,13 @@ self.onmessage = async (event) => {
   if (!isCancellation) commandInFlight = true;
   try {
     const value = await dispatch(message);
-    send(id, true, value, null);
+    // decodeAudio already copied its samples out of Wasm memory with slice();
+    // transfer that stable result buffer instead of structured-cloning it.
+    const transfer = message.method === 'decodeAudio' &&
+        value?.samples instanceof Float32Array
+      ? [value.samples.buffer]
+      : [];
+    send(id, true, value, null, transfer);
   } catch (error) {
     const code = error && typeof error.code === 'string' ? error.code : 'nativeError';
     const reason = error && typeof error.message === 'string' ? error.message : 'TinyASR worker request failed.';

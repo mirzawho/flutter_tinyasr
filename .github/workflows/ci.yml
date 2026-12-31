@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      web_benchmark_base:
+        description: Full baseline commit SHA for a sequential browser A/B run
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -810,6 +816,23 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
           TINYASR_WEB_SMOKE_FIXTURE_DIR: ${{ runner.temp }}/tinyasr-smoke
         run: python3 scripts/test_clean_web_consumer.py --fixture-dir "$RUNNER_TEMP/tinyasr-smoke"
+
+      - name: Run sequential clean-browser baseline and candidate benchmarks
+        if: github.event_name == 'workflow_dispatch' && inputs.web_benchmark_base != ''
+        run: |
+          python3 scripts/run_web_ab_benchmark.py \
+            --base "${{ inputs.web_benchmark_base }}" \
+            --fixture-dir "$RUNNER_TEMP/tinyasr-smoke" \
+            --output-dir "$RUNNER_TEMP/web-ab"
+
+      - name: Upload sequential clean-browser benchmark evidence
+        if: github.event_name == 'workflow_dispatch' && inputs.web_benchmark_base != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-ab-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-ab/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Check patch whitespace
         id: web_diff_check
