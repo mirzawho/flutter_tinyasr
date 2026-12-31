@@ -62,7 +62,16 @@ def main() -> int:
             baseline_added = True
             run(["git", "worktree", "add", "--detach", str(candidate_worktree), candidate])
             candidate_added = True
-            # Keep the benchmark workload identical while varying runtime source.
+            # This test-only overlay is identical for both runs; keep source HEAD unchanged.
+            run(
+                [
+                    "git",
+                    "update-index",
+                    "--assume-unchanged",
+                    "integration_test/web/benchmark_smoke.dart",
+                ],
+                cwd=baseline_worktree,
+            )
             shutil.copyfile(
                 candidate_worktree / "integration_test/web/benchmark_smoke.dart",
                 baseline_worktree / "integration_test/web/benchmark_smoke.dart",
