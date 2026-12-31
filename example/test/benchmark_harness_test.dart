@@ -47,6 +47,8 @@ void main() {
         runtimeAfterModelLoad: const {'apiVersion': 10},
         runtimeAfter: const {'apiVersion': 10},
         resourcesBefore: const {'processMemoryBytes': null},
+        resourcesAfterModelLoad: const {'processMemoryBytes': 200},
+        resourcesAfterLongRecording: const {'processMemoryBytes': 300},
         resourcesAfterFastProducer: const {'activeOperationCount': 0},
         resourcesAfterCancellation: const {'activeOperationCount': 0},
         resourcesAfterFailure: const {'activeOperationCount': 0},
@@ -72,9 +74,14 @@ void main() {
 
       final json =
           jsonDecode(jsonEncode(report.toJson())) as Map<String, dynamic>;
-      expect(json['schemaVersion'], 1);
+      expect(json['schemaVersion'], 2);
       expect(json['runtime']['before']['apiVersion'], isNull);
       expect(json['resources']['before']['processMemoryBytes'], isNull);
+      expect(json['resources']['afterModelLoad']['processMemoryBytes'], 200);
+      expect(
+        json['resources']['afterLongRecording']['processMemoryBytes'],
+        300,
+      );
       final overhead =
           json['instrumentationOverhead']['defaultIntervalMonitoring']
               as Map<String, dynamic>;
@@ -88,6 +95,7 @@ void main() {
     test('rejects unbounded sample and lifecycle requests', () {
       expect(() => _request(sampleCount: 101), throwsArgumentError);
       expect(() => _request(lifecycleCycles: 1001), throwsArgumentError);
+      expect(() => _request(longRecordingRepeats: 101), throwsArgumentError);
     });
   });
 
@@ -100,30 +108,34 @@ void main() {
   }
 }
 
-BenchmarkRequest _request({int sampleCount = 5, int lifecycleCycles = 5}) =>
-    BenchmarkRequest(
-      sdkCommit: 'test-commit',
-      modelRepository: 'example/model',
-      modelRevision: 'test-revision',
-      modelId: 'benchmark-en-fa-r1',
-      recognizer: XFile.fileSystem(path: 'unused-recognizer'),
-      vad: XFile.fileSystem(path: 'unused-vad'),
-      audio: XFile.fileSystem(path: 'unused-audio'),
-      audioLicense: 'CC-BY-4.0',
-      modelSource: const {'revision': 'test-revision'},
-      runtimeSource: const {'revision': 'test-revision'},
-      audioFixture: const {'sha256': 'test-hash'},
-      expectedSha256: const {
-        'recognizer': 'test-hash',
-        'vad': 'test-hash',
-        'audio': 'test-hash',
-      },
-      environment: const {'architecture': 'test'},
-      livePcm: () => const Stream<Uint8List>.empty(),
-      fastLivePcm: () => const Stream<Uint8List>.empty(),
-      sampleCount: sampleCount,
-      lifecycleCycles: lifecycleCycles,
-    );
+BenchmarkRequest _request({
+  int sampleCount = 5,
+  int lifecycleCycles = 5,
+  int longRecordingRepeats = 0,
+}) => BenchmarkRequest(
+  sdkCommit: 'test-commit',
+  modelRepository: 'example/model',
+  modelRevision: 'test-revision',
+  modelId: 'benchmark-en-fa-r1',
+  recognizer: XFile.fileSystem(path: 'unused-recognizer'),
+  vad: XFile.fileSystem(path: 'unused-vad'),
+  audio: XFile.fileSystem(path: 'unused-audio'),
+  audioLicense: 'CC-BY-4.0',
+  modelSource: const {'revision': 'test-revision'},
+  runtimeSource: const {'revision': 'test-revision'},
+  audioFixture: const {'sha256': 'test-hash'},
+  expectedSha256: const {
+    'recognizer': 'test-hash',
+    'vad': 'test-hash',
+    'audio': 'test-hash',
+  },
+  environment: const {'architecture': 'test'},
+  livePcm: () => const Stream<Uint8List>.empty(),
+  fastLivePcm: () => const Stream<Uint8List>.empty(),
+  sampleCount: sampleCount,
+  lifecycleCycles: lifecycleCycles,
+  longRecordingRepeats: longRecordingRepeats,
+);
 
 Future<void> _runNativeBenchmark() async {
   if (Platform.isAndroid || Platform.isIOS) {
@@ -167,6 +179,18 @@ Future<void> _runNativeBenchmark() async {
         Platform.environment['TINYASR_BENCHMARK_LIFECYCLE_CYCLES'] ?? '',
       ) ??
       5;
+  final modelLoadMode =
+      switch (Platform.environment['TINYASR_BENCHMARK_MODEL_SOURCE'] ??
+      'file') {
+        'file' => BenchmarkModelLoadMode.filePath,
+        'bytes' => BenchmarkModelLoadMode.memoryBytes,
+        _ => throw StateError('Unsupported benchmark model source mode.'),
+      };
+  final longRecordingRepeats =
+      int.tryParse(
+        Platform.environment['TINYASR_BENCHMARK_LONG_RECORDING_REPEATS'] ?? '',
+      ) ??
+      0;
 
   final supportDirectory = await Directory.systemTemp.createTemp(
     'flutter-tinyasr-benchmark-support-',
@@ -208,8 +232,10 @@ Future<void> _runNativeBenchmark() async {
         },
         livePcm: () => _pacedPcm(pcm, const Duration(milliseconds: 20)),
         fastLivePcm: () => _unpacedPcm(pcm),
+        modelLoadMode: modelLoadMode,
         sampleCount: sampleCount,
         lifecycleCycles: lifecycleCycles,
+        longRecordingRepeats: longRecordingRepeats,
       ),
     );
     expect(
@@ -234,6 +260,7 @@ Future<void> _runNativeBenchmark() async {
       report.resourcesAfterFailure,
       report.resourcesAfter,
       report.resourcesAfterRemoval,
+      ...[report.resourcesAfterLongRecording].whereType<Map<String, Object?>>(),
     ]) {
       final models = snapshot['models']! as List<Object?>;
       expect(
@@ -323,6 +350,19 @@ Future<void> _runNativeBenchmark() async {
         toolchain['windowsSdkVersion'],
         Platform.environment['TINYASR_BENCHMARK_WINDOWS_SDK_VERSION'],
       );
+    }
+    expect(report.configuration['modelLoadMode'], modelLoadMode.name);
+    expect(report.resourcesAfterModelLoad['trackedModelCount'], 1);
+    if (longRecordingRepeats == 0) {
+      expect(report.resourcesAfterLongRecording, isNull);
+    } else {
+      expect(report.resourcesAfterLongRecording, isNotNull);
+      expect(report.resourcesAfterLongRecording!['activeOperationCount'], 0);
+      final longRecording = report.series.singleWhere(
+        (item) => item.name == 'live.longRecording',
+      );
+      expect(longRecording.samples, hasLength(1));
+      expect(longRecording.samples.single.audioMicros, isNotNull);
     }
   } finally {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

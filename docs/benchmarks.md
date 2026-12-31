@@ -19,7 +19,9 @@ python3 scripts/run_native_benchmarks.py \
   --fixtures /tmp/flutter_tinyasr_benchmark_fixtures \
   --output /tmp/flutter_tinyasr_benchmark.json \
   --samples 5 \
-  --lifecycle-cycles 5
+  --lifecycle-cycles 5 \
+  --model-source file \
+  --long-recording-repeats 0
 ```
 
 The runner refuses to replace an existing report. Fixture files and report
@@ -34,6 +36,26 @@ samples then reuse the loaded model. Each sample records API-reported audio,
 processing and inference durations separately from wall-clock operation time.
 The real-time factor is copied only when the backend supplies it. Initial,
 unsupported or invalid resource values remain null.
+
+For a source-mode comparison, run the same command twice in separate fresh
+processes, once with `--model-source file` and once with `--model-source bytes`.
+The file mode passes selected model paths to `model.load`; bytes mode reads the
+same verified recognizer and VAD into memory-backed `XFile` inputs through the
+benchmark's small `cross_file_platform_interface` adapter (cross_file 0.4.x no
+longer exposes `XFile.fromData`), and includes those reads in the model-load
+timer. Compare the recorded
+`resources.before` and `resources.afterModelLoad` fields, including
+`peakProcessMemoryBytes` or `wasmLinearMemoryBytes` where available. These
+remain process/runtime-wide observations, not per-model allocation. Separate
+processes keep each process high-watermark independent; allocator retention and
+runtime startup still affect the observed delta.
+
+Set `--long-recording-repeats` to a positive value to send repeated copies of
+the same paced PCM fixture in one live session. The report records the repeat
+count, final API-reported duration, latency, processing/inference measurements,
+and a post-stream resource snapshot. A value of zero omits this workload. The
+limit is 100 repetitions; choose enough repetitions to state the actual input
+duration rather than calling a short sample a long recording.
 
 The runner compares the same verified WAV, model handle and language with no
 monitor, the default one-second monitor, and a log listener. It reports absolute
