@@ -540,6 +540,182 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  macos_native_candidate:
+    name: macOS arm64 candidate on Xcode 27
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: false
+
+      - name: Verify pinned Apple toolchain and install Rust
+        id: toolchain
+        run: |
+          set -euo pipefail
+          xcode_developer="/Applications/Xcode_27.3.app/Contents/Developer"
+          if [[ ! -x "$xcode_developer/usr/bin/xcodebuild" ]]; then
+            echo "Pinned Xcode 27.3 is not installed at $xcode_developer" >&2
+            exit 1
+          fi
+          printf 'DEVELOPER_DIR=%s\n' "$xcode_developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$xcode_developer"
+          xcodebuild -version | tee "$RUNNER_TEMP/xcode-version.txt"
+          xcode_version="$(xcodebuild -version | sed -n 's/^Xcode //p' | head -n 1)"
+          if [[ "$xcode_version" != "27.3" ]]; then
+            echo "Expected pinned Xcode 27.3, found $xcode_version" >&2
+            exit 1
+          fi
+          sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+          if [[ "$sdk_version" != "27.3" ]]; then
+            echo "Expected pinned macOS SDK 27.3, found $sdk_version" >&2
+            exit 1
+          fi
+          printf 'macOS SDK %s\n' "$sdk_version"
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          rustup target add aarch64-apple-darwin --toolchain 1.98.1
+          rustc --version --verbose
+          cargo --version
+          printf 'xcode=%s\nsdk=%s\nrust=%s\n' \
+            "$xcode_version" "$sdk_version" "$(rustc --version | awk '{print $2}')" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Check out pinned TinyASR source
+        id: upstream_checkout
+        env:
+          TINYASR_COMMIT: 39021c5372df3d311c9968583c60331e03ab097b
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tinyasr-source"
+          git -C "$RUNNER_TEMP/tinyasr-source" init --object-format=sha1
+          git -C "$RUNNER_TEMP/tinyasr-source" remote add origin https://github.com/dkaraush/tinyasr.git
+          git -C "$RUNNER_TEMP/tinyasr-source" fetch --depth 1 origin "$TINYASR_COMMIT"
+          git -C "$RUNNER_TEMP/tinyasr-source" checkout --detach FETCH_HEAD
+          python3 scripts/check_upstream_lock.py --source-dir "$RUNNER_TEMP/tinyasr-source"
+
+      - name: Build and inspect native candidate
+        id: candidate
+        run: bash scripts/build_macos_candidate.sh "$RUNNER_TEMP/tinyasr-source"
+
+      - name: Provision pinned native smoke inputs
+        id: fixture
+        run: |
+          python3 scripts/provision_native_smoke_fixture.py \
+            --source-dir "$RUNNER_TEMP/tinyasr-source" \
+            --output-dir "$RUNNER_TEMP/tinyasr-smoke"
+
+      - name: Run package and macOS native inference tests
+        id: runtime_tests
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
+        run: flutter test --reporter expanded
+
+      - name: Build and run clean macOS consumer without Cargo
+        id: consumer
+        env:
+          TINYASR_SMOKE_DIR: ${{ runner.temp }}/tinyasr-smoke
+        run: python3 scripts/test_clean_macos_consumer.py
+
+      - name: Test candidate provenance package verifier
+        id: package_tests
+        run: python3 scripts/test_package_runtime_candidate.py
+
+      - name: Package immutable macOS arm64 candidate
+        id: candidate_package
+        env:
+          ARTIFACT_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-macos-arm64
+        run: |
+          python3 scripts/package_runtime_candidate.py package \
+            --artifact native/artifacts/macos-arm64/libtinyasr.dylib \
+            --source-bundle native/artifacts/macos-arm64/tinyasr-corresponding-source.zip \
+            --artifact-id "$ARTIFACT_ID" \
+            --platform macos \
+            --triple aarch64-apple-darwin \
+            --toolchain-name 'Rust + Apple Clang + macOS SDK' \
+            --toolchain-version 'Rust ${{ steps.toolchain.outputs.rust }}; Xcode ${{ steps.toolchain.outputs.xcode }}; macOS SDK ${{ steps.toolchain.outputs.sdk }}' \
+            --toolchain-sdk 'GitHub xcode-27 arm64 runner; macOS arm64' \
+            --recipe scripts/build_macos_candidate.sh \
+            --flag 'cargo build --offline --locked --target aarch64-apple-darwin --release --features c-api' \
+            --flag 'clang -dynamiclib -force_load libtinyasr.a -install_name @rpath/libtinyasr.dylib' \
+            --configuration 'release; c-api; macOS arm64' \
+            --output "$RUNNER_TEMP/runtime-candidate-macos-arm64.zip"
+
+      - name: Verify packaged macOS runtime candidate
+        id: candidate_verify
+        run: |
+          python3 scripts/package_runtime_candidate.py verify \
+            "$RUNNER_TEMP/runtime-candidate-macos-arm64.zip" \
+            --expected-platform macos \
+            --expected-triple aarch64-apple-darwin
+
+      - name: Upload immutable macOS runtime candidate
+        id: candidate_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-macos-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/runtime-candidate-macos-arm64.zip
+            ${{ runner.temp }}/runtime-candidate-macos-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check patch whitespace
+        id: diff_check
+        run: git diff --check
+
+      - name: Write macOS evidence summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          UPSTREAM_CHECKOUT: ${{ steps.upstream_checkout.outcome }}
+          CANDIDATE: ${{ steps.candidate.outcome }}
+          FIXTURE: ${{ steps.fixture.outcome }}
+          RUNTIME_TESTS: ${{ steps.runtime_tests.outcome }}
+          CONSUMER: ${{ steps.consumer.outcome }}
+          PACKAGE_TESTS: ${{ steps.package_tests.outcome }}
+          CANDIDATE_PACKAGE: ${{ steps.candidate_package.outcome }}
+          CANDIDATE_VERIFY: ${{ steps.candidate_verify.outcome }}
+          CANDIDATE_UPLOAD: ${{ steps.candidate_upload.outcome }}
+          DIFF_CHECK: ${{ steps.diff_check.outcome }}
+        run: |
+          mkdir -p ci-evidence
+          {
+            printf 'Workflow: %s\nRun: %s/%s (attempt %s)\n' \
+              "$GITHUB_WORKFLOW" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+            printf 'Runner: GitHub xcode-27 arm64; Flutter 3.47.9 / Dart 3.13.7; Rust 1.98.1\n'
+            printf 'Xcode: %s; macOS SDK: %s; TinyASR API 10\n' \
+              '${{ steps.toolchain.outputs.xcode }}' '${{ steps.toolchain.outputs.sdk }}'
+            printf 'Job status: %s\nToolchain: %s\nPinned upstream checkout: %s\nCandidate build: %s\nSmoke fixture: %s\nPackage and native inference tests: %s\nCargo-free clean consumer: %s\nCandidate verifier tests: %s\nCandidate package: %s\nCandidate verification: %s\nCandidate upload: %s\nDiff check: %s\n' \
+              "$JOB_STATUS" "$TOOLCHAIN" "$UPSTREAM_CHECKOUT" "$CANDIDATE" "$FIXTURE" \
+              "$RUNTIME_TESTS" "$CONSUMER" "$PACKAGE_TESTS" "$CANDIDATE_PACKAGE" \
+              "$CANDIDATE_VERIFY" "$CANDIDATE_UPLOAD" "$DIFF_CHECK"
+          } > ci-evidence/macos-summary.txt
+          cat ci-evidence/macos-summary.txt
+
+      - name: Upload safe macOS evidence summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/macos-summary.txt
+          if-no-files-found: warn
+          retention-days: 7
+
   web_runtime_candidate:
     name: WebAssembly candidate and clean browser consumers
     runs-on: ubuntu-24.04
