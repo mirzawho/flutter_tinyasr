@@ -10,6 +10,7 @@ import io
 import json
 import math
 import os
+import platform
 import pathlib
 import signal
 import shutil
@@ -25,6 +26,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SMOKE = ROOT / "integration_test/web/runtime_smoke.dart"
+BENCHMARK = ROOT / "integration_test/web/benchmark_smoke.dart"
 FAULT_WORKER = ROOT / "integration_test/web/fault_worker.js"
 CONSUMER_LOCK = ROOT / "scripts/fixtures/web_consumer/pubspec.lock"
 EXPECTED_FIXTURES = {
@@ -104,6 +106,7 @@ def prepare_consumer(
     *,
     flutter: str,
     env: dict[str, str],
+    entry_point: pathlib.Path = SMOKE,
 ) -> None:
     run(
         [
@@ -132,7 +135,7 @@ def prepare_consumer(
     if "path: ../package\n      relative: true" not in lock_text:
         raise RuntimeError("pinned Web consumer lock does not bind the sibling package path")
     shutil.copyfile(CONSUMER_LOCK, consumer / "pubspec.lock")
-    (consumer / "lib/main.dart").write_bytes(SMOKE.read_bytes())
+    (consumer / "lib/main.dart").write_bytes(entry_point.read_bytes())
     smoke_assets = consumer / "web/tinyasr-smoke"
     smoke_assets.mkdir(parents=True)
     (smoke_assets / "fault_worker.js").write_bytes(FAULT_WORKER.read_bytes())
@@ -238,6 +241,28 @@ def provision_fixtures(
         (consumer / "web/tinyasr-smoke" / pcm_name).write_bytes(pcm_bytes)
 
 
+def verify_served_fixtures(served: pathlib.Path, base: str) -> None:
+    audio_root = ROOT / "test/fixtures/audio"
+    audio_manifest = json.loads(
+        (audio_root / "manifest.json").read_text(encoding="utf-8")
+    )
+    expected_names = set(EXPECTED_FIXTURES)
+    expected_names.add("fault_worker.js")
+    expected_names.update(
+        fixture["file"]
+        for fixture in audio_manifest["fixtures"] + audio_manifest["rejectionFixtures"]
+    )
+    expected_names.update(("fleurs_en_f32le.pcm", "fleurs_fa_f32le.pcm"))
+    root = served if base == "/" else served / base.strip("/")
+    fixture_root = root / "tinyasr-smoke"
+    missing = sorted(name for name in expected_names if not (fixture_root / name).is_file())
+    if missing:
+        raise RuntimeError(
+            "clean-consumer build omitted provisioned browser fixture(s): "
+            + ", ".join(missing)
+        )
+
+
 def build_and_check(
     consumer: pathlib.Path,
     served: pathlib.Path,
@@ -247,6 +272,8 @@ def build_and_check(
     *,
     flutter: str,
     env: dict[str, str],
+    sdk_commit: str,
+    flutter_info: dict[str, object],
 ) -> None:
     command = [
         flutter,
@@ -263,6 +290,10 @@ def build_and_check(
         [
             "--target=lib/main.dart",
             f"--dart-define=WEB_SMOKE_BACKEND={backend}",
+            f"--dart-define=WEB_BENCHMARK_SDK_COMMIT={sdk_commit}",
+            f"--dart-define=WEB_BENCHMARK_FLUTTER_VERSION={flutter_info.get('frameworkVersion', 'unknown')}",
+            f"--dart-define=WEB_BENCHMARK_DART_VERSION={flutter_info.get('dartSdkVersion', 'unknown')}",
+            f"--dart-define=WEB_BENCHMARK_FLUTTER_REVISION={flutter_info.get('frameworkRevision', 'unknown')}",
             "--pwa-strategy=none",
         ]
     )
@@ -326,6 +357,7 @@ def build_and_check(
 
 class WebHandler(http.server.SimpleHTTPRequestHandler):
     requests: list[str] = []
+    not_found: list[str] = []
     asset_base = "/"
 
     def copyfile(self, source, outputfile) -> None:
@@ -359,6 +391,11 @@ class WebHandler(http.server.SimpleHTTPRequestHandler):
         )
         super().end_headers()
 
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        if code == 404:
+            self.not_found.append(self.path.split("?", 1)[0])
+        super().send_error(code, message, explain)
+
     def log_message(self, format: str, *args: object) -> None:
         self.requests.append(self.path.split("?", 1)[0])
 
@@ -371,7 +408,7 @@ def run_browser_smoke(
     *,
     env: dict[str, str],
     node: str,
-) -> None:
+) -> dict[str, object]:
     chrome = os.environ.get("CHROME_BIN") or shutil.which(
         "google-chrome", path=env.get("PATH")
     )
@@ -420,11 +457,24 @@ def run_browser_smoke(
                     start_new_session=True,
                 )
                 try:
-                    run(
+                    result = subprocess.run(
                         [node, str(ROOT / "scripts/wait_for_web_smoke.mjs"), str(profile), backend],
                         env=env,
+                        check=True,
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
                     )
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    evidence = json.loads(result.stdout)
+                    evidence["http404Requests"] = sorted(set(WebHandler.not_found))
+                    print(json.dumps(evidence, indent=2), flush=True)
+                except subprocess.CalledProcessError as error:
+                    if isinstance(error.stdout, str):
+                        print(error.stdout, end="", flush=True)
+                    if chrome_log.is_file():
+                        print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
+                    raise
+                except subprocess.TimeoutExpired:
                     if chrome_log.is_file():
                         print(chrome_log.read_text(encoding="utf-8", errors="replace"), flush=True)
                     raise
@@ -454,6 +504,25 @@ def run_browser_smoke(
     expected_wasm = f"{base}assets/packages/flutter_tinyasr/web/runtime/tinyasr.wasm"
     if expected_worker not in WebHandler.requests or expected_wasm not in WebHandler.requests:
         raise RuntimeError("browser did not load both packaged runtime assets under the application base")
+    expected_negative_404s = {
+        f"{base}tinyasr-smoke/missing_worker.js",
+        f"{base}tinyasr-smoke/missing.wasm",
+    }
+    unexpected_fixture_404s = [
+        path
+        for path in WebHandler.not_found
+        if (
+            path.startswith(f"{base}tinyasr-smoke/")
+            and path not in expected_negative_404s
+        )
+        or path.startswith(f"{base}assets/packages/flutter_tinyasr/")
+    ]
+    if unexpected_fixture_404s:
+        raise RuntimeError(
+            "browser requested missing provisioned smoke fixture(s): "
+            + ", ".join(sorted(set(unexpected_fixture_404s)))
+        )
+    return evidence
 
 
 def main() -> int:
@@ -461,7 +530,22 @@ def main() -> int:
     parser.add_argument("--build-only", action="store_true", help="build all consumer/backend/base combinations without browser fixtures")
     parser.add_argument("--fixture-dir", default=os.environ.get("TINYASR_WEB_SMOKE_FIXTURE_DIR", "/private/tmp/flutter_tinyasr_native_smoke"))
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--benchmark-output",
+        type=pathlib.Path,
+        help="run release-mode JavaScript and Dart-Wasm inference benchmarks and save raw results",
+    )
+    parser.add_argument(
+        "--benchmark-build-only",
+        action="store_true",
+        help="compile the browser benchmark entry point for JavaScript and Dart-Wasm without running fixtures",
+    )
     args = parser.parse_args()
+    if args.benchmark_output is not None and args.build_only:
+        parser.error("--benchmark-output cannot be combined with --build-only")
+    if args.benchmark_output is not None and args.benchmark_build_only:
+        parser.error("--benchmark-output cannot be combined with --benchmark-build-only")
+    benchmark_mode = args.benchmark_output is not None or args.benchmark_build_only
 
     flutter = shutil.which("flutter")
     if flutter is None:
@@ -475,6 +559,19 @@ def main() -> int:
         parser.error("Cargo must be absent from the clean Web consumer PATH")
     print("Web consumer Cargo lookup: unavailable (not in PATH)", flush=True)
 
+    sdk_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    flutter_info = json.loads(
+        subprocess.check_output([flutter, "--version", "--machine"], text=True, env=consumer_env)
+    )
+    if args.benchmark_output is not None:
+        dirty = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=ROOT, text=True
+        ).strip()
+        if dirty:
+            parser.error("browser benchmark reports require a clean checkout at the recorded SDK commit")
+
     with tempfile.TemporaryDirectory(prefix="flutter_tinyasr_web_consumer_") as temporary:
         temp = pathlib.Path(temporary)
         package = temp / "package"
@@ -482,8 +579,14 @@ def main() -> int:
         served = temp / "served"
         package.mkdir()
         export_candidate_package(package)
-        prepare_consumer(consumer, package, flutter=flutter, env=consumer_env)
-        if not args.build_only:
+        prepare_consumer(
+            consumer,
+            package,
+            flutter=flutter,
+            env=consumer_env,
+            entry_point=BENCHMARK if benchmark_mode else SMOKE,
+        )
+        if not args.build_only and not args.benchmark_build_only:
             provision_fixtures(consumer, pathlib.Path(args.fixture_dir))
         run(
             [flutter, "pub", "get", "--enforce-lockfile"],
@@ -497,6 +600,12 @@ def main() -> int:
             ("JavaScript", False, "/nested/"),
             ("Dart-Wasm", True, "/nested/"),
         ]
+        if benchmark_mode:
+            combinations = [
+                ("JavaScript", False, "/"),
+                ("Dart-Wasm", True, "/"),
+            ]
+        benchmark_results: list[dict[str, object]] = []
         for index, (backend, wasm, base) in enumerate(combinations):
             build_and_check(
                 consumer,
@@ -506,10 +615,14 @@ def main() -> int:
                 wasm,
                 flutter=flutter,
                 env=consumer_env,
+                sdk_commit=sdk_commit,
+                flutter_info=flutter_info,
             )
-            if not args.build_only:
+            if not args.build_only and not args.benchmark_build_only:
                 WebHandler.requests = []
-                run_browser_smoke(
+                WebHandler.not_found = []
+                verify_served_fixtures(served, base)
+                evidence = run_browser_smoke(
                     served,
                     backend,
                     base,
@@ -517,6 +630,37 @@ def main() -> int:
                     env=consumer_env,
                     node=node,
                 )
+                if args.benchmark_output is not None:
+                    report = evidence.get("benchmark")
+                    if not isinstance(report, dict):
+                        raise RuntimeError(f"{backend} browser run did not return benchmark data")
+                    report["harness"] = {
+                        "http404Requests": evidence.get("http404Requests", [])
+                    }
+                    benchmark_results.append(report)
+    if args.benchmark_output is not None:
+        output = args.benchmark_output.resolve()
+        if output.exists():
+            raise FileExistsError(f"refusing to overwrite browser benchmark report: {output}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "sdkCommit": sdk_commit,
+                    "host": {
+                        "platform": platform.platform(),
+                        "architecture": platform.machine(),
+                    },
+                    "runs": benchmark_results,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"Browser benchmark results saved to {output}")
     print("Clean Web consumer package asset validation passed.")
     return 0
 

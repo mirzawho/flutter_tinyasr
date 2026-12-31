@@ -57,7 +57,7 @@ async function main() {
   await send('Page.enable');
   while (Date.now() < deadline) {
     const result = await send('Runtime.evaluate', {
-      expression: `({status:document.documentElement?.getAttribute('data-tinyasr-smoke'),body:document.body?.innerText})`,
+      expression: `({status:document.documentElement?.getAttribute('data-tinyasr-smoke'),body:document.body?.innerText,benchmark:document.documentElement?.getAttribute('data-tinyasr-benchmark')})`,
       returnByValue: true,
     });
     const pageState = result.result.value;
@@ -66,9 +66,18 @@ async function main() {
       const status = pageState.status === 'pass' && exceptions.length > 0
         ? 'fail'
         : pageState.status;
-      console.log(JSON.stringify({ backend, status, evidence: pageState.body, exceptions }, null, 2));
+      let benchmark = null;
+      if (pageState.benchmark) {
+        try {
+          benchmark = JSON.parse(pageState.benchmark);
+        } catch (error) {
+          exceptions.push(`Benchmark report JSON was invalid: ${String(error)}`);
+        }
+      }
+      const finalStatus = exceptions.length > 0 ? 'fail' : status;
+      console.log(JSON.stringify({ backend, status: finalStatus, evidence: pageState.body, benchmark, exceptions }, null, 2));
       socket.close();
-      return status === 'pass' ? 0 : 1;
+      return finalStatus === 'pass' ? 0 : 1;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

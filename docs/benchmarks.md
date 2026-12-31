@@ -73,6 +73,37 @@ it is not rendered Flutter frame or raster timing. A zero-sample series means
 the workload ended before the first probe tick. It does not establish UI frame
 smoothness.
 
+## Browser JavaScript and Dart-Wasm run
+
+Use the same pinned fixture directory as the clean-consumer smoke. The checkout
+must be clean so the report's SDK commit identifies the exact package source.
+The command builds a fresh path-dependent Flutter consumer, removes Rust tools
+from its PATH, and runs release-mode browser inference once with normal
+JavaScript and once with Dart-Wasm:
+
+```sh
+python3 scripts/test_clean_web_consumer.py \
+  --fixture-dir /tmp/flutter_tinyasr_native_smoke \
+  --benchmark-output docs/benchmark-results-web.json
+```
+
+The benchmark output path is create-only; choose a new path for another run.
+`--benchmark-build-only` compiles this entry point for both backends without
+fixture provisioning or inference. The ordinary clean-consumer command still
+runs the broader smoke at `/` and `/nested/`.
+
+Each browser run records five equivalent file samples with monitoring disabled
+and five with the default one-second monitoring stream, model load plus lazy
+runtime startup from an initially uninitialized state, explicit warmup,
+equivalent WAV/byte and PCM recognition, one real live stream, cancellation
+settlement, model counters, Wasm linear-memory snapshots, and a caller-isolate
+timer-drift series. Browser process RSS remains null. Reports contain hashes
+and immutable fixture/runtime provenance, never audio or transcript text.
+Before Chrome starts, the helper verifies that every external and checked-in
+fixture reached the served clean-consumer output. It records HTTP 404s and
+rejects missing fixture paths; only the runtime's intentional negative tests
+for `missing_worker.js` and `missing.wasm` may return 404.
+
 ## Provenance and interpretation
 
 Reports include the SDK commit, pinned TinyASR revision/API, upstream source
