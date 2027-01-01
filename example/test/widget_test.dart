@@ -73,6 +73,32 @@ void main() {
     },
   );
 
+  testWidgets('wide layouts use a labeled navigation rail', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const TinyAsrExampleApp());
+    await tester.pump();
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    final navigation = find.byType(NavigationRail);
+    for (final label in const ['File', 'Record', 'Live', 'Models']) {
+      expect(
+        find.descendant(of: navigation, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+
+    await tester.tap(
+      find.descendant(of: navigation, matching: find.text('Models')),
+    );
+    await tester.pump();
+    expect(find.text('Model library'), findsOneWidget);
+  });
+
   testWidgets(
     'advanced recognition stays explicit and exposes installed-model guidance',
     (tester) async {
