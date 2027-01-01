@@ -1193,7 +1193,6 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     final pages = [
       _RecognitionPage(
         mode: _RecognitionMode.file,
-        onModeChanged: (mode) => setState(() => _tab = mode.index),
         onShowDiagnostics: _showDiagnostics,
         model: _selectedModel,
         recognizers: _recognizers,
@@ -1231,7 +1230,6 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       ),
       _RecognitionPage(
         mode: _RecognitionMode.record,
-        onModeChanged: (mode) => setState(() => _tab = mode.index),
         onShowDiagnostics: _showDiagnostics,
         model: _selectedModel,
         recognizers: _recognizers,
@@ -1269,7 +1267,6 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       ),
       _RecognitionPage(
         mode: _RecognitionMode.live,
-        onModeChanged: (mode) => setState(() => _tab = mode.index),
         onShowDiagnostics: _showDiagnostics,
         model: _selectedModel,
         recognizers: _recognizers,

@@ -3,7 +3,6 @@ part of 'main.dart';
 class _RecognitionPage extends StatelessWidget {
   const _RecognitionPage({
     required this.mode,
-    required this.onModeChanged,
     required this.onShowDiagnostics,
     required this.model,
     required this.recognizers,
@@ -49,7 +48,6 @@ class _RecognitionPage extends StatelessWidget {
   });
 
   final _RecognitionMode mode;
-  final ValueChanged<_RecognitionMode> onModeChanged;
   final VoidCallback onShowDiagnostics;
   final AsrModel? model;
   final List<AsrModel> recognizers;
@@ -106,11 +104,6 @@ class _RecognitionPage extends StatelessWidget {
               onPressed: onShowDiagnostics,
               icon: const Icon(Icons.bug_report_outlined),
             ),
-            IconButton(
-              tooltip: 'Model library',
-              onPressed: onOpenModels,
-              icon: const Icon(Icons.library_music_outlined),
-            ),
           ],
         ),
         SliverPadding(
@@ -140,36 +133,6 @@ class _RecognitionPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              SegmentedButton<_RecognitionMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: _RecognitionMode.file,
-                    icon: Icon(Icons.audio_file_outlined),
-                    label: Text('File'),
-                  ),
-                  ButtonSegment(
-                    value: _RecognitionMode.record,
-                    icon: Icon(Icons.mic_none),
-                    label: Text('Record'),
-                  ),
-                  ButtonSegment(
-                    value: _RecognitionMode.live,
-                    icon: Icon(Icons.graphic_eq),
-                    label: Text('Live'),
-                  ),
-                ],
-                selected: {mode},
-                onSelectionChanged:
-                    isLive ||
-                        isRecording ||
-                        recordingStopping ||
-                        microphoneStarting ||
-                        isLiveFinishing
-                    ? null
-                    : (selection) => onModeChanged(selection.first),
-                showSelectedIcon: false,
-              ),
-              const SizedBox(height: 16),
               _modelChooser(context),
               const SizedBox(height: 16),
               if (mode == _RecognitionMode.file) _fileControls(context),

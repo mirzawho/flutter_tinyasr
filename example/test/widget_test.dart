@@ -28,36 +28,50 @@ Future<void> _scrollIntoListViewport(
 }
 
 void main() {
-  testWidgets('offers the three recognition modes and model library', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const TinyAsrExampleApp());
-    await tester.pump();
+  testWidgets(
+    'one navigation bar offers the three workflows and model library',
+    (tester) async {
+      await tester.pumpWidget(const TinyAsrExampleApp());
+      await tester.pump();
 
-    expect(find.text('TinyASR'), findsOneWidget);
-    expect(find.text('Transcribe a WAV file'), findsOneWidget);
-    expect(find.text('Choose audio file'), findsOneWidget);
-    expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
-    expect(find.text('File'), findsWidgets);
-    expect(find.text('Record'), findsWidgets);
-    expect(find.text('Live'), findsWidgets);
+      expect(find.text('TinyASR'), findsOneWidget);
+      expect(find.text('Transcribe a WAV file'), findsOneWidget);
+      expect(find.text('Choose audio file'), findsOneWidget);
+      expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
+      expect(find.byTooltip('Model library'), findsNothing);
 
-    await tester.tap(find.text('Record').first);
-    await tester.pump();
-    expect(find.text('Record, then transcribe'), findsOneWidget);
+      final navigation = find.byType(NavigationBar);
+      expect(navigation, findsOneWidget);
+      expect(find.byType(SegmentedButton), findsNothing);
+      for (final label in const ['File', 'Record', 'Live', 'Models']) {
+        expect(
+          find.descendant(of: navigation, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
 
-    await tester.tap(find.text('Live').first);
-    await tester.pump();
-    expect(find.text('Live transcription'), findsOneWidget);
-    expect(find.text('Start live'), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: navigation, matching: find.text('Record')),
+      );
+      await tester.pump();
+      expect(find.text('Record, then transcribe'), findsOneWidget);
 
-    await tester.tap(find.text('Models').last);
-    await tester.pump();
-    expect(find.text('Model library'), findsOneWidget);
-    expect(find.text('Choose and manage models'), findsOneWidget);
-    expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
-  });
+      await tester.tap(
+        find.descendant(of: navigation, matching: find.text('Live')),
+      );
+      await tester.pump();
+      expect(find.text('Live transcription'), findsOneWidget);
+      expect(find.text('Start live'), findsOneWidget);
 
+      await tester.tap(
+        find.descendant(of: navigation, matching: find.text('Models')),
+      );
+      await tester.pump();
+      expect(find.text('Model library'), findsOneWidget);
+      expect(find.text('Choose and manage models'), findsOneWidget);
+      expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
+    },
+  );
   testWidgets(
     'diagnostic monitoring and log capture are opt-in and stoppable',
     (tester) async {
