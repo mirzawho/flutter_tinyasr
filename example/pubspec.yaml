@@ -1,5 +1,5 @@
 name: flutter_tinyasr_example
-description: Mobile-first Flutter TinyASR model and transcription test app.
+description: Cross-platform Flutter TinyASR model and transcription reference app.
 publish_to: none
 version: 1.0.0+1
 
@@ -10,6 +10,8 @@ dependencies:
   cross_file: ^0.4.1
   cross_file_platform_interface: ^1.2.0
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   flutter_tinyasr:
     path: ..
