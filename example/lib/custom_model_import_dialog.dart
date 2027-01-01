@@ -105,9 +105,10 @@ class _CustomModelImportDialogState extends State<_CustomModelImportDialog> {
               _field(
                 _id,
                 'Stable model ID',
-                validator: (v) => isCustomModelId(v ?? '')
-                    ? null
-                    : 'Use 1 to 128 letters, digits, dot, underscore or hyphen.',
+                validator: (v) {
+                  if (isCustomModelId(v ?? '')) return null;
+                  return 'Enter an ID with 1 to 128 letters, digits, dots, underscores, or hyphens.';
+                },
               ),
               _field(
                 _revision,
