@@ -17,6 +17,7 @@ class _ModelLibraryPage extends StatefulWidget {
     required this.busyModelId,
     required this.onRefresh,
     required this.onDownload,
+    required this.onImportCustom,
     required this.onCancelDownload,
     required this.onSelect,
     required this.onWarmup,
@@ -39,6 +40,7 @@ class _ModelLibraryPage extends StatefulWidget {
   final String? busyModelId;
   final Future<void> Function() onRefresh;
   final Future<void> Function(AsrModel) onDownload;
+  final Future<void> Function(CustomModelImportRequest) onImportCustom;
   final ValueChanged<String> onCancelDownload;
   final ValueChanged<AsrModel> onSelect;
   final Future<void> Function(AsrModel) onWarmup;
@@ -61,7 +63,15 @@ class _ModelLibraryPageState extends State<_ModelLibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.catalog.where(_matches).toList(growable: false);
+    final catalogIds = widget.catalog.map((model) => model.id).toSet();
+    final entries = [
+      ...widget.catalog,
+      ...widget.installed.where(
+        (model) =>
+            model.sourceKind == ModelSourceKind.customUrl &&
+            !catalogIds.contains(model.id),
+      ),
+    ].where(_matches).toList(growable: false);
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
       child: CustomScrollView(
@@ -97,6 +107,14 @@ class _ModelLibraryPageState extends State<_ModelLibraryPage> {
                   'The catalog is read from the bundled SDK index. Nothing downloads until you press Download.',
                 ),
                 const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: widget.working ? null : _importCustom,
+                    icon: const Icon(Icons.link),
+                    label: const Text('Import custom HTTPS model'),
+                  ),
+                ),
                 if (widget.loading) const LinearProgressIndicator(),
                 if (widget.error != null) ...[
                   const SizedBox(height: 12),
@@ -159,7 +177,7 @@ class _ModelLibraryPageState extends State<_ModelLibraryPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '${entries.length} catalog entries · ${widget.installed.length} installed',
+                  '${entries.length} models shown | ${widget.installed.length} installed',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -196,6 +214,11 @@ class _ModelLibraryPageState extends State<_ModelLibraryPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _importCustom() async {
+    final request = await showCustomModelImportDialog(context);
+    if (request != null && mounted) await widget.onImportCustom(request);
   }
 
   bool _matches(AsrModel model) {
@@ -301,6 +324,11 @@ class _CatalogModelCard extends StatelessWidget {
                                 ? Icons.downloading
                                 : Icons.cloud_download_outlined,
                           ),
+                          if (model.sourceKind == ModelSourceKind.customUrl)
+                            const _StatePill(
+                              label: 'Custom HTTPS',
+                              icon: Icons.link,
+                            ),
                           if (selected)
                             const _StatePill(
                               label: 'Selected',

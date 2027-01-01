@@ -23,6 +23,14 @@ CI output, or public diagnostics. The in-app report intentionally omits content.
   inference recognizer. Removing one model must preserve shared files used by
   another installed model.
 
+## Custom HTTPS model import
+
+- [ ] Open **Models** and confirm no custom source is fetched before the form is submitted.
+- [ ] Import a maintainer-approved recognizer with its matching VAD, immutable revision, and independently verified SHA-256 values. Confirm actual download progress, installation, and an error/retry path.
+- [ ] Try an HTTP URL, URL with embedded credentials, malformed digest, and invalid ID. Confirm validation blocks submission.
+- [ ] Select the imported model, enter its documented language code, and transcribe a licensed supported fixture. Confirm no language is guessed from missing catalog metadata.
+- [ ] Remove the model after unloading it. Confirm source files outside SDK-managed storage are unaffected.
+
 ## File transcription
 
 - [ ] Choose a tester-provided English WAV and Persian WAV supported by the SDK

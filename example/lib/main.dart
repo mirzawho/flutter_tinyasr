@@ -7,6 +7,7 @@ import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 import 'package:record/record.dart';
 
 import 'audio_picker.dart';
+import 'custom_model_import_dialog.dart';
 
 part 'recognition_page.dart';
 part 'model_library_page.dart';
@@ -35,6 +36,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
   List<AsrModel> _installed = const [];
   String? _selectedModelId;
   String _language = '';
+  final Map<String, String> _customLanguageByModelId = {};
   bool _automaticLanguage = false;
   String? _languageModelId;
   String? _paragraphModelId;
@@ -168,7 +170,17 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
           _selectedModelId = _recognizers.isEmpty
               ? null
               : _recognizers.first.id;
-          _language = _selectedModel?.languages.firstOrNull ?? '';
+          final selected = _selectedModel;
+          _language =
+              selected?.languages.firstOrNull ??
+              _customLanguageByModelId[selected?.id] ??
+              '';
+          if (selected?.languages.isEmpty == true) {
+            _automaticLanguage = false;
+          }
+        } else if (_selectedModel!.languages.isEmpty &&
+            _selectedModel!.sourceKind == ModelSourceKind.customUrl) {
+          _language = _customLanguageByModelId[_selectedModelId] ?? '';
         } else if (!_selectedModel!.languages.contains(_language)) {
           _language = _selectedModel!.languages.firstOrNull ?? '';
         }
@@ -186,6 +198,49 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _catalogError = _friendlyError(error);
         _catalogLoading = false;
       });
+    }
+  }
+
+  Future<void> _importCustomModel(CustomModelImportRequest request) async {
+    if (_downloadTokens.containsKey(request.id)) return;
+    final token = CancellationToken();
+    setState(() {
+      _downloads.remove(request.id);
+      _modelErrors.remove(request.id);
+      _downloadTokens[request.id] = token;
+    });
+    try {
+      await _asr.model.downloadFromUrl(
+        request.modelUri,
+        id: request.id,
+        sha256: request.modelSha256,
+        revision: request.revision,
+        vadUri: request.vadUri,
+        vadSha256: request.vadSha256,
+        cancellation: token,
+        onProgress: (progress) {
+          if (!mounted || token.isCancelled) return;
+          setState(() => _downloads[request.id] = progress);
+        },
+      );
+      _recordDiagnostic('Custom model ${request.id}: imported');
+      await _refreshModels();
+    } on Object catch (error) {
+      final cancelled = token.isCancelled;
+      _recordDiagnostic(
+        'Custom model ${request.id}: '
+        '${cancelled ? 'cancelled' : 'failed (${_errorCode(error)})'}',
+      );
+      if (!cancelled && mounted) {
+        setState(() => _modelErrors[request.id] = _friendlyError(error));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadTokens.remove(request.id);
+          _downloads.remove(request.id);
+        });
+      }
     }
   }
 
@@ -296,6 +351,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     });
     try {
       await _asr.model.remove(model.id);
+      _customLanguageByModelId.remove(model.id);
       _recordDiagnostic('Remove ${model.id}: completed');
       await _refreshModels();
       if (mounted) {
@@ -1149,6 +1205,16 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     });
   }
 
+  void _setLanguage(String value) {
+    setState(() {
+      _language = value;
+      final model = _selectedModel;
+      if (model?.sourceKind == ModelSourceKind.customUrl) {
+        _customLanguageByModelId[model!.id] = value;
+      }
+    });
+  }
+
   void _selectModel(AsrModel model) {
     if (_working ||
         _live ||
@@ -1161,7 +1227,11 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     }
     setState(() {
       _selectedModelId = model.id;
-      _language = model.languages.firstOrNull ?? '';
+      _language =
+          model.languages.firstOrNull ??
+          _customLanguageByModelId[model.id] ??
+          '';
+      if (model.languages.isEmpty) _automaticLanguage = false;
       _tab = _lastWorkflowTab;
     });
   }
@@ -1242,7 +1312,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         recognizers: _recognizers,
         language: _language,
         onModelChanged: _selectModel,
-        onLanguageChanged: (value) => setState(() => _language = value),
+        onLanguageChanged: _setLanguage,
         automaticLanguage: _automaticLanguage,
         onAutomaticLanguageChanged: (value) =>
             setState(() => _automaticLanguage = value),
@@ -1290,7 +1360,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         recognizers: _recognizers,
         language: _language,
         onModelChanged: _selectModel,
-        onLanguageChanged: (value) => setState(() => _language = value),
+        onLanguageChanged: _setLanguage,
         automaticLanguage: _automaticLanguage,
         onAutomaticLanguageChanged: (value) =>
             setState(() => _automaticLanguage = value),
@@ -1338,7 +1408,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         recognizers: _recognizers,
         language: _language,
         onModelChanged: _selectModel,
-        onLanguageChanged: (value) => setState(() => _language = value),
+        onLanguageChanged: _setLanguage,
         automaticLanguage: _automaticLanguage,
         onAutomaticLanguageChanged: (value) =>
             setState(() => _automaticLanguage = value),
@@ -1387,6 +1457,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         busyModelId: _busyModelId,
         onRefresh: _refreshModels,
         onDownload: _download,
+        onImportCustom: _importCustomModel,
         onCancelDownload: (id) => _downloadTokens[id]?.cancel(),
         onSelect: _selectModel,
         onWarmup: _warmup,

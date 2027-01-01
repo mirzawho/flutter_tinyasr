@@ -362,26 +362,41 @@ class _RecognitionPage extends StatelessWidget {
                     },
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: model?.languages.contains(language) == true
-                  ? language
-                  : model?.languages.firstOrNull,
-              decoration: const InputDecoration(
-                labelText: 'Language',
-                prefixIcon: Icon(Icons.translate),
-                border: OutlineInputBorder(),
+            if (model?.languages.isNotEmpty == true)
+              DropdownButtonFormField<String>(
+                initialValue: model?.languages.contains(language) == true
+                    ? language
+                    : model?.languages.firstOrNull,
+                decoration: const InputDecoration(
+                  labelText: 'Language',
+                  prefixIcon: Icon(Icons.translate),
+                  border: OutlineInputBorder(),
+                ),
+                items: model?.languages
+                    .map(
+                      (code) =>
+                          DropdownMenuItem(value: code, child: Text(code)),
+                    )
+                    .toList(growable: false),
+                onChanged: _controlsLocked
+                    ? null
+                    : (value) {
+                        if (value != null) onLanguageChanged(value);
+                      },
+              )
+            else
+              TextFormField(
+                key: ValueKey('custom-language-${model?.id}'),
+                initialValue: language,
+                enabled: !_controlsLocked,
+                decoration: const InputDecoration(
+                  labelText: 'Language code for custom model',
+                  hintText: 'For example, en or fa',
+                  prefixIcon: Icon(Icons.translate),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: onLanguageChanged,
               ),
-              items: model?.languages
-                  .map(
-                    (code) => DropdownMenuItem(value: code, child: Text(code)),
-                  )
-                  .toList(growable: false),
-              onChanged: _controlsLocked
-                  ? null
-                  : (value) {
-                      if (value != null) onLanguageChanged(value);
-                    },
-            ),
             if (model case final selected?) ...[
               const SizedBox(height: 8),
               Align(
