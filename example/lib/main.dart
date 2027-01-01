@@ -1473,11 +1473,9 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         useMaterial3: true,
         visualDensity: VisualDensity.standard,
       ),
-      home: Scaffold(
-        body: SafeArea(child: pages[_tab]),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (index) {
+      home: LayoutBuilder(
+        builder: (context, constraints) {
+          void selectTab(int index) {
             if (_working ||
                 _live ||
                 _recording ||
@@ -1495,30 +1493,77 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
               _tab = index;
             });
             if (index == 3) unawaited(_refreshModels());
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.audio_file_outlined),
-              selectedIcon: Icon(Icons.audio_file),
-              label: 'File',
+          }
+
+          final useRail = constraints.maxWidth >= 840;
+          return Scaffold(
+            body: SafeArea(
+              child: useRail
+                  ? Row(
+                      children: [
+                        NavigationRail(
+                          selectedIndex: _tab,
+                          labelType: NavigationRailLabelType.all,
+                          onDestinationSelected: selectTab,
+                          destinations: const [
+                            NavigationRailDestination(
+                              icon: Icon(Icons.audio_file_outlined),
+                              selectedIcon: Icon(Icons.audio_file),
+                              label: Text('File'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.mic_none),
+                              selectedIcon: Icon(Icons.mic),
+                              label: Text('Record'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.graphic_eq),
+                              selectedIcon: Icon(Icons.multitrack_audio),
+                              label: Text('Live'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.library_music_outlined),
+                              selectedIcon: Icon(Icons.library_music),
+                              label: Text('Models'),
+                            ),
+                          ],
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: pages[_tab]),
+                      ],
+                    )
+                  : pages[_tab],
             ),
-            NavigationDestination(
-              icon: Icon(Icons.mic_none),
-              selectedIcon: Icon(Icons.mic),
-              label: 'Record',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.graphic_eq),
-              selectedIcon: Icon(Icons.multitrack_audio),
-              label: 'Live',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.library_music_outlined),
-              selectedIcon: Icon(Icons.library_music),
-              label: 'Models',
-            ),
-          ],
-        ),
+            bottomNavigationBar: useRail
+                ? null
+                : NavigationBar(
+                    selectedIndex: _tab,
+                    onDestinationSelected: selectTab,
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.audio_file_outlined),
+                        selectedIcon: Icon(Icons.audio_file),
+                        label: 'File',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.mic_none),
+                        selectedIcon: Icon(Icons.mic),
+                        label: 'Record',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.graphic_eq),
+                        selectedIcon: Icon(Icons.multitrack_audio),
+                        label: 'Live',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.library_music_outlined),
+                        selectedIcon: Icon(Icons.library_music),
+                        label: 'Models',
+                      ),
+                    ],
+                  ),
+          );
+        },
       ),
     );
   }
