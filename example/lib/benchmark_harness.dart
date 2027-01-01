@@ -474,43 +474,45 @@ final class BenchmarkHarness {
         ),
       );
 
-      final liveWatch = Stopwatch()..start();
-      int? firstUpdateMicros;
-      await for (final update in asr.transcribe.stream(
-        config.livePcm(),
-        model: model,
-        language: config.language,
-      )) {
-        firstUpdateMicros ??= liveWatch.elapsedMicroseconds;
-        if (update.isFinal) {
-          series.add(
-            BenchmarkSeries(
-              name: 'live.firstUpdateAndFinalization',
-              samples: [
-                BenchmarkSample(
-                  iteration: 0,
-                  elapsedMicros: liveWatch.elapsedMicroseconds,
-                  audioMicros: update.metrics?.audioDuration.inMicroseconds,
-                  processingMicros:
-                      update.metrics?.processingDuration.inMicroseconds,
-                  inferenceMicros:
-                      update.metrics?.inferenceDuration?.inMicroseconds,
-                  realtimeFactor: update.metrics?.realtimeFactor,
-                  firstUpdateMicros: firstUpdateMicros,
-                ),
-              ],
-            ),
+      final liveSamples = <BenchmarkSample>[];
+      for (var iteration = 0; iteration < config.sampleCount; iteration++) {
+        final liveWatch = Stopwatch()..start();
+        int? firstUpdateMicros;
+        TranscriptUpdate? finalUpdate;
+        await for (final update in asr.transcribe.stream(
+          config.livePcm(),
+          model: model,
+          language: config.language,
+        )) {
+          firstUpdateMicros ??= liveWatch.elapsedMicroseconds;
+          if (update.isFinal) finalUpdate = update;
+        }
+        final completedUpdate = finalUpdate;
+        if (firstUpdateMicros == null || completedUpdate == null) {
+          throw StateError(
+            'Live benchmark ended without a final transcript update.',
           );
         }
-      }
-      if (firstUpdateMicros == null ||
-          series.every(
-            (item) => item.name != 'live.firstUpdateAndFinalization',
-          )) {
-        throw StateError(
-          'Live benchmark ended without a final transcript update.',
+        liveSamples.add(
+          BenchmarkSample(
+            iteration: iteration,
+            elapsedMicros: liveWatch.elapsedMicroseconds,
+            audioMicros: completedUpdate.metrics?.audioDuration.inMicroseconds,
+            processingMicros:
+                completedUpdate.metrics?.processingDuration.inMicroseconds,
+            inferenceMicros:
+                completedUpdate.metrics?.inferenceDuration?.inMicroseconds,
+            realtimeFactor: completedUpdate.metrics?.realtimeFactor,
+            firstUpdateMicros: firstUpdateMicros,
+          ),
         );
       }
+      series.add(
+        BenchmarkSeries(
+          name: 'live.firstUpdateAndFinalization',
+          samples: liveSamples,
+        ),
+      );
 
       Map<String, Object?>? resourcesAfterLongRecording;
       if (config.longRecordingRepeats > 0) {
@@ -554,53 +556,54 @@ final class BenchmarkHarness {
         );
       }
 
-      final fastLiveWatch = Stopwatch()..start();
-      int? fastFirstUpdateMicros;
-      TranscriptUpdate? fastFinalUpdate;
-      String? fastLiveErrorCode;
-      try {
-        await for (final update in asr.transcribe.stream(
-          config.fastLivePcm(),
-          model: model,
-          language: config.language,
-        )) {
-          fastFirstUpdateMicros ??= fastLiveWatch.elapsedMicroseconds;
-          if (update.isFinal) fastFinalUpdate = update;
+      final fastLiveSamples = <BenchmarkSample>[];
+      Map<String, Object?>? resourcesAfterFastProducer;
+      for (var iteration = 0; iteration < config.sampleCount; iteration++) {
+        final fastLiveWatch = Stopwatch()..start();
+        int? fastFirstUpdateMicros;
+        TranscriptUpdate? fastFinalUpdate;
+        String? fastLiveErrorCode;
+        try {
+          await for (final update in asr.transcribe.stream(
+            config.fastLivePcm(),
+            model: model,
+            language: config.language,
+          )) {
+            fastFirstUpdateMicros ??= fastLiveWatch.elapsedMicroseconds;
+            if (update.isFinal) fastFinalUpdate = update;
+          }
+        } on AsrException catch (error) {
+          if (error.code != AsrExceptionCode.bufferOverflow) rethrow;
+          fastLiveErrorCode = error.code.name;
         }
-      } on AsrException catch (error) {
-        if (error.code != AsrExceptionCode.bufferOverflow) rethrow;
-        fastLiveErrorCode = error.code.name;
+        final completedFastUpdate = fastFinalUpdate;
+        if (fastLiveErrorCode == null &&
+            (completedFastUpdate == null || fastFirstUpdateMicros == null)) {
+          throw StateError('Fast live benchmark ended without a final update.');
+        }
+        fastLiveSamples.add(
+          BenchmarkSample(
+            iteration: iteration,
+            elapsedMicros: fastLiveWatch.elapsedMicroseconds,
+            audioMicros:
+                completedFastUpdate?.metrics?.audioDuration.inMicroseconds,
+            processingMicros:
+                completedFastUpdate?.metrics?.processingDuration.inMicroseconds,
+            inferenceMicros:
+                completedFastUpdate?.metrics?.inferenceDuration?.inMicroseconds,
+            realtimeFactor: completedFastUpdate?.metrics?.realtimeFactor,
+            firstUpdateMicros: fastFirstUpdateMicros,
+            errorCode: fastLiveErrorCode,
+          ),
+        );
+        resourcesAfterFastProducer = _snapshotJson(
+          await asr.monitor.snapshot(),
+        );
       }
-      final completedFastUpdate = fastFinalUpdate;
-      if (fastLiveErrorCode == null &&
-          (completedFastUpdate == null || fastFirstUpdateMicros == null)) {
-        throw StateError('Fast live benchmark ended without a final update.');
-      }
-      final resourcesAfterFastProducer = _snapshotJson(
-        await asr.monitor.snapshot(),
-      );
       series.add(
         BenchmarkSeries(
           name: 'live.fastProducerRecognition',
-          samples: [
-            BenchmarkSample(
-              iteration: 0,
-              elapsedMicros: fastLiveWatch.elapsedMicroseconds,
-              audioMicros:
-                  completedFastUpdate?.metrics?.audioDuration.inMicroseconds,
-              processingMicros: completedFastUpdate
-                  ?.metrics
-                  ?.processingDuration
-                  .inMicroseconds,
-              inferenceMicros: completedFastUpdate
-                  ?.metrics
-                  ?.inferenceDuration
-                  ?.inMicroseconds,
-              realtimeFactor: completedFastUpdate?.metrics?.realtimeFactor,
-              firstUpdateMicros: fastFirstUpdateMicros,
-              errorCode: fastLiveErrorCode,
-            ),
-          ],
+          samples: fastLiveSamples,
         ),
       );
 
@@ -821,7 +824,9 @@ final class BenchmarkHarness {
         resourcesBefore: resourcesBefore,
         resourcesAfterModelLoad: resourcesAfterModelLoad,
         resourcesAfterLongRecording: resourcesAfterLongRecording,
-        resourcesAfterFastProducer: resourcesAfterFastProducer,
+        resourcesAfterFastProducer:
+            resourcesAfterFastProducer ??
+            _snapshotJson(await asr.monitor.snapshot()),
         resourcesAfterCancellation: resourcesAfterCancellation,
         resourcesAfterFailure: resourcesAfterFailure,
         resourcesAfter: {

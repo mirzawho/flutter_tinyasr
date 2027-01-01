@@ -29,6 +29,10 @@ python3 scripts/run_native_benchmarks.py \
 The runner refuses to replace an existing report. The live-chunk-bytes and
 live-interval-ms options set the 16 kHz mono s16le fixture chunk size and
 requested delay after each yield. Both are recorded as requested configuration.
+The configured sample count applies to file transcription, paced live
+first-update/finalization, and the fast unpaced producer workload. Every live
+trial gets a separate session and sample index; expected bufferOverflow
+outcomes remain individual samples rather than being dropped from the report.
 If the benchmark process fails, the runner writes a bounded failed-run JSON
 containing source/fixture hashes, process exit code and available cgroup
 context, without stderr or exception text. Fixture files and report output
