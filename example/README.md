@@ -1,12 +1,57 @@
-# Flutter TinyASR example
+# Flutter TinyASR test app
 
-This status-only app creates `FlutterASR()` and calls `runtime.info()`. It does
-not load models, download files, request microphone access or run recognition.
-The bootstrap reports `runtimeAvailable: false` until a platform runtime lands.
+This example exercises the public `FlutterASR` API with three separate
+workflows: selecting a WAV file, recording PCM16 then transcribing it, and
+streaming microphone PCM into the live transcription API. Its model library
+lists the SDK catalog without downloading models. A tester must choose Download
+before any model bytes are fetched.
 
-The generated project includes Android, iOS, macOS, Windows, Linux and Web
-targets. Platform scaffolding is present; no platform runtime support is claimed
-by this example.
+## Use the app
+
+1. Open **Models**, choose a recognizer and download it. Watch the real transfer,
+   verification and install phases. Auxiliary catalog entries are shown too.
+2. Select an installed recognizer and its catalog-provided language. Use **Load**
+   to warm it up if desired. Installed and loaded states are shown separately.
+3. In **File**, choose a WAV file (PCM16 or float32), then transcribe it.
+4. In **Record**, grant microphone access after pressing Start recording, stop,
+   then explicitly transcribe or discard the captured PCM16 audio.
+5. In **Live**, grant microphone access after pressing Start live. Speak and
+   observe transcript updates. **Stop and finalize** closes the input and waits
+   for the SDK's final update; **Cancel session** cancels without a final result.
+6. Return to **Models** to unload or remove an installed model. Removal asks for
+   confirmation and is disabled while the model is loaded or in use.
+7. Open the diagnostics icon for runtime capabilities, on-demand and live
+   monitoring, and opt-in SDK log capture. Process, device, model, task, and Wasm
+   values are labeled by scope; unsupported measurements stay unavailable.
+   Runtime inspection does not load a model or claim inference passed. Reports
+   omit audio, transcript content, and private source paths.
+
+Audio and transcript processing remain on the device. The example uses its
+recording plugin only in the example app; it is not an SDK-core dependency.
+Android declares `RECORD_AUDIO`. iOS explains microphone use in its permission
+prompt. If permission is denied, enable it in the operating system settings and
+try again. The app stops capture when it leaves the foreground.
+
+## Checks
+
+From this directory:
+
+```sh
+flutter pub get
+dart format --set-exit-if-changed lib test
+flutter analyze
+flutter test
+flutter build web
+flutter build web --wasm
+flutter build apk --debug --target-platform android-arm64
+flutter build ios --debug --no-codesign
+```
+
+These commands establish compilation and local test results only. Record actual
+simulator/emulator and physical-device observations separately. A simulator
+does not establish Android or iPhone device acceptance.
+
+See [TESTING.md](TESTING.md) for the manual device acceptance checklist.
 
 ## Optional context and paragraph formatting
 
