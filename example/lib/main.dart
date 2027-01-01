@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tinyasr/flutter_tinyasr.dart';
 import 'package:record/record.dart';
@@ -18,7 +19,9 @@ part 'diagnostics_sheet.dart';
 void main() => runApp(const TinyAsrExampleApp());
 
 class TinyAsrExampleApp extends StatefulWidget {
-  const TinyAsrExampleApp({super.key});
+  const TinyAsrExampleApp({super.key, this.locale});
+
+  final Locale? locale;
 
   @override
   State<TinyAsrExampleApp> createState() => _TinyAsrExampleAppState();
@@ -1467,6 +1470,9 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     ];
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      locale: widget.locale,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [Locale('en'), Locale('fa')],
       title: 'Flutter TinyASR',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff176f67)),
