@@ -88,12 +88,25 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
+    final exportFinder = find.byType(PopupMenuButton<String>);
+    expect(exportFinder, findsOneWidget);
+    final exportMenu = tester.widget<PopupMenuButton<String>>(exportFinder);
+    expect(exportMenu.enabled, isFalse);
+    final entries = exportMenu
+        .itemBuilder(tester.element(exportFinder))
+        .whereType<PopupMenuItem<String>>()
+        .map((item) => item.value)
+        .toList();
     expect(
-      tester
-          .widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>))
-          .enabled,
-      isFalse,
+      entries,
+      containsAll(const [
+        'copy:json',
+        'save:json',
+        'copy:srt',
+        'save:srt',
+        'copy:vtt',
+        'save:vtt',
+      ]),
     );
   });
 
