@@ -334,3 +334,68 @@ synchronously by the pinned C API, so FFI buffer reuse was not introduced.
 Raw per-process JSON is retained under
 `/workspace/reports/performance-audit/issue74/`; sanitized values and exact
 provenance are in [benchmark-results-linux-audio-ffi.json](benchmark-results-linux-audio-ffi.json).
+
+## Repeated native benchmark workloads — 2027-01-01
+
+The benchmark harness was updated so --samples applies to paced live
+first-update/finalization and unpaced fast-producer recognition as well as file
+transcription. Each live sample uses a new session. A bounded bufferOverflow
+is retained as an individual fast-producer result. This avoids reporting a
+single live observation as a percentile.
+
+The same harness source (231ca8d16cec102545edcd4ba79f297a106e27bac11e0e3328216a7c3293853e), Linux x86_64 native artifact, pinned TinyASR API 10 revision
+39021c5372df3d311c9968583c60331e03ab097b, English FLEURS fixture
+(5.64 s; SHA-256 b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784),
+640-byte PCM chunks, requested 20 ms delay, 20 measured samples, and 20
+unload/reload cycles were used in two sequential runs. One loaded model and one
+warm-up preceded recognition samples. File-path and memory-bytes model loading
+were measured in separate processes. The Pod was limited to 2 CPU-equivalents
+and 5 GiB memory; it reported 9 logical CPUs. These are constrained Linux
+container observations, not bare-metal or mobile measurements.
+
+| Model input | Load + initialize (one sample) | One-shot wall median / p95 (n=20) | Paced live finalization median / p95 (n=20) | Reported live RTF median | Unpaced producer median / p95 (n=20) | Unload/reload median / p95 (n=20) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| File path | 1.417 s | 0.551 / 0.573 s | 6.876 / 7.098 s | 0.664 | 3.670 / 3.785 s | 0.358 / 0.393 s |
+| Memory bytes | 3.948 s | 0.538 / 0.576 s | 6.906 / 7.130 s | 0.670 | 3.729 / 3.842 s | 0.351 / 0.367 s |
+
+All 20 paced live samples, all 20 unpaced-producer samples, all 20 one-shot
+samples, and all 20 lifecycle cycles completed in each run. Neither unpaced
+run overflowed. The requested cadence is a delay after each iterable yield;
+it does not establish microphone or plugin-level producer backpressure. The
+reported RTF is the runtime metric, distinct from the wall-time columns.
+
+Monitoring-off versus default-monitoring one-shot medians were 0.5514 s versus
+0.5566 s (file path) and 0.5375 s versus 0.5518 s (memory bytes). A log listener
+run measured 0.5550 s and 0.5455 s respectively. Five diagnostics-disabled and
+five diagnostics-enabled paced samples had medians of 6.857 s / 6.873 s (file)
+and 6.884 s / 6.934 s (bytes). Because each mode ran in a fixed sequence within
+one process and each model source was run once, these small differences are
+noisy observations, not established instrumentation costs or model-source
+speedups.
+
+The process RSS snapshot was 151.0 MB before model load, 203.1 MB after
+file-path load, and 262.3 MB after removal and the complete workload. The
+memory-bytes process measured 151.0 MB, 244.4 MB, and 316.1 MB at those points.
+These process-wide values do not identify per-model allocations, and retained
+RSS after removal does not prove a leak. Across each 5.4-minute run, cgroup
+memory.current changed by about 1.3 MB; oom and oom_kill did not increase.
+The cgroup's pre-existing memory.peak value was 5,387,816,960 bytes, while
+its configured memory.max was 5,368,709,120 bytes; this cumulative counter
+cannot attribute a peak to either run.
+
+Cgroup CPU usage rose by 25.8 s in the file-path run and 26.0 s in the
+memory-bytes run. throttled_usec rose by 0.086 s and 0.428 s respectively;
+nr_throttled increased by 9 and 10 periods. The different throttling and
+contention prevent treating the sequential one-shot or live differences as an
+apples-to-apples speed comparison. Runtime telemetry did not report effective
+native thread count, so no native threading claim is made.
+
+Reproduction command (replace file with bytes for the second process):
+
+    python3 scripts/run_native_benchmarks.py --fixtures /workspace/fixtures/flutter-tinyasr --output /workspace/reports/performance-audit/issue32/final-main-231ca8d-linux-file-repeated.json --samples 20 --lifecycle-cycles 20 --model-source file --long-recording-repeats 0 --live-chunk-bytes 640 --live-interval-ms 20
+
+Raw schema-v2 reports and before/after cgroup snapshots are preserved under
+/workspace/reports/performance-audit/issue32/. The file-path report SHA-256
+is d70c0e1e8bc6713ef1fc4eec8a655522662576d1cde915cc2b1fa98d522262a3; the
+memory-bytes report SHA-256 is
+6480960af933756e54c4592925e7288adb0fbcf7b82584116daf38f7b743ee8b.

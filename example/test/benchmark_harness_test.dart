@@ -293,6 +293,13 @@ Future<void> _runNativeBenchmark() async {
             'completed workload snapshots must have no active model session',
       );
     }
+    final pacedLive = report.series.singleWhere(
+      (item) => item.name == 'live.firstUpdateAndFinalization',
+    );
+    expect(
+      pacedLive.samples,
+      hasLength(report.configuration['sampleCount'] as int),
+    );
     final cancellations = report.series.singleWhere(
       (item) => item.name == 'live.cancellationSettlement',
     );
@@ -311,11 +318,16 @@ Future<void> _runNativeBenchmark() async {
     final fastLive = report.series.singleWhere(
       (item) => item.name == 'live.fastProducerRecognition',
     );
-    expect(fastLive.samples, hasLength(1));
-    expect([
-      null,
-      'bufferOverflow',
-    ], contains(fastLive.samples.single.errorCode));
+    expect(
+      fastLive.samples,
+      hasLength(report.configuration['sampleCount'] as int),
+    );
+    expect(
+      fastLive.samples.every(
+        (sample) => [null, 'bufferOverflow'].contains(sample.errorCode),
+      ),
+      isTrue,
+    );
     final afterLifecycle = report.resourcesAfter['models']! as List<Object?>;
     expect(afterLifecycle, hasLength(1));
     final lifecycleModel = afterLifecycle.single! as Map<String, Object?>;
@@ -332,9 +344,8 @@ Future<void> _runNativeBenchmark() async {
         .length;
     expect(
       lifecycleModel['totalTranscriptions'],
-      (report.configuration['sampleCount'] as int) * 3 +
-          1 +
-          (fastLive.samples.single.errorCode == null ? 1 : 0) +
+      (report.configuration['sampleCount'] as int) * 4 +
+          fastLive.samples.where((sample) => sample.errorCode == null).length +
           (longRecordingRepeats > 0 ? 1 : 0) +
           diagnosticSuccessCount,
       reason: 'only successful file and live operations increment the counter',
