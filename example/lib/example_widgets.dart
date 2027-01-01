@@ -45,12 +45,16 @@ class _TranscriptCard extends StatelessWidget {
     required this.controller,
     this.words = const [],
     required this.onCopy,
+    required this.onExport,
+    required this.hasExport,
     required this.label,
     required this.rtl,
   });
   final TextEditingController controller;
   final List<TranscriptWord> words;
   final VoidCallback onCopy;
+  final ValueChanged<String> onExport;
+  final bool hasExport;
   final String label;
   final bool rtl;
 
@@ -73,6 +77,22 @@ class _TranscriptCard extends StatelessWidget {
                 tooltip: 'Copy transcript',
                 onPressed: controller.text.isEmpty ? null : onCopy,
                 icon: const Icon(Icons.copy_outlined),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Export transcript',
+                enabled: hasExport,
+                onSelected: onExport,
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'json', child: Text('Copy JSON')),
+                  PopupMenuItem(
+                    value: 'srt',
+                    child: Text('Copy SubRip (.srt)'),
+                  ),
+                  PopupMenuItem(
+                    value: 'vtt',
+                    child: Text('Copy WebVTT (.vtt)'),
+                  ),
+                ],
               ),
             ],
           ),
