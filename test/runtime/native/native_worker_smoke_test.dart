@@ -151,7 +151,9 @@ void main() {
             const Duration(milliseconds: 5),
             (_) => uiTicks++,
           );
-          final resultFuture = worker.transcribePcm(model, 'en', pcm);
+          final oneShotPcm = Float32List.fromList(pcm);
+          final resultFuture = worker.transcribePcm(model, 'en', oneShotPcm);
+          oneShotPcm.fillRange(0, oneShotPcm.length, 0);
           await expectLater(
             worker.unloadModel(model),
             throwsA(
@@ -190,11 +192,17 @@ void main() {
             ),
           );
           final streamedWords = <TranscriptWord>[];
-          for (var start = 0; start < pcm.length; start += 32000) {
-            final end = (start + 32000).clamp(0, pcm.length);
-            streamedWords.addAll(
-              await recognition.push(Float32List.sublistView(pcm, start, end)),
+          final recognitionPcm = Float32List.fromList(pcm);
+          for (var start = 0; start < recognitionPcm.length; start += 32000) {
+            final end = (start + 32000).clamp(0, recognitionPcm.length);
+            final accepted = Float32List.sublistView(
+              recognitionPcm,
+              start,
+              end,
             );
+            final pending = recognition.push(accepted);
+            accepted.fillRange(0, accepted.length, 0);
+            streamedWords.addAll(await pending);
           }
           streamedWords.addAll(await recognition.finish());
           expect(streamedWords, isNotEmpty);
@@ -236,11 +244,13 @@ void main() {
             context: 'FLEURS short English speech with a preferred vocabulary',
             paragraphModel: tinypar,
           );
-          for (var start = 0; start < pcm.length; start += 32000) {
-            final end = (start + 32000).clamp(0, pcm.length);
-            await formattedSession.push(
-              Float32List.sublistView(pcm, start, end),
-            );
+          final livePcm = Float32List.fromList(pcm);
+          for (var start = 0; start < livePcm.length; start += 32000) {
+            final end = (start + 32000).clamp(0, livePcm.length);
+            final accepted = Float32List.sublistView(livePcm, start, end);
+            final pending = formattedSession.push(accepted);
+            accepted.fillRange(0, accepted.length, 0);
+            await pending;
           }
           final formattedEvents = await formattedSession.finish();
           expect(formattedEvents, isNotEmpty);
@@ -522,7 +532,14 @@ void main() {
         );
         final liveUpdates = await asr.transcribe
             .stream(
-              Stream<Uint8List>.value(pcmBytes),
+              Stream<Uint8List>.fromIterable([
+                for (var offset = 0; offset < pcmBytes.length; offset += 8192)
+                  Uint8List.sublistView(
+                    pcmBytes,
+                    offset,
+                    (offset + 8192).clamp(0, pcmBytes.length),
+                  ),
+              ]),
               model: model,
               language: 'en',
               sampleRate: 16000,
@@ -539,7 +556,10 @@ void main() {
         expect(liveUpdates, isNotEmpty);
         expect(liveUpdates.where((update) => update.isFinal), hasLength(1));
         expect(liveUpdates.last.isFinal, isTrue);
-        expect(liveUpdates.last.text, isNotEmpty);
+        expect(
+          liveUpdates.last.text.toLowerCase(),
+          fromFile.text.toLowerCase(),
+        );
         expect(liveUpdates.last.language, 'en');
         expect(_wordIdentity(fromPath.words), _wordIdentity(fromFile.words));
         expect(_wordIdentity(fromBytes.words), _wordIdentity(fromFile.words));

@@ -12,6 +12,17 @@ import 'package:flutter_tinyasr/src/model/storage/native_model_storage.dart';
 
 void main() {
   group('Native managed model storage', () {
+    test('owned artifact inputs transfer SDK buffers without copying', () {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final input = NativeModelArtifactInput.fromOwnedBytes(
+        name: 'recognizer',
+        sha256: sha256.convert(bytes).toString(),
+        bytes: bytes,
+      );
+
+      expect(identical(input.bytes, bytes), isTrue);
+    });
+
     test('startup removes only expired temporary downloads', () async {
       final root = await Directory.systemTemp.createTemp('tinyasr-storage-');
       try {

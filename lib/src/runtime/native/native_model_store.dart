@@ -961,19 +961,21 @@ final class NativeModelStore extends ModelStore {
       final digest = await sha256.bind(staged.openRead()).first;
       return (staged.path, digest.toString(), await staged.length());
     }
-    final digest = await sha256.bind(input.openRead()).first;
-    final hash = digest.toString();
     final directory = await createTemporaryDirectory();
     final target = File('${directory.path}/$stagedName');
-    final bytes = await input.readAsBytes();
-    if (sha256.convert(bytes).toString() != hash) {
-      throw const AsrException(
-        AsrExceptionCode.modelCorrupted,
-        'A model input changed while it was being staged.',
-      );
+    final handle = await target.open(mode: FileMode.writeOnly);
+    try {
+      await for (final chunk in input.openRead()) {
+        await handle.writeFrom(chunk);
+      }
+      await handle.flush();
+    } finally {
+      await handle.close();
     }
-    await target.writeAsBytes(bytes, flush: true);
-    return (target.path, hash, bytes.length);
+    // Hash the exact staged snapshot. Streaming avoids a second full-size
+    // Uint8List for memory-backed XFiles and detects incomplete staging writes.
+    final digest = await sha256.bind(target.openRead()).first;
+    return (target.path, digest.toString(), await target.length());
   }
 
   Future<_PreparedNativeModelFiles> _prepareBytes(
@@ -1110,7 +1112,7 @@ final class NativeModelStore extends ModelStore {
           languages: catalogEntry.languages,
           artifacts: [
             for (final (binding, downloaded) in downloads)
-              NativeModelArtifactInput(
+              NativeModelArtifactInput.fromOwnedBytes(
                 name: binding.installName,
                 sha256: downloaded.installedSha256,
                 bytes: downloaded.bytes,
@@ -1226,7 +1228,7 @@ final class NativeModelStore extends ModelStore {
           languages: const [],
           artifacts: [
             for (final artifact in downloaded)
-              NativeModelArtifactInput(
+              NativeModelArtifactInput.fromOwnedBytes(
                 name: artifact.descriptor.name,
                 sha256: artifact.installedSha256,
                 bytes: artifact.bytes,

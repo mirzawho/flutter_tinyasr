@@ -167,9 +167,13 @@ final class NativeWorkerClient {
       );
     }
     if (encoded.length > _maxCompressedAudioBytes) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Encoded audio is over the 16 MiB complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.encodedInputLimit,
+          inputBytes: encoded.length,
+        ),
       );
     }
     if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -306,7 +310,7 @@ final class NativeWorkerClient {
       'detectLanguage',
       arguments: {
         'modelId': model._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
         if (candidates != null) 'candidates': candidates.join(','),
       },
     );
@@ -368,9 +372,7 @@ final class NativeWorkerClient {
   }) async {
     _checkModel(model);
     if (cancellation?.isCancelled ?? false) _throwCancelled();
-    final transfer = TransferableTypedData.fromList([
-      Float32List.fromList(pcm),
-    ]);
+    final transfer = TransferableTypedData.fromList([pcm]);
     final request = _request(
       'transcribePcm',
       arguments: {'modelId': model._id, 'language': language, 'pcm': transfer},
@@ -505,16 +507,21 @@ final class NativeWorkerClient {
   ) async {
     _checkLiveSession(session);
     if (samples.isEmpty || samples.length > 32000) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A live recognition chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.nativeRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     final value = await _request(
       'pushLiveSession',
       arguments: {
         'sessionId': session._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
       },
       activeModelId: session._modelId,
     );
@@ -560,9 +567,14 @@ final class NativeWorkerClient {
   }) async {
     _checkRecognition(recognition);
     if (samples.isEmpty || samples.length > 32000) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'A native recognition chunk must contain between 1 and 32,000 samples.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.nativeRequestLimit,
+          inputBytes: samples.length * 4,
+          inFlightSamples: samples.length,
+        ),
       );
     }
     if (cancellation?.isCancelled ?? false) _throwCancelled();
@@ -570,7 +582,7 @@ final class NativeWorkerClient {
       'pushRecognition',
       arguments: {
         'recognitionId': recognition._id,
-        'pcm': TransferableTypedData.fromList([Float32List.fromList(samples)]),
+        'pcm': TransferableTypedData.fromList([samples]),
       },
       activeModelId: recognition._modelId,
     );
@@ -831,7 +843,15 @@ final class NativeWorkerClient {
     );
     final text = message['message'];
     completer.completeError(
-      AsrException(code, text is String ? text : 'The native request failed.'),
+      AsrException(
+        code,
+        text is String ? text : 'The native request failed.',
+        diagnostic: code == AsrExceptionCode.bufferOverflow
+            ? const AsrDiagnosticData(
+                stage: AsrDiagnosticStage.workerDecodeLimit,
+              )
+            : null,
+      ),
     );
   }
 

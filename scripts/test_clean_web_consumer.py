@@ -456,7 +456,6 @@ def run_browser_smoke(
                     [
                         chrome,
                         "--headless",
-                        "--no-sandbox",
                         "--disable-gpu",
                         "--disable-dev-shm-usage",
                         "--disable-popup-blocking",

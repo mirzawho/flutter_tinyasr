@@ -541,7 +541,10 @@ void main() {
       try {
         final updates = await asr.transcribe
             .stream(
-              Stream<Uint8List>.fromIterable([pcm]),
+              Stream<Uint8List>.fromIterable([
+                Uint8List.sublistView(pcm, 0, pcm.length ~/ 2),
+                Uint8List.sublistView(pcm, pcm.length ~/ 2),
+              ]),
               model: recognizer,
               language: 'auto',
               languageModel: languageModel,
@@ -609,7 +612,8 @@ void main() {
             channels: 1,
           )
           .toList();
-      input.add(pcm);
+      input.add(Uint8List.sublistView(pcm, 0, pcm.length ~/ 2));
+      input.add(Uint8List.sublistView(pcm, pcm.length ~/ 2));
       await input.close();
       final updates = await result;
 
@@ -678,7 +682,9 @@ void main() {
               channels: 1,
             )
             .listen((_) {});
-        input.add(Uint8List(8000 * 2 * 5));
+        for (var index = 0; index < 5; index++) {
+          input.add(Uint8List(8000 * 2));
+        }
         await languages.detectStarted.future;
 
         await subscription.cancel();
@@ -759,7 +765,9 @@ void main() {
               if (!streamDone.isCompleted) streamDone.complete();
             },
           );
-      input.add(Uint8List(8000 * 2 * 5));
+      for (var index = 0; index < 5; index++) {
+        input.add(Uint8List(8000 * 2));
+      }
       await languages.detectStarted.future;
       input.add(Uint8List(8000 * 2 * 3));
       languages.result.complete(
@@ -776,11 +784,27 @@ void main() {
       await streamDone.future.timeout(const Duration(seconds: 5));
       expect(
         error,
-        isA<AsrException>().having(
-          (value) => value.code,
-          'code',
-          AsrExceptionCode.bufferOverflow,
-        ),
+        isA<AsrException>()
+            .having(
+              (value) => value.code,
+              'code',
+              AsrExceptionCode.bufferOverflow,
+            )
+            .having(
+              (value) => value.diagnostic?.stage,
+              'diagnostic stage',
+              AsrDiagnosticStage.autoLanguageHold,
+            )
+            .having(
+              (value) => value.diagnostic?.pendingRawBytes,
+              'held prefix bytes',
+              80000,
+            )
+            .having(
+              (value) => value.diagnostic?.pendingNormalizedSamples,
+              'held prefix samples',
+              80001,
+            ),
       );
       expect(transcriber.streamCalls, 0);
       await subscription.cancel();

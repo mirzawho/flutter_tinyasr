@@ -35,6 +35,10 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
   List<AsrModel> _installed = const [];
   String? _selectedModelId;
   String _language = '';
+  bool _automaticLanguage = false;
+  String? _languageModelId;
+  String? _paragraphModelId;
+  String _contextText = '';
   String? _catalogError;
   bool _catalogLoading = true;
   int _tab = 0;
@@ -94,6 +98,27 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       .where((model) => model.kind == ModelKind.recognizer)
       .toList(growable: false);
 
+  List<AsrModel> get _languageModels => _installed
+      .where((model) => model.kind == ModelKind.languageIdentification)
+      .toList(growable: false);
+
+  List<AsrModel> get _paragraphModels => _installed
+      .where((model) => model.kind == ModelKind.paragraphFormatting)
+      .toList(growable: false);
+
+  AsrModel? get _selectedLanguageModel => _languageModels
+      .where((model) => model.id == _languageModelId)
+      .firstOrNull;
+
+  AsrModel? get _selectedParagraphModel => _paragraphModels
+      .where((model) => model.id == _paragraphModelId)
+      .firstOrNull;
+
+  String get _effectiveLanguage => _automaticLanguage ? 'auto' : _language;
+
+  List<String>? get _effectiveCandidates =>
+      _automaticLanguage ? _selectedModel?.languages : null;
+
   @override
   void initState() {
     super.initState();
@@ -147,6 +172,13 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         } else if (!_selectedModel!.languages.contains(_language)) {
           _language = _selectedModel!.languages.firstOrNull ?? '';
         }
+        if (!_languageModels.any((model) => model.id == _languageModelId)) {
+          _languageModelId = _languageModels.firstOrNull?.id;
+        }
+        if (!_paragraphModels.any((model) => model.id == _paragraphModelId)) {
+          _paragraphModelId = _paragraphModels.firstOrNull?.id;
+        }
+        if (_languageModels.isEmpty) _automaticLanguage = false;
       });
     } on Object catch (error) {
       if (!mounted) return;
@@ -343,7 +375,11 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       final transcript = await _asr.transcribe.fromPcm(
         pcm,
         model: model,
-        language: _language,
+        language: _effectiveLanguage,
+        languageModel: _automaticLanguage ? _selectedLanguageModel : null,
+        candidates: _effectiveCandidates,
+        context: _contextText.trim().isEmpty ? null : _contextText.trim(),
+        paragraphModel: _selectedParagraphModel,
         sampleRate: 16000,
         channels: 1,
         options: TranscriptionOptions(
@@ -417,7 +453,11 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       final transcript = await _asr.transcribe.fromBytes(
         bytes,
         model: model,
-        language: language,
+        language: _automaticLanguage ? 'auto' : language,
+        languageModel: _automaticLanguage ? _selectedLanguageModel : null,
+        candidates: _automaticLanguage ? model.languages : null,
+        context: _contextText.trim().isEmpty ? null : _contextText.trim(),
+        paragraphModel: _selectedParagraphModel,
         format: AudioFormat.wav,
         options: TranscriptionOptions(
           cancellation: cancellation,
@@ -736,7 +776,11 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
           .stream(
             microphone,
             model: model,
-            language: _language,
+            language: _effectiveLanguage,
+            languageModel: _automaticLanguage ? _selectedLanguageModel : null,
+            candidates: _effectiveCandidates,
+            context: _contextText.trim().isEmpty ? null : _contextText.trim(),
+            paragraphModel: _selectedParagraphModel,
             sampleRate: 16000,
             channels: 1,
             encoding: PcmEncoding.s16le,
@@ -1199,6 +1243,17 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         language: _language,
         onModelChanged: _selectModel,
         onLanguageChanged: (value) => setState(() => _language = value),
+        automaticLanguage: _automaticLanguage,
+        onAutomaticLanguageChanged: (value) =>
+            setState(() => _automaticLanguage = value),
+        languageModels: _languageModels,
+        languageModelId: _languageModelId,
+        onLanguageModelChanged: (id) => setState(() => _languageModelId = id),
+        contextText: _contextText,
+        onContextChanged: (value) => _contextText = value,
+        paragraphModels: _paragraphModels,
+        paragraphModelId: _paragraphModelId,
+        onParagraphModelChanged: (id) => setState(() => _paragraphModelId = id),
         onOpenModels: _openModels,
         transcript: _transcriptController,
         transcriptWords: _wordTimings,
@@ -1236,6 +1291,17 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         language: _language,
         onModelChanged: _selectModel,
         onLanguageChanged: (value) => setState(() => _language = value),
+        automaticLanguage: _automaticLanguage,
+        onAutomaticLanguageChanged: (value) =>
+            setState(() => _automaticLanguage = value),
+        languageModels: _languageModels,
+        languageModelId: _languageModelId,
+        onLanguageModelChanged: (id) => setState(() => _languageModelId = id),
+        contextText: _contextText,
+        onContextChanged: (value) => _contextText = value,
+        paragraphModels: _paragraphModels,
+        paragraphModelId: _paragraphModelId,
+        onParagraphModelChanged: (id) => setState(() => _paragraphModelId = id),
         onOpenModels: _openModels,
         transcript: _transcriptController,
         transcriptWords: _wordTimings,
@@ -1273,6 +1339,17 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         language: _language,
         onModelChanged: _selectModel,
         onLanguageChanged: (value) => setState(() => _language = value),
+        automaticLanguage: _automaticLanguage,
+        onAutomaticLanguageChanged: (value) =>
+            setState(() => _automaticLanguage = value),
+        languageModels: _languageModels,
+        languageModelId: _languageModelId,
+        onLanguageModelChanged: (id) => setState(() => _languageModelId = id),
+        contextText: _contextText,
+        onContextChanged: (value) => _contextText = value,
+        paragraphModels: _paragraphModels,
+        paragraphModelId: _paragraphModelId,
+        onParagraphModelChanged: (id) => setState(() => _paragraphModelId = id),
         onOpenModels: _openModels,
         transcript: _transcriptController,
         transcriptWords: const [],

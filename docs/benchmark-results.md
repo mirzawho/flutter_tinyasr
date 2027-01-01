@@ -208,3 +208,129 @@ results remain pending with their native candidate acceptance. The macOS
 long-stream and file-versus-memory-backed observations above do not stand in
 for browser, Android or iOS performance. No browser, mobile, simulator, or
 physical-device performance is inferred from another target.
+
+## Linux native threading and lowCpu trade-off — 2026-12-31
+
+This experiment used the existing AMD64 k3s Pod (Debian 13.7 / glibc 2.41, cgroup limit 2 CPUs / 5 GiB), SDK commit `c916688d5878975213faac9ca83266a2fe33cf875b0f1743068e1ad149c45cad`, TinyASR `39021c5372df3d311c9968583c60331e03ab097b` (API 10), and the verified Linux artifact SHA-256 `4286d328878d5b0411222dcf4ce6b5c297841b7295c12d34e73872b33b0ba52a`. An isolated scratch worker called the already-exported `tinyasr_set_threads` immediately after model load and before any session. Production SDK and native sources were not changed.
+
+Five repeated short English pairs used the same warm model, 5.64 s FLEURS fixture, 640-byte PCM16 chunks and awaited 20 ms after each yield. Values are medians:
+
+| Threads | lowCpu | Paced wall | Processing | Inference wait | Process CPU | First update |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | false | 6.721 s | 3.705 s | 3.693 s | 4.118 s | 324 ms |
+| 2 | false | 6.549 s | 3.221 s | 3.197 s | 5.629 s | 320 ms |
+| 1 | true | 6.687 s | 3.051 s | 3.039 s | 3.379 s | 323 ms |
+| 2 | true | 6.401 s | 2.174 s | 2.160 s | 3.951 s | 321 ms |
+
+Two threads reduced inference wait by 13.4% (normal) and 28.9% (lowCpu), while process CPU rose by 36.7% and 16.9%. Paced end-to-end wall moved by 2.6% and 4.3%. Five pairs on one utterance do not establish device-wide performance.
+
+The 112.8 s sustained lowCpu English stream completed with both settings, no overflow and zero active operations/sessions after finalization. One run per setting measured RTF 0.488 at one thread and 0.384 at two; process CPU was 61.66 s and 78.50 s, wall was 119.42 s and 119.64 s, updates were 218 and 207, and both returned 280 words with matching final hashes. Hash agreement is not an accuracy result.
+
+A separate scratch timing probe on one 112.8 s lowCpu / one-thread stream measured 353 FFI pushes of 5,120 samples (320 ms) each. Synchronous `session_push` wall time had a 32.3 ms median, 532.4 ms p95, 580.4 ms p99 and 615.8 ms maximum. Its p95 by audio quarter was 522.5, 539.3, 540.0 and 522.8 ms; this clip did not show a monotonic increase over stream time. FFI wall is not native CPU time.
+
+A 16.98 s licensed Persian FLEURS clip was also tested once per lowCpu/thread cell. Its reference was matched through the exact FLEURS revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`, member `data/fa_ir/audio/test/10039392309700583023.wav`, TSV row 1665. All four normalized outputs had WER/CER 0 for this single utterance. Normalization used NFC, Arabic-to-Persian yeh/kaf mapping, ZWNJ-to-space, combining-mark removal, punctuation/symbol removal, digit folding, case-folding and whitespace collapse. The results do not establish broad Persian quality.
+
+A scratch-only per-call probe split worker buffer preparation/copy, synchronous FFI, JSON event decoding and handler wall time. Each Persian stream had 54 FFI calls. FFI p50 / p95 / max were: one-thread normal 33 ms / 1.103 s / 1.381 s; one-thread lowCpu 33 ms / 815 ms / 1.546 s; two-thread normal 27 ms / 687 ms / 834 ms; two-thread lowCpu 26 ms / 600 ms / 807 ms. Preparation summed to 1.9–2.9 ms and Dart JSON decoding to 5.8–13.3 ms per stream. Most timed worker service was inside the FFI call; that call also includes native JSON serialization. SDK `inferenceDuration` includes worker transport/scheduling, so subtracting worker duration only estimates the outside-worker portion.
+
+Source confirms that TinyASR defaults to one caller thread. `set_threads(N)` is per-model, creates `N-1` workers plus the caller, starts workers lazily and serializes parallel steps on one model ([pinned API](https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/src/lib.rs#L157-L208), [pool](https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/src/par.rs#L216-L315)). The SDK native recognizer worker does not call `tinyasr_set_threads`; TinyLID is explicitly set to one. The two-thread measurements are scratch candidates, not shipped behavior.
+
+Live recognition includes VAD and streaming state, repeated full-context refresh and finalization. lowCpu uses greedy beam 1 for intermediate refreshes, doubles periodic refresh spacing and changes the adaptive decode gap; the configured final beam remains. See [pinned refresh logic](https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/src/session.rs#L346-L382) and [schedule](https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/src/session.rs#L545-L615).
+
+This host is an Intel Xeon E5-2670 v2 with AVX but no AVX2; source contains runtime x86 dispatch and separate ARM NEON/dotprod/i8mm and Web SIMD128 paths. Only the x86 host path was exercised. `perf`, `valgrind` and `pidstat` were unavailable. Therefore VAD, streaming encoder, refresh, full-context beam and native JSON costs cannot be split further from these measurements. During the instrumented long run, cgroup throttling rose by four periods / 16.9 ms, with no OOM-count change.
+
+A separate two-instance scratch lifecycle check ran two 5.64 s lowCpu streams concurrently at two native threads per model: both completed with the same 14-word output hash, about 7.38 s aggregate wall and 9.75 s process CPU. Each instance reported zero active operations/sessions afterward. One subsequent stream was cancelled after its first update; the instance returned to zero active operations/sessions and then completed a recovery stream. Both models and recognizers were awaited through unload/dispose. Process task counts rose from 12 before model load to 14 after load/use and 13 after recovery; these include VM/worker threads and do not prove exact native pool thread attribution. This is an isolated scratch test, not production SDK behavior. Full sanitized measurement rows are in the JSON evidence file linked below.
+
+**Decision:** retain the one-thread production default and make no runtime or public API change. Two threads lowered native service wall on these clips but spent materially more CPU, did not materially shorten paced end-to-end time and have unmeasured mobile power/thermal impact. Keep device policy and sustained mobile qualification with #32/#51/#22. The specific Android `bufferOverflow` API path remains unclassified. Sanitized rows and environment data are in [benchmark-results-linux-native-threading.json](benchmark-results-linux-native-threading.json); per-call traces and scratch instrumentation remain at `/workspace/reports/performance-audit/issue72/`.
+## Native model download and managed-install memory — 2027-01-01
+
+A paired source-level and process-level probe compared SDK baseline
+`cce0af653141d8b3c767f336225f96c863728f20c890f1b4ea5bb448e96b587f` with
+candidate `cbcd681594eef501f8a8c288bc141f7fb022b01cfd1ae09219f5c121fb1d7ee3`.
+Both used Flutter 3.47.9 / Dart 3.13.7 in the Debian 13.7 AMD64 k3s Pod
+(cgroup CPU quota 2 CPUs, memory limit 5 GiB). Five independent fresh test
+processes per revision streamed the same pinned upstream gzip artifact through
+the production downloader and atomically installed it through
+`NativeModelStorage`. The test client read the local pinned compressed file;
+these timings do not measure Internet transport.
+
+The exact GPL-3.0-or-later fixture was 30,111,631 compressed bytes
+(SHA-256 `026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411`)
+and 34,619,127 installed bytes (SHA-256
+`35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8`).
+
+| Process RSS delta from pre-download to | Baseline median (range), n=5 | Candidate median (range), n=5 |
+| --- | ---: | ---: |
+| After verified download/decompression | 122.71 MB (118.60–130.36) | 85.93 MB (83.46–96.92) |
+| After atomic install | 127.58 MB (123.39–135.18) | 120.80 MB (118.35–131.83) |
+| Process high-water RSS | 161.46 MB (157.50–168.99) | 154.89 MB (152.31–165.68) |
+
+The after-download median fell by 36.78 MB, close to the 34.62 MB installed
+payload, consistent with removing the full decoded-buffer clone formerly made
+by `DownloadedModelArtifact`. Final RSS delta and process high-water medians
+were 6.78 MB and 6.56 MB lower. These are process-wide RSS observations from
+five runs per revision, not per-model allocation counts or significance claims.
+The 5-GiB Pod also had unrelated cgroup memory usage; RSS is not cgroup memory.
+Download/install timings varied substantially (baseline download median 2.85 s,
+candidate 3.02 s; install medians 1.19 s and 1.39 s), so no speed improvement is
+claimed.
+
+The candidate also streams memory-backed BYOM `XFile.openRead()` chunks to an
+SDK-owned staged file, avoiding `readAsBytes()` and its model-sized duplicate;
+the test uses small reused source views and asserts that `readAsBytes()` is
+never called and caller bytes remain unchanged. Internal catalog/custom
+verified buffers transfer ownership into managed storage without another clone,
+while the defensive-copying constructor remains for caller-owned input. Hash
+verification, content-addressed installation and atomic manifest publication
+remain in place.
+
+A separate current-candidate public-API benchmark ran 100 sequential
+model.unload / model.warmup cycles on one loaded bytes-backed model.
+All 100 cycles completed (median 357.95 ms, nearest-rank p95 385.79 ms,
+range 339.00–425.33 ms). The tracked model count stayed at one and active
+operations were zero after the loop; removing the registration returned the
+tracked model count to zero. Process RSS rose 11.1 MB over the loop and stayed
+near that value after removal. This is one constrained-Pod run, not proof of
+no leak or a per-model memory value; allocator retention and process-wide
+inference work remain possible. The raw report records the full lifecycle and
+cgroup snapshot.
+
+This is a measured, bounded alternative for removing avoidable copies; it is
+not incremental gzip decompression. The decoder still produces a full installed
+model buffer, so compressed and decoded representations may coexist. Web
+storage is unchanged and remains governed by its separate platform interface.
+Raw per-process snapshots and the summary JSON are under
+`/workspace/reports/performance-audit/issue73/`; the tracked measurements are in
+[benchmark-results-linux-model-memory.json](benchmark-results-linux-model-memory.json).
+
+## Native worker PCM transfer copy reduction — 2027-01-01
+
+Candidate `ec8669d6100061431683acfd5be10af76fb89cdcea8575aaa7ebb6fcbf88abf6`
+removes an explicit `Float32List.fromList` before each of four
+`TransferableTypedData.fromList` calls in the native worker (language detection,
+one-shot PCM, live session push, and recognition push). The worker still
+materializes the transferable and copies into the synchronous FFI staging
+buffer. Integration smoke tests mutate source and subview buffers immediately
+after each asynchronous call starts; native inference remains valid, confirming
+the caller-buffer snapshot boundary.
+
+Three sequential independent harness processes per revision ran the same pinned
+model and 5.64 s English FLEURS fixture (`scripts/run_native_benchmarks.py`,
+`samples=1`, `lifecycle-cycles=1`). Baseline and candidate live inference
+medians were 3.957 s and 3.961 s; first-update medians were 349.5 ms and
+353.5 ms. File inference medians were 575.7 ms and 547.8 ms. Fast-producer
+inference medians were 3.844 s and 3.998 s. With one sample per process,
+shared-node CPU throttling, and varying contention, these data do not establish
+a performance change. They do show no obvious functional regression in the
+bounded smoke workloads.
+
+The direct memory effect is derived from source: each former clone contained
+up to 5,120 float32 samples (20,480 bytes). At one maximum block every 320 ms,
+that corresponds to 11,250 avoidable clones or 230.4 MB of copy traffic per
+hour. This is illustrative traffic, not an observed RSS saving; actual chunks
+vary. `TransferableTypedData.fromList` remains an O(n) snapshot, and the native
+worker still makes its FFI buffer copy. The native pointer is consumed
+synchronously by the pinned C API, so FFI buffer reuse was not introduced.
+
+Raw per-process JSON is retained under
+`/workspace/reports/performance-audit/issue74/`; sanitized values and exact
+provenance are in [benchmark-results-linux-audio-ffi.json](benchmark-results-linux-audio-ffi.json).

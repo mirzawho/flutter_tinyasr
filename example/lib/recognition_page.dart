@@ -9,6 +9,16 @@ class _RecognitionPage extends StatelessWidget {
     required this.language,
     required this.onModelChanged,
     required this.onLanguageChanged,
+    required this.automaticLanguage,
+    required this.onAutomaticLanguageChanged,
+    required this.languageModels,
+    required this.languageModelId,
+    required this.onLanguageModelChanged,
+    required this.contextText,
+    required this.onContextChanged,
+    required this.paragraphModels,
+    required this.paragraphModelId,
+    required this.onParagraphModelChanged,
     required this.onOpenModels,
     required this.transcript,
     this.transcriptWords = const [],
@@ -54,6 +64,16 @@ class _RecognitionPage extends StatelessWidget {
   final String language;
   final ValueChanged<AsrModel> onModelChanged;
   final ValueChanged<String> onLanguageChanged;
+  final bool automaticLanguage;
+  final ValueChanged<bool> onAutomaticLanguageChanged;
+  final List<AsrModel> languageModels;
+  final String? languageModelId;
+  final ValueChanged<String?> onLanguageModelChanged;
+  final String contextText;
+  final ValueChanged<String> onContextChanged;
+  final List<AsrModel> paragraphModels;
+  final String? paragraphModelId;
+  final ValueChanged<String?> onParagraphModelChanged;
   final VoidCallback onOpenModels;
   final TextEditingController transcript;
   final List<TranscriptWord> transcriptWords;
@@ -134,6 +154,8 @@ class _RecognitionPage extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               _modelChooser(context),
+              const SizedBox(height: 8),
+              _advancedOptions(context),
               const SizedBox(height: 16),
               if (mode == _RecognitionMode.file) _fileControls(context),
               if (mode == _RecognitionMode.record) _recordControls(context),
@@ -192,6 +214,99 @@ class _RecognitionPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _advancedOptions(BuildContext context) {
+    final locked = _controlsLocked;
+    return Card(
+      child: ExpansionTile(
+        leading: const Icon(Icons.tune),
+        title: const Text('Advanced recognition'),
+        subtitle: const Text('Optional language, context and formatting'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Detect language automatically'),
+            subtitle: Text(
+              languageModels.isEmpty
+                  ? 'Install TinyLID in Models to enable automatic selection.'
+                  : 'TinyLID selects one supported language before recognition.',
+            ),
+            value: automaticLanguage,
+            onChanged: locked || languageModels.isEmpty
+                ? null
+                : onAutomaticLanguageChanged,
+          ),
+          if (languageModels.isNotEmpty)
+            DropdownButtonFormField<String>(
+              initialValue: languageModelId ?? languageModels.first.id,
+              decoration: const InputDecoration(labelText: 'TinyLID model'),
+              items: languageModels
+                  .map(
+                    (item) => DropdownMenuItem(
+                      value: item.id,
+                      child: Text(item.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: locked ? null : onLanguageModelChanged,
+            )
+          else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: locked ? null : onOpenModels,
+                icon: const Icon(Icons.library_music_outlined),
+                label: const Text('Open Models'),
+              ),
+            ),
+          const SizedBox(height: 8),
+          TextFormField(
+            initialValue: contextText,
+            enabled: !locked,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Context words (optional)',
+              hintText: 'Names or terms to guide recognition',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: onContextChanged,
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: paragraphModelId ?? 'none',
+            decoration: const InputDecoration(
+              labelText: 'Paragraph formatting',
+            ),
+            items: [
+              const DropdownMenuItem(value: 'none', child: Text('Off')),
+              ...paragraphModels.map(
+                (item) => DropdownMenuItem(
+                  value: item.id,
+                  child: Text(item.name, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
+            onChanged: locked
+                ? null
+                : (id) => onParagraphModelChanged(id == 'none' ? null : id),
+          ),
+          if (paragraphModels.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'TinyPar stays off until you install it in Models.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

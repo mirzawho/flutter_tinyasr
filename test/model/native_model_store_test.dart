@@ -453,6 +453,8 @@ void main() {
       });
       final storage = await NativeModelStorage.open(root: root);
       final runtime = _FakeNativeRuntime();
+      final recognizerInput = _MemoryXFile(recognizerBytes, 'memory.tzf');
+      final vadInput = _MemoryXFile(vadBytes, 'memory-vad.onnx');
       final store = NativeModelStore(
         ownerToken: Object(),
         runtime: runtime,
@@ -461,14 +463,16 @@ void main() {
 
       try {
         final memoryModel = await store.load(
-          _MemoryXFile(recognizerBytes, 'memory.tzf'),
-          vad: _MemoryXFile(vadBytes, 'memory-vad.onnx'),
+          recognizerInput,
+          vad: vadInput,
           id: 'memory-byom',
         );
         expect(memoryModel.sourceKind, ModelSourceKind.selectedFile);
         expect(memoryModel.isLoaded, isTrue);
         expect(recognizerBytes, [...'TZF3'.codeUnits, 1, 2, 3]);
         expect(vadBytes, [0x08, 0x01, 0x3a, 0x02, 0x08, 0x00]);
+        expect(recognizerInput.readAsBytesCalls, 0);
+        expect(vadInput.readAsBytesCalls, 0);
 
         final assetModel = await store.loadFromAsset(
           'custom/recognizer.tzf',
@@ -776,6 +780,7 @@ final class _MemoryXFile extends FileSystemXFile {
 
   final Uint8List _bytes;
   final String _name;
+  int readAsBytesCalls = 0;
 
   @override
   Future<String?> name() async => _name;
@@ -787,11 +792,17 @@ final class _MemoryXFile extends FileSystemXFile {
   Stream<Uint8List> openRead([int? start, int? end]) async* {
     final first = start ?? 0;
     final last = end ?? _bytes.length;
-    yield Uint8List.sublistView(_bytes, first, last);
+    for (var offset = first; offset < last; offset += 2) {
+      final chunkEnd = offset + 2 <= last ? offset + 2 : last;
+      yield Uint8List.sublistView(_bytes, offset, chunkEnd);
+    }
   }
 
   @override
-  Future<Uint8List> readAsBytes() async => Uint8List.fromList(_bytes);
+  Future<Uint8List> readAsBytes() async {
+    readAsBytesCalls++;
+    return Uint8List.fromList(_bytes);
+  }
 }
 
 final class _FakeNativeRuntime implements NativeModelRuntime {

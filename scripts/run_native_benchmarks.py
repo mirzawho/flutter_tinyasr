@@ -9,9 +9,83 @@ import os
 import pathlib
 import shutil
 import subprocess
+import platform
+from datetime import datetime, timezone
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+
+def cgroup_snapshot() -> dict[str, str | None]:
+    """Capture available cgroup v2 limits/counters without host identifiers."""
+    paths = {
+        "cpuMax": "/sys/fs/cgroup/cpu.max",
+        "cpuStat": "/sys/fs/cgroup/cpu.stat",
+        "memoryMax": "/sys/fs/cgroup/memory.max",
+        "memoryCurrent": "/sys/fs/cgroup/memory.current",
+        "memoryPeak": "/sys/fs/cgroup/memory.peak",
+        "memoryEvents": "/sys/fs/cgroup/memory.events",
+        "cpuPressure": "/sys/fs/cgroup/cpu.pressure",
+        "memoryPressure": "/sys/fs/cgroup/memory.pressure",
+    }
+    result = {}
+    for key, name in paths.items():
+        try:
+            result[key] = pathlib.Path(name).read_text().strip()
+        except OSError:
+            result[key] = None
+    return result
+
+
+def write_failed_report(
+    output: pathlib.Path,
+    *,
+    commit: str,
+    manifest: dict,
+    args: argparse.Namespace,
+    exit_code: int,
+) -> None:
+    artifacts = manifest.get("model", {}).get("artifacts", {})
+    payload = {
+        "schemaVersion": 2,
+        "status": "failed",
+        "measuredAt": datetime.now(timezone.utc).isoformat(),
+        "failure": {
+            "category": "benchmark_process_failed",
+            "processExitCode": exit_code,
+            "stderrOrException": None,
+        },
+        "configuration": {
+            "sampleCount": args.samples,
+            "lifecycleCycles": args.lifecycle_cycles,
+            "modelLoadMode": args.model_source,
+            "longRecordingRepeats": args.long_recording_repeats,
+            "livePcmChunkBytes": args.live_chunk_bytes,
+            "livePcmCadenceRequestedMicros": args.live_interval_ms * 1000,
+            "livePcmCadenceSource": "configured delay awaited after each PCM yield",
+        },
+        "provenance": {
+            "sdkCommit": commit,
+            "runtimeRepository": manifest.get("runtime", {}).get("repository"),
+            "runtimeRevision": manifest.get("runtime", {}).get("revision"),
+            "runtimeApiVersion": manifest.get("runtime", {}).get("apiVersion"),
+            "audioFixtureSha256": manifest.get("audio", {}).get("sha256"),
+            "modelArtifactSha256": {
+                key: value.get("installedSha256")
+                for key, value in artifacts.items()
+                if isinstance(value, dict)
+            },
+        },
+        "environment": {
+            "platform": platform.system(),
+            "architecture": platform.machine(),
+            "pythonVersion": platform.python_version(),
+            "cgroup": cgroup_snapshot(),
+        },
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
 def main() -> int:
@@ -22,6 +96,8 @@ def main() -> int:
     parser.add_argument("--lifecycle-cycles", default=5, type=int)
     parser.add_argument("--model-source", choices=("file", "bytes"), default="file")
     parser.add_argument("--long-recording-repeats", default=0, type=int)
+    parser.add_argument("--live-chunk-bytes", default=640, type=int)
+    parser.add_argument("--live-interval-ms", default=20, type=int)
     args = parser.parse_args()
     fixtures = args.fixtures.resolve()
     output = args.output.resolve()
@@ -39,6 +115,10 @@ def main() -> int:
         parser.error("--lifecycle-cycles must be between 1 and 1000.")
     if not 0 <= args.long_recording_repeats <= 100:
         parser.error("--long-recording-repeats must be between 0 and 100.")
+    if not 1 <= args.live_chunk_bytes <= 131072:
+        parser.error("--live-chunk-bytes must be between 1 and 131072.")
+    if not 0 <= args.live_interval_ms <= 60000:
+        parser.error("--live-interval-ms must be between 0 and 60000.")
     flutter = shutil.which("flutter")
     if flutter is None:
         parser.error("Flutter executable not found in PATH.")
@@ -74,6 +154,8 @@ def main() -> int:
             "TINYASR_BENCHMARK_LONG_RECORDING_REPEATS": str(
                 args.long_recording_repeats
             ),
+            "TINYASR_BENCHMARK_LIVE_CHUNK_BYTES": str(args.live_chunk_bytes),
+            "TINYASR_BENCHMARK_LIVE_INTERVAL_MS": str(args.live_interval_ms),
             "TINYASR_BENCHMARK_SDK_COMMIT": commit,
         }
     )
@@ -94,6 +176,14 @@ def main() -> int:
         shell=os.name == "nt",
     )
     if result.returncode != 0:
+        write_failed_report(
+            output,
+            commit=commit,
+            manifest=manifest,
+            args=args,
+            exit_code=result.returncode,
+        )
+        print(f"Wrote bounded failure context: {output}")
         return result.returncode
     if not output.is_file():
         raise RuntimeError("The benchmark runner did not produce its report.")

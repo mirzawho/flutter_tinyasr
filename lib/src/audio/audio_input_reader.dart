@@ -211,9 +211,13 @@ abstract final class AudioInputReader {
       if (cancellation != null) cancellation,
     ])) {
       if (length + chunk.length > maxCompressedAudioBytes) {
-        throw const AsrException(
+        throw AsrException(
           AsrExceptionCode.bufferOverflow,
           'Encoded audio is over the 16 MiB complete-file limit.',
+          diagnostic: AsrDiagnosticData(
+            stage: AsrDiagnosticStage.encodedInputLimit,
+            inputBytes: length + chunk.length,
+          ),
         );
       }
       bytes.add(chunk);
@@ -235,9 +239,13 @@ abstract final class AudioInputReader {
       );
     }
     if (bytes.length > maxCompressedAudioBytes) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Encoded audio is over the 16 MiB complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.encodedInputLimit,
+          inputBytes: bytes.length,
+        ),
       );
     }
     _throwIfCancelled([if (cancellation != null) cancellation]);
@@ -261,9 +269,13 @@ abstract final class AudioInputReader {
       );
     }
     if (samples.length > maxCompressedAudioSamples) {
-      throw const AsrException(
+      throw AsrException(
         AsrExceptionCode.bufferOverflow,
         'Decoded audio is over the 60 second complete-file limit.',
+        diagnostic: AsrDiagnosticData(
+          stage: AsrDiagnosticStage.decodedInputLimit,
+          inputBytes: samples.length * 4,
+        ),
       );
     }
     for (final sample in samples) {

@@ -72,6 +72,34 @@ void main() {
       expect(find.byTooltip('Diagnostics and test report'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'advanced recognition stays explicit and exposes installed-model guidance',
+    (tester) async {
+      await tester.pumpWidget(const TinyAsrExampleApp());
+      await tester.pump();
+      await tester.ensureVisible(find.text('Advanced recognition'));
+      await tester.tap(find.text('Advanced recognition'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Detect language automatically'), findsOneWidget);
+      expect(
+        find.text('Install TinyLID in Models to enable automatic selection.'),
+        findsOneWidget,
+      );
+      expect(find.text('Context words (optional)'), findsOneWidget);
+      expect(find.text('Paragraph formatting'), findsOneWidget);
+      expect(
+        find.text('TinyPar stays off until you install it in Models.'),
+        findsOneWidget,
+      );
+      final switches = tester.widgetList<SwitchListTile>(
+        find.byType(SwitchListTile),
+      );
+      expect(switches.single.onChanged, isNull);
+    },
+  );
+
   testWidgets(
     'diagnostic monitoring and log capture are opt-in and stoppable',
     (tester) async {

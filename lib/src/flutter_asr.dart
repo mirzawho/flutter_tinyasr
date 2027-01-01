@@ -1169,9 +1169,14 @@ final class TranscriptionNamespace {
   /// Work starts on the first subscription. The application owns audio capture
   /// and microphone permissions; cancel the returned subscription to stop the
   /// SDK's input subscription and live recognition session. Each update's
-  /// [TranscriptUpdate.text] is a complete snapshot. Pausable inputs are
-  /// backpressured where possible; an unthrottleable producer may fail with
-  /// [AsrExceptionCode.bufferOverflow].
+  /// [TranscriptUpdate.text] is a complete snapshot. Ordinary input events are
+  /// limited to approximately one second of normalized audio. Live inference
+  /// is sent in blocks of at most 320 ms. One isolated event up to four seconds
+  /// is accepted when no other such event is outstanding. Larger or overlapping events fail with
+  /// [AsrExceptionCode.bufferOverflow]. Pausable inputs use bounded high/low
+  /// watermarks; broadcast or unthrottleable producers can fail with the same
+  /// typed error rather than silently dropping audio. A paused subscription
+  /// does not guarantee that a recorder or plugin has stopped capturing.
   Stream<TranscriptUpdate> stream(
     Stream<Uint8List> pcm, {
     required AsrModel model,
@@ -1230,6 +1235,7 @@ final class TranscriptionNamespace {
             sampleRate: sampleRate,
             channels: channels,
             encoding: encoding,
+            diagnosticsListenerActive: () => _diagnostics.hasListeners,
           );
           if (language == 'auto') {
             return _trackTranscriptionStream(
@@ -1366,24 +1372,50 @@ final class TranscriptionNamespace {
       if (changed != null && !changed.isCompleted) changed.complete();
     }
 
-    int estimateNormalizedSamples(Uint8List bytes) {
+    int estimateNormalizedSampleCount(int byteCount) {
       final currentFormat = format;
       final inputSamplesPerSecond =
           currentFormat.sampleRate * currentFormat.frameBytes;
-      return (bytes.length * normalizedPcmSampleRate +
+      return (byteCount * normalizedPcmSampleRate +
                   inputSamplesPerSecond -
                   1) ~/
               inputSamplesPerSecond +
           1;
     }
 
+    int estimateNormalizedSamples(Uint8List bytes) =>
+        estimateNormalizedSampleCount(bytes.length);
+
+    AsrException oversizedInputError(Uint8List bytes) => AsrException(
+      AsrExceptionCode.bufferOverflow,
+      'A live PCM input chunk exceeded the bounded automatic-language input limit.',
+      diagnostic: AsrDiagnosticData(
+        stage: AsrDiagnosticStage.autoLanguageInputChunkLimit,
+        inputBytes: bytes.length,
+        limitSamples: maxOversizedLiveInputChunkSamples,
+      ),
+    );
+
     void enqueueBroadcastInput(Uint8List bytes) {
       if (bytes.isEmpty || inputDone || cancelled) return;
       final estimatedSamples = estimateNormalizedSamples(bytes);
       if (bufferedInputSamples + estimatedSamples > maxNormalizedChunkSamples) {
-        inputError = const AsrException(
+        inputError = AsrException(
           AsrExceptionCode.bufferOverflow,
           'Live PCM exceeded the two-second normalized input queue while TinyLID was detecting language.',
+          diagnostic: AsrDiagnosticData(
+            stage: AsrDiagnosticStage.autoLanguageHold,
+            inputBytes: bytes.length,
+            pendingRawBytes:
+                prefixBytes +
+                bufferedBroadcastInput.fold<int>(
+                  0,
+                  (sum, chunk) => sum + chunk.length,
+                ),
+            pendingNormalizedSamples:
+                bufferedInputSamples +
+                estimateNormalizedSampleCount(prefixBytes),
+          ),
         );
         inputErrorStack = StackTrace.current;
         inputDone = true;
@@ -1391,7 +1423,7 @@ final class TranscriptionNamespace {
         unawaited(inputSubscription?.cancel());
         return;
       }
-      bufferedBroadcastInput.addLast(bytes);
+      bufferedBroadcastInput.addLast(Uint8List.fromList(bytes));
       bufferedInputSamples += estimatedSamples;
       notifyBufferedInput();
     }
@@ -1429,6 +1461,16 @@ final class TranscriptionNamespace {
           inputSubscription = source.chunks.listen(
             (chunk) {
               if (cancelled || inputDone) return;
+              if (estimateNormalizedSamples(chunk) >
+                  maxOversizedLiveInputChunkSamples) {
+                inputError = oversizedInputError(chunk);
+                inputErrorStack = StackTrace.current;
+                inputDone = true;
+                if (!prefixReady.isCompleted) prefixReady.complete();
+                notifyBufferedInput();
+                unawaited(inputSubscription?.cancel());
+                return;
+              }
               if (prefixBytes < targetBytes) {
                 final count = (targetBytes - prefixBytes).clamp(
                   0,
@@ -1485,7 +1527,15 @@ final class TranscriptionNamespace {
               await releaseRecognizer();
               return;
             }
-            final chunk = iterator!.current;
+            final sourceChunk = iterator!.current;
+            if (estimateNormalizedSamples(sourceChunk) >
+                maxOversizedLiveInputChunkSamples) {
+              Error.throwWithStackTrace(
+                oversizedInputError(sourceChunk),
+                StackTrace.current,
+              );
+            }
+            final chunk = Uint8List.fromList(sourceChunk);
             final count = (targetBytes - prefixBytes).clamp(0, chunk.length);
             if (count > 0) {
               prefixBuilder.add(Uint8List.sublistView(chunk, 0, count));
@@ -1581,7 +1631,15 @@ final class TranscriptionNamespace {
                 }
               }
               while (!cancelled && await iterator!.moveNext()) {
-                final chunk = iterator!.current;
+                final sourceChunk = iterator!.current;
+                if (estimateNormalizedSamples(sourceChunk) >
+                    maxOversizedLiveInputChunkSamples) {
+                  Error.throwWithStackTrace(
+                    oversizedInputError(sourceChunk),
+                    StackTrace.current,
+                  );
+                }
+                final chunk = Uint8List.fromList(sourceChunk);
                 for (var start = 0; start < chunk.length; start += 4096) {
                   if (cancelled) return;
                   final end = (start + 4096).clamp(0, chunk.length);

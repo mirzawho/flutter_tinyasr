@@ -20,12 +20,15 @@ const int _maximumRedirects = 5;
 final class DownloadedModelArtifact {
   DownloadedModelArtifact({
     required this.descriptor,
-    required Uint8List bytes,
+    required this.bytes,
     required this.sourceSizeBytes,
     required this.installedSha256,
-  }) : bytes = Uint8List.fromList(bytes);
+  });
 
   final AsrModelArtifact descriptor;
+
+  /// SDK-owned verified bytes. In-package callers treat this buffer as
+  /// immutable; copying here would duplicate every decoded model payload.
   final Uint8List bytes;
   final int sourceSizeBytes;
   final String installedSha256;
@@ -424,7 +427,9 @@ final class ModelArtifactDownloader {
         : _maximumCustomInstalledBytes;
     try {
       return switch (artifact.compression) {
-        ModelCompression.none => Uint8List.fromList(bytes),
+        // The fetched bytes are already SDK-owned. Reuse them for the verified
+        // installed representation instead of allocating an identical model.
+        ModelCompression.none => bytes,
         ModelCompression.gzip => GZipDecoder().decodeBytes(
           bytes,
           verify: true,

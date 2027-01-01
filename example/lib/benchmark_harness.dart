@@ -38,6 +38,7 @@ final class BenchmarkRequest {
     this.lifecycleCycles = 5,
     this.longRecordingRepeats = 0,
     this.liveInputChunkInterval = const Duration(milliseconds: 20),
+    this.livePcmChunkBytes = 640,
   }) : expectedSha256 = Map.unmodifiable(expectedSha256),
        modelSource = Map.unmodifiable(modelSource),
        runtimeSource = Map.unmodifiable(runtimeSource),
@@ -53,6 +54,9 @@ final class BenchmarkRequest {
     }
     if (longRecordingRepeats < 0 || longRecordingRepeats > 100) {
       throw ArgumentError('Long recording repeats must be between 0 and 100.');
+    }
+    if (livePcmChunkBytes < 1 || livePcmChunkBytes > 131072) {
+      throw ArgumentError('Live PCM chunk bytes must be between 1 and 131072.');
     }
     if (sdkCommit.isEmpty || modelRepository.isEmpty || modelRevision.isEmpty) {
       throw ArgumentError('Benchmark source identities must not be empty.');
@@ -125,6 +129,9 @@ final class BenchmarkRequest {
 
   /// Pacing interval between live PCM chunks; recorded in the result.
   final Duration liveInputChunkInterval;
+
+  /// Exact source chunk size used by the paced and unpaced live fixtures.
+  final int livePcmChunkBytes;
 }
 
 /// One measured operation, with unsupported measurements left null.
@@ -139,6 +146,9 @@ final class BenchmarkSample {
     this.firstUpdateMicros,
     this.cancelSettleMicros,
     this.errorCode,
+    this.diagnosticsEnabled,
+    this.diagnosticEventCount,
+    this.diagnosticStage,
   });
 
   /// Zero-based sample index.
@@ -168,6 +178,15 @@ final class BenchmarkSample {
   /// Stable SDK error code for one deliberately failed workload, when any.
   final String? errorCode;
 
+  /// Whether the bounded local diagnostics listener was active for the sample.
+  final bool? diagnosticsEnabled;
+
+  /// Count of local overflow diagnostic events observed for the sample.
+  final int? diagnosticEventCount;
+
+  /// Stable overflow origin when the sample failed with bufferOverflow.
+  final String? diagnosticStage;
+
   Map<String, Object?> toJson() => {
     'iteration': iteration,
     'elapsedMicros': elapsedMicros,
@@ -178,6 +197,9 @@ final class BenchmarkSample {
     'firstUpdateMicros': firstUpdateMicros,
     'cancelSettleMicros': cancelSettleMicros,
     'errorCode': errorCode,
+    'diagnosticsEnabled': diagnosticsEnabled,
+    'diagnosticEventCount': diagnosticEventCount,
+    'diagnosticStage': diagnosticStage,
   };
 }
 
@@ -611,6 +633,46 @@ final class BenchmarkHarness {
           samples: cancellationSamples,
         ),
       );
+      final diagnosticComparisonCount = config.sampleCount.clamp(1, 5);
+      final diagnosticsDisabledSamples = <BenchmarkSample>[];
+      final diagnosticsEnabledSamples = <BenchmarkSample>[];
+      for (
+        var iteration = 0;
+        iteration < diagnosticComparisonCount;
+        iteration++
+      ) {
+        diagnosticsDisabledSamples.add(
+          await _liveDiagnosticSample(
+            asr,
+            model,
+            config,
+            iteration: iteration,
+            diagnosticsEnabled: false,
+          ),
+        );
+        diagnosticsEnabledSamples.add(
+          await _liveDiagnosticSample(
+            asr,
+            model,
+            config,
+            iteration: iteration,
+            diagnosticsEnabled: true,
+          ),
+        );
+      }
+      series
+        ..add(
+          BenchmarkSeries(
+            name: 'live.diagnosticsDisabled',
+            samples: diagnosticsDisabledSamples,
+          ),
+        )
+        ..add(
+          BenchmarkSeries(
+            name: 'live.diagnosticsEnabled',
+            samples: diagnosticsEnabledSamples,
+          ),
+        );
       final resourcesAfterCancellation = _snapshotJson(
         await asr.monitor.snapshot(),
       );
@@ -699,6 +761,11 @@ final class BenchmarkHarness {
           'lifecycleCycles': config.lifecycleCycles,
           'modelLoadMode': config.modelLoadMode.name,
           'longRecordingRepeats': config.longRecordingRepeats,
+          'livePcmChunkBytes': config.livePcmChunkBytes,
+          'livePcmSampleRate': 16000,
+          'livePcmChannels': 1,
+          'livePcmEncoding': 's16le',
+          'diagnosticsComparisonSamplesPerMode': diagnosticComparisonCount,
           'initialWarmupRuns': 1,
           'modelLoadIncludesRuntimeStartup':
               runtimeBefore['state'] == 'notInitialized' &&
@@ -707,7 +774,7 @@ final class BenchmarkHarness {
               runtimeAfterModelLoad['state'] != 'available',
           'recognitionSamplesUseWarmModel': true,
           'language': config.language,
-          'liveInputChunkIntervalMicros':
+          'liveInputChunkIntervalRequestedMicros':
               config.liveInputChunkInterval.inMicroseconds,
           'monitorIntervalMicros': const Duration(seconds: 1).inMicroseconds,
           'eventLoopProbe': {
@@ -880,6 +947,61 @@ Stream<Uint8List> _repeatPacedPcm(BenchmarkRequest request) async* {
   ) {
     yield* request.livePcm();
   }
+}
+
+Future<BenchmarkSample> _liveDiagnosticSample(
+  FlutterASR asr,
+  AsrModel model,
+  BenchmarkRequest config, {
+  required int iteration,
+  required bool diagnosticsEnabled,
+}) async {
+  var diagnosticEventCount = 0;
+  final logSubscription = diagnosticsEnabled
+      ? asr.logs.stream().listen((event) {
+          if (event.eventCode == AsrLogEventCode.bufferOverflow) {
+            diagnosticEventCount++;
+          }
+        })
+      : null;
+  final watch = Stopwatch()..start();
+  int? firstUpdateMicros;
+  TranscriptUpdate? finalUpdate;
+  AsrException? failure;
+  try {
+    await for (final update in asr.transcribe.stream(
+      config.livePcm(),
+      model: model,
+      language: config.language,
+    )) {
+      firstUpdateMicros ??= watch.elapsedMicroseconds;
+      if (update.isFinal) finalUpdate = update;
+    }
+  } on AsrException catch (error) {
+    if (error.code != AsrExceptionCode.bufferOverflow) rethrow;
+    failure = error;
+  } finally {
+    await logSubscription?.cancel();
+  }
+  final completed = finalUpdate;
+  if (failure == null && (completed == null || firstUpdateMicros == null)) {
+    throw StateError(
+      'Diagnostic comparison stream ended without a final update.',
+    );
+  }
+  return BenchmarkSample(
+    iteration: iteration,
+    elapsedMicros: watch.elapsedMicroseconds,
+    audioMicros: completed?.metrics?.audioDuration.inMicroseconds,
+    processingMicros: completed?.metrics?.processingDuration.inMicroseconds,
+    inferenceMicros: completed?.metrics?.inferenceDuration?.inMicroseconds,
+    realtimeFactor: completed?.metrics?.realtimeFactor,
+    firstUpdateMicros: firstUpdateMicros,
+    errorCode: failure?.code.name,
+    diagnosticsEnabled: diagnosticsEnabled,
+    diagnosticEventCount: diagnosticEventCount,
+    diagnosticStage: failure?.diagnostic?.stage.name,
+  );
 }
 
 Future<Map<String, Object?>> _verifiedInputHashes(

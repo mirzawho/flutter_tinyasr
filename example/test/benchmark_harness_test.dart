@@ -191,6 +191,18 @@ Future<void> _runNativeBenchmark() async {
         Platform.environment['TINYASR_BENCHMARK_LONG_RECORDING_REPEATS'] ?? '',
       ) ??
       0;
+  final liveChunkBytes =
+      int.tryParse(
+        Platform.environment['TINYASR_BENCHMARK_LIVE_CHUNK_BYTES'] ?? '',
+      ) ??
+      640;
+  final liveInterval = Duration(
+    milliseconds:
+        int.tryParse(
+          Platform.environment['TINYASR_BENCHMARK_LIVE_INTERVAL_MS'] ?? '',
+        ) ??
+        20,
+  );
 
   final supportDirectory = await Directory.systemTemp.createTemp(
     'flutter-tinyasr-benchmark-support-',
@@ -229,13 +241,21 @@ Future<void> _runNativeBenchmark() async {
           'dartVersion': Platform.version,
           'flutterToolchain': flutterToolchain,
           'nativeBuildToolchain': nativeBuildToolchain,
+          'cgroup': _cgroupContext(),
+          'livePcmChunkBytes': liveChunkBytes,
+          'livePcmIntervalRequestedMicros': liveInterval.inMicroseconds,
+          'livePcmSampleRate': 16000,
+          'livePcmChannels': 1,
+          'livePcmEncoding': 's16le',
         },
-        livePcm: () => _pacedPcm(pcm, const Duration(milliseconds: 20)),
-        fastLivePcm: () => _unpacedPcm(pcm),
+        livePcm: () => _pacedPcm(pcm, liveInterval, liveChunkBytes),
+        fastLivePcm: () => _unpacedPcm(pcm, liveChunkBytes),
         modelLoadMode: modelLoadMode,
         sampleCount: sampleCount,
         lifecycleCycles: lifecycleCycles,
         longRecordingRepeats: longRecordingRepeats,
+        liveInputChunkInterval: liveInterval,
+        livePcmChunkBytes: liveChunkBytes,
       ),
     );
     expect(
@@ -301,12 +321,22 @@ Future<void> _runNativeBenchmark() async {
     final lifecycleModel = afterLifecycle.single! as Map<String, Object?>;
     expect(lifecycleModel['isLoaded'], isTrue);
     expect(lifecycleModel['activeSessions'], 0);
+    final diagnosticSuccessCount = report.series
+        .where(
+          (item) =>
+              item.name == 'live.diagnosticsDisabled' ||
+              item.name == 'live.diagnosticsEnabled',
+        )
+        .expand((item) => item.samples)
+        .where((sample) => sample.errorCode == null)
+        .length;
     expect(
       lifecycleModel['totalTranscriptions'],
       (report.configuration['sampleCount'] as int) * 3 +
           1 +
           (fastLive.samples.single.errorCode == null ? 1 : 0) +
-          (longRecordingRepeats > 0 ? 1 : 0),
+          (longRecordingRepeats > 0 ? 1 : 0) +
+          diagnosticSuccessCount,
       reason: 'only successful file and live operations increment the counter',
     );
     expect(report.resourcesAfterRemoval['trackedModelCount'], 0);
@@ -502,8 +532,34 @@ Uint8List _pcm16Mono16Khz(Uint8List wav) {
 String _ascii(Uint8List bytes, int start, int count) =>
     String.fromCharCodes(bytes.sublist(start, start + count));
 
-Stream<Uint8List> _pacedPcm(Uint8List pcm, Duration interval) async* {
-  const chunkBytes = 640; // 20 ms of mono s16le at 16 kHz.
+Map<String, String?> _cgroupContext() {
+  const files = {
+    'cpuMax': '/sys/fs/cgroup/cpu.max',
+    'cpuStat': '/sys/fs/cgroup/cpu.stat',
+    'memoryMax': '/sys/fs/cgroup/memory.max',
+    'memoryCurrent': '/sys/fs/cgroup/memory.current',
+    'memoryPeak': '/sys/fs/cgroup/memory.peak',
+    'memoryEvents': '/sys/fs/cgroup/memory.events',
+    'cpuPressure': '/sys/fs/cgroup/cpu.pressure',
+    'memoryPressure': '/sys/fs/cgroup/memory.pressure',
+  };
+  return {
+    for (final entry in files.entries)
+      entry.key: () {
+        try {
+          return File(entry.value).readAsStringSync().trim();
+        } on FileSystemException {
+          return null;
+        }
+      }(),
+  };
+}
+
+Stream<Uint8List> _pacedPcm(
+  Uint8List pcm,
+  Duration interval,
+  int chunkBytes,
+) async* {
   for (var start = 0; start < pcm.length; start += chunkBytes) {
     final end = (start + chunkBytes).clamp(0, pcm.length).toInt();
     yield Uint8List.sublistView(pcm, start, end);
@@ -511,8 +567,7 @@ Stream<Uint8List> _pacedPcm(Uint8List pcm, Duration interval) async* {
   }
 }
 
-Stream<Uint8List> _unpacedPcm(Uint8List pcm) async* {
-  const chunkBytes = 640; // 20 ms of mono s16le at 16 kHz.
+Stream<Uint8List> _unpacedPcm(Uint8List pcm, int chunkBytes) async* {
   for (var start = 0; start < pcm.length; start += chunkBytes) {
     final end = (start + chunkBytes).clamp(0, pcm.length).toInt();
     yield Uint8List.sublistView(pcm, start, end);
