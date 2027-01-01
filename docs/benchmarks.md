@@ -165,6 +165,24 @@ public snapshot, so output-size work and consumer retention still grow with
 history. Raw run logs and exact source hashes are retained under
 `/workspace/reports/performance-audit/issue76/`.
 
+The same test measures three JSON/SRT/WebVTT exports and three rounds of
+`wordAt` over synthetic alternating Persian/English word tokens. Each lookup
+round queries one timestamp every ten seconds; timings are descriptive, with
+only three export samples per format, so the test reports median/min/max
+instead of p95/p99. Median export time and UTF-8 output size were:
+
+| History | JSON | SRT | WebVTT | `wordAt` queries / total time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 minute / 120 words | 2.56 ms / 10,142 B | 4.06 ms / 1,275 B | 3.17 ms / 1,262 B | 18 / 2.54 ms |
+| 10 minutes / 1,200 words | 4.39 ms / 102,555 B | 8.66 ms / 12,848 B | 7.71 ms / 12,564 B | 180 / 10.30 ms |
+| 60 minutes / 7,200 words | 22.77 ms / 627,242 B | 50.00 ms / 77,633 B | 40.03 ms / 75,349 B | 1,080 / 416 ms |
+
+Exports necessarily construct outputs proportional to their size. `wordAt`
+currently scans the word list for each query; the measured ten-second lookup
+cadence remained below half a second for 60 minutes of synthetic history in
+this Pod. No index/cache was added because that adds state and memory and the
+available measurements do not show a user-visible need at that cadence.
+
 ## Current results
 
 The reviewed baseline report and exact host details are recorded in

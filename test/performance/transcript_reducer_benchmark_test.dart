@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcript.dart';
 import 'package:flutter_tinyasr/src/transcribe/transcription_events.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcript_exports.dart';
+import 'package:flutter_tinyasr/src/transcribe/transcript_text.dart';
 
 void main() {
   test('synthetic long-history reducer benchmark', () {
@@ -86,6 +88,79 @@ void main() {
       }),
     );
   });
+
+  test('synthetic long-history export and lookup benchmark', () {
+    final cases = <Map<String, Object?>>[];
+    for (final minutes in [1, 10, 60]) {
+      final words = List<TranscriptWord>.generate(minutes * 120, (index) {
+        final start = Duration(milliseconds: index * 500);
+        return TranscriptWord(
+          text: index.isEven ? 'speech' : 'واژه',
+          start: start,
+          end: start + const Duration(milliseconds: 300),
+          join: index % 7 == 0,
+        );
+      }, growable: false);
+      final transcript = Transcript(
+        text: joinTranscriptWords(words),
+        words: words,
+        audioDuration: Duration(minutes: minutes),
+        processingDuration: Duration.zero,
+        hasSpeech: true,
+        language: 'fa',
+      );
+      final jsonMicros = <int>[];
+      final srtMicros = <int>[];
+      final vttMicros = <int>[];
+      var jsonBytes = 0;
+      var srtBytes = 0;
+      var vttBytes = 0;
+      for (var iteration = 0; iteration < 3; iteration++) {
+        var watch = Stopwatch()..start();
+        jsonBytes = utf8.encode(jsonEncode(transcript.toJson())).length;
+        watch.stop();
+        jsonMicros.add(watch.elapsedMicroseconds);
+        watch = Stopwatch()..start();
+        srtBytes = utf8.encode(transcript.toSrt()).length;
+        watch.stop();
+        srtMicros.add(watch.elapsedMicroseconds);
+        watch = Stopwatch()..start();
+        vttBytes = utf8.encode(transcript.toVtt()).length;
+        watch.stop();
+        vttMicros.add(watch.elapsedMicroseconds);
+      }
+      var lookupHits = 0;
+      final lookupCount = minutes * 6;
+      final lookupWatch = Stopwatch()..start();
+      for (var iteration = 0; iteration < 3; iteration++) {
+        for (var query = 0; query < lookupCount; query++) {
+          final word = transcript.wordAt(
+            Duration(seconds: query * 10, milliseconds: 100),
+          );
+          if (word != null) lookupHits++;
+        }
+      }
+      lookupWatch.stop();
+      cases.add({
+        'minutes': minutes,
+        'words': words.length,
+        'jsonBytes': jsonBytes,
+        'srtBytes': srtBytes,
+        'vttBytes': vttBytes,
+        'jsonMicros': _summary(jsonMicros),
+        'srtMicros': _summary(srtMicros),
+        'vttMicros': _summary(vttMicros),
+        'wordAtQueries': lookupCount * 3,
+        'wordAtHits': lookupHits,
+        'wordAtTotalMicros': lookupWatch.elapsedMicroseconds,
+      });
+      expect(lookupHits, lookupCount * 3);
+    }
+    // ignore: avoid_print
+    print(
+      jsonEncode({'schema': 'issue76-export-benchmark-v1', 'cases': cases}),
+    );
+  });
 }
 
 TranscriptWord _word(String text, int second) => TranscriptWord(
@@ -106,3 +181,10 @@ String? _readOptional(String path) {
     return null;
   }
 }
+
+Map<String, int> _summary(List<int> values) => {
+  'samples': values.length,
+  'median': _percentile(values, .50),
+  'min': values.reduce((a, b) => a < b ? a : b),
+  'max': values.reduce((a, b) => a > b ? a : b),
+};
