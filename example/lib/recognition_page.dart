@@ -23,6 +23,8 @@ class _RecognitionPage extends StatelessWidget {
     required this.transcript,
     this.transcriptWords = const [],
     required this.onCopyTranscript,
+    required this.onExportTranscript,
+    required this.hasTranscriptExport,
     this.working = false,
     this.resultDetails,
     this.microphoneStarting = false,
@@ -78,6 +80,8 @@ class _RecognitionPage extends StatelessWidget {
   final TextEditingController transcript;
   final List<TranscriptWord> transcriptWords;
   final VoidCallback onCopyTranscript;
+  final ValueChanged<String> onExportTranscript;
+  final bool hasTranscriptExport;
   final bool working;
   final String? resultDetails;
   final bool microphoneStarting;
@@ -202,6 +206,8 @@ class _RecognitionPage extends StatelessWidget {
                   controller: transcript,
                   words: transcriptWords,
                   onCopy: onCopyTranscript,
+                  onExport: onExportTranscript,
+                  hasExport: hasTranscriptExport,
                   label: mode == _RecognitionMode.live
                       ? 'Live transcript'
                       : 'Transcript',
