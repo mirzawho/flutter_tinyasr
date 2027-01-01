@@ -73,6 +73,28 @@ void main() {
     },
   );
 
+  testWidgets('Persian locale applies RTL to the example workflows', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const TinyAsrExampleApp(locale: Locale('fa')),
+    );
+    await tester.pump();
+
+    expect(
+      Directionality.of(tester.element(find.text('TinyASR'))),
+      TextDirection.rtl,
+    );
+    final navigation = find.byType(NavigationBar);
+    expect(navigation, findsOneWidget);
+    for (final label in const ['File', 'Record', 'Live', 'Models']) {
+      expect(
+        find.descendant(of: navigation, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+  });
+
   testWidgets('wide layouts use a labeled navigation rail', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
