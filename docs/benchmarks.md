@@ -130,6 +130,41 @@ Dart-Wasm, emulator/simulator and physical-device observations are not
 interchangeable. A compile-only check or unit test is not runtime inference
 evidence. Do not compare different devices or settings as a speedup.
 
+## Long-transcript reducer benchmark (Issue #76)
+
+Run the deterministic synthetic history workload with:
+
+```sh
+flutter test --no-pub test/performance/transcript_reducer_benchmark_test.dart
+```
+
+The fixture models 120 word tokens per minute. At two events per second, each
+pair replaces the current two-word partial and commits those same words. It
+runs 1, 10 and 60 minute histories, returns every complete immutable snapshot,
+and retains one snapshot per 100 events to check earlier histories remain
+stable. The report includes per-event p50/p95/p99/max, aggregate elapsed time,
+word references and text lengths; those counts describe output volume, not
+heap allocation bytes. Results below are three sequential runs per source
+version in the same Linux AMD64 Pod (2 CPU quota, 5 GiB memory limit), using
+Flutter 3.47.9 and Dart 3.13.7. This isolates Dart reducer work and does not
+represent audio inference or physical mobile performance.
+
+| Synthetic history | Baseline median reducer time (range) | Candidate median reducer time (range) | Median event p99, baseline → candidate |
+| --- | ---: | ---: | ---: |
+| 1 minute / 120 words | 20.5 ms (19.2–31.2) | 21.5 ms (20.6–22.3) | 2.08 ms → 1.89 ms |
+| 10 minutes / 1,200 words | 184.3 ms (183.1–184.7) | 66.6 ms (63.2–72.2) | 0.689 ms → 0.156 ms |
+| 60 minutes / 7,200 words | 5.647 s (5.567–5.678) | 1.251 s (1.195–1.295) | 2.214 ms → 0.810 ms |
+
+The candidate preserves the same word count and complete text for every
+snapshot. The 60 minute reducer time fell 77.9% in this synthetic workload;
+the 1 minute difference is below a useful practical scale. The candidate
+caches committed text between commit/replace events and builds the immutable
+word snapshot with one materialization instead of a concatenation followed by
+a second defensive copy. Full text and full word history remain part of every
+public snapshot, so output-size work and consumer retention still grow with
+history. Raw run logs and exact source hashes are retained under
+`/workspace/reports/performance-audit/issue76/`.
+
 ## Current results
 
 The reviewed baseline report and exact host details are recorded in
