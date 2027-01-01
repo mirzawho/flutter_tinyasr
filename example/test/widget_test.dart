@@ -73,6 +73,30 @@ void main() {
     },
   );
 
+  testWidgets('transcript export stays unavailable before recognition', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const TinyAsrExampleApp());
+    await tester.pump();
+    final scrollView = find.byType(CustomScrollView).first;
+    for (
+      var attempt = 0;
+      attempt < 12 && find.byType(PopupMenuButton<String>).evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.drag(scrollView, const Offset(0, -220));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
+    expect(
+      tester
+          .widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>))
+          .enabled,
+      isFalse,
+    );
+  });
+
   testWidgets('Persian locale applies RTL to the example workflows', (
     tester,
   ) async {
