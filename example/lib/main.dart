@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
@@ -131,7 +132,24 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _asr = FlutterASR();
+    unawaited(_restorePendingSave());
     unawaited(_refreshModels());
+  }
+
+  Future<void> _restorePendingSave() async {
+    try {
+      final outcome = await FileSaver.instance.retrieveLostSave();
+      if (!mounted || outcome == null || outcome is LostSaveCancelled) return;
+      _showMessage(
+        outcome is LostSaveCompleted
+            ? 'The transcript export finished saving.'
+            : 'The transcript export could not be saved.',
+      );
+    } on Object catch (error) {
+      _recordDiagnostic(
+        'Transcript export recovery failed (${_errorCode(error)})',
+      );
+    }
   }
 
   @override
@@ -1600,18 +1618,44 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
     );
   }
 
-  Future<void> _copyTranscriptExport(String format) async {
+  Future<void> _copyTranscriptExport(String action) async {
     final transcript = _latestTranscript;
     if (transcript == null) return;
-    final (text, label) = switch (format) {
+    final parts = action.split(':');
+    if (parts.length != 2) return;
+    final format = parts[1];
+    final (text, label, extension, mimeType) = switch (format) {
       'json' => (
         const JsonEncoder.withIndent('  ').convert(transcript.toJson()),
         'JSON',
+        'json',
+        'application/json',
       ),
-      'srt' => (transcript.toSrt(), 'SubRip'),
-      'vtt' => (transcript.toVtt(), 'WebVTT'),
+      'srt' => (transcript.toSrt(), 'SubRip', 'srt', 'application/x-subrip'),
+      'vtt' => (transcript.toVtt(), 'WebVTT', 'vtt', 'text/vtt'),
       _ => throw ArgumentError.value(format, 'format'),
     };
+    if (parts[0] == 'save') {
+      try {
+        final saved = await FileSaver.instance.saveAs(
+          name: 'tinyasr-transcript',
+          bytes: Uint8List.fromList(utf8.encode(text)),
+          fileExtension: extension,
+          mimeType: MimeType.custom,
+          customMimeType: mimeType,
+          dialogTitle: 'Save $label transcript',
+        );
+        if (saved != null) _showMessage('$label transcript saved.');
+      } on Object catch (error) {
+        if (mounted) {
+          _showMessage(
+            'Could not save the $label transcript: ${_friendlyError(error)}',
+          );
+        }
+      }
+      return;
+    }
+    if (parts[0] != 'copy') return;
     await Clipboard.setData(ClipboardData(text: text));
     _showMessage('$label transcript copied to clipboard.');
   }
