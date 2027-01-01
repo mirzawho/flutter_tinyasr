@@ -80,10 +80,8 @@ void main() {
           'rev-parse',
           'HEAD',
         ]).stdout.toString().trim(),
-        'cpuMax': File('/sys/fs/cgroup/cpu.max').readAsStringSync().trim(),
-        'memoryMax': File('/sys/fs/cgroup/memory.max')
-            .readAsStringSync()
-            .trim(),
+        'cpuMax': _readOptional('/sys/fs/cgroup/cpu.max'),
+        'memoryMax': _readOptional('/sys/fs/cgroup/memory.max'),
         'cases': cases,
       }),
     );
@@ -99,4 +97,12 @@ TranscriptWord _word(String text, int second) => TranscriptWord(
 int _percentile(List<int> values, double p) {
   final sorted = List<int>.of(values)..sort();
   return sorted[((sorted.length - 1) * p).round()];
+}
+
+String? _readOptional(String path) {
+  try {
+    return File(path).readAsStringSync().trim();
+  } on FileSystemException {
+    return null;
+  }
 }
