@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -52,6 +53,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
   PickedAudio? _audioFile;
   Duration? _audioDuration;
   List<TranscriptWord> _wordTimings = const [];
+  Transcript? _latestTranscript;
   Uint8List? _recordedPcm;
   Duration _recordedDuration = Duration.zero;
   bool _recording = false;
@@ -394,6 +396,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _wordTimings = const [];
         _transcriptionDetails = null;
         _transcriptController.clear();
+        _latestTranscript = null;
         _operationError = null;
       });
     } on Object catch (error) {
@@ -429,6 +432,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       _wordTimings = const [];
       _transcriptionDetails = null;
       _transcriptController.clear();
+      _latestTranscript = null;
     });
     try {
       final transcript = await _asr.transcribe.fromPcm(
@@ -457,6 +461,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _transcriptController.text = transcript.text;
         setState(() {
           _wordTimings = transcript.words.toList(growable: false);
+          _latestTranscript = transcript;
           _transcriptionDetails =
               'Audio ${_durationLabel(transcript.audioDuration)} · '
               'processed in ${_durationLabel(transcript.processingDuration)}';
@@ -507,6 +512,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       _wordTimings = const [];
       _transcriptionDetails = null;
       _transcriptController.clear();
+      _latestTranscript = null;
     });
     try {
       final transcript = await _asr.transcribe.fromBytes(
@@ -535,6 +541,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         setState(() {
           _audioDuration = transcript.audioDuration;
           _wordTimings = transcript.words.toList(growable: false);
+          _latestTranscript = transcript;
           _transcriptionDetails =
               'Audio ${_durationLabel(transcript.audioDuration)} · '
               'processed in ${_durationLabel(transcript.processingDuration)}';
@@ -624,6 +631,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _wordTimings = const [];
         _transcriptionDetails = null;
         _transcriptController.clear();
+        _latestTranscript = null;
         _operationError = null;
       });
       _recordingSubscription = stream.listen(
@@ -830,6 +838,7 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         _transcriptionDetails = null;
         _operationError = null;
         _transcriptController.clear();
+        _latestTranscript = null;
       });
       final subscription = _asr.transcribe
           .stream(
@@ -855,6 +864,17 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
                   _speechEndpoint = update.endOfUtterance!.at;
                 }
                 if (update.isFinal) {
+                  _latestTranscript = Transcript(
+                    text: update.text,
+                    words: update.words,
+                    language: update.language,
+                    audioDuration:
+                        update.metrics?.audioDuration ?? Duration.zero,
+                    processingDuration:
+                        update.metrics?.processingDuration ?? Duration.zero,
+                    hasSpeech: update.words.isNotEmpty,
+                    metrics: update.metrics,
+                  );
                   _liveFinalReceived = true;
                   _streamStatus =
                       'Session finished · final transcript received';
@@ -1352,9 +1372,12 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
             _wordTimings = const [];
             _transcriptionDetails = null;
             _transcriptController.clear();
+            _latestTranscript = null;
           });
         },
         onCopyTranscript: _copyTranscript,
+        onExportTranscript: _copyTranscriptExport,
+        hasTranscriptExport: _latestTranscript != null,
       ),
       _RecognitionPage(
         mode: _RecognitionMode.record,
@@ -1400,9 +1423,12 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
           _wordTimings = const [];
           _transcriptionDetails = null;
           _transcriptController.clear();
+          _latestTranscript = null;
         }),
         onTranscribeRecording: _transcribeRecording,
         onCopyTranscript: _copyTranscript,
+        onExportTranscript: _copyTranscriptExport,
+        hasTranscriptExport: _latestTranscript != null,
       ),
       _RecognitionPage(
         mode: _RecognitionMode.live,
@@ -1443,6 +1469,8 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         onStopLive: _stopLive,
         onCancelLive: _cancelLive,
         onCopyTranscript: _copyTranscript,
+        onExportTranscript: _copyTranscriptExport,
+        hasTranscriptExport: _latestTranscript != null,
       ),
       _ModelLibraryPage(
         onShowDiagnostics: _showDiagnostics,
@@ -1570,6 +1598,22 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         },
       ),
     );
+  }
+
+  Future<void> _copyTranscriptExport(String format) async {
+    final transcript = _latestTranscript;
+    if (transcript == null) return;
+    final (text, label) = switch (format) {
+      'json' => (
+        const JsonEncoder.withIndent('  ').convert(transcript.toJson()),
+        'JSON',
+      ),
+      'srt' => (transcript.toSrt(), 'SubRip'),
+      'vtt' => (transcript.toVtt(), 'WebVTT'),
+      _ => throw ArgumentError.value(format, 'format'),
+    };
+    await Clipboard.setData(ClipboardData(text: text));
+    _showMessage('$label transcript copied to clipboard.');
   }
 
   Future<void> _copyTranscript() async {
