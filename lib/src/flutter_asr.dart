@@ -364,7 +364,7 @@ final class AsrModelNamespace {
     return model;
   }
 
-  /// Registers a model and VAD from caller-selected [XFile] inputs.
+  /// Registers a model and VAD from caller-selected [XFile](https://pub.dev/documentation/cross_file/0.4.1/cross_file/XFile-class.html) inputs.
   ///
   /// The SDK may stage private copies, but never changes or deletes the
   /// caller's source files. A caller-owned [id] must not collide with another
@@ -913,7 +913,7 @@ final class TranscriptionNamespace {
     }());
   }, isBroadcast: false);
 
-  /// Transcribes a caller-selected encoded audio [XFile].
+  /// Transcribes a caller-selected encoded audio [XFile](https://pub.dev/documentation/cross_file/0.4.1/cross_file/XFile-class.html).
   ///
   /// The supported container/codec set depends on the active runtime and is
   /// reported by [RuntimeInfo]. The core guaranteed input is WAV; compressed
@@ -1768,7 +1768,7 @@ final class LanguageNamespace {
     return _backend.all(model: await _modelStore.get(model.id));
   }
 
-  /// Detects a language from a selected audio [XFile] using a TinyLID model.
+  /// Detects a language from a selected audio [XFile](https://pub.dev/documentation/cross_file/0.4.1/cross_file/XFile-class.html) using a TinyLID model.
   ///
   /// Detection is an explicit local operation. It does not select or download
   /// a model automatically; nullable output remains unavailable when the
