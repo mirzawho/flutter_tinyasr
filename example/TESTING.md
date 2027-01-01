@@ -81,3 +81,24 @@ CI output, or public diagnostics. The in-app report intentionally omits content.
 Native fixture smoke tests are supplementary and use the exact candidate scripts
 and local fixture paths listed in the matching build handoff. They do not replace
 testing the three workflows above with tester-selected audio and speech.
+
+## Advanced recognition
+
+- [ ] In any recognition workflow, expand **Advanced recognition**. Confirm that
+  TinyLID auto-language is unavailable until an auxiliary TinyLID model is
+  explicitly installed from **Models**; opening the app or the panel must not
+  download it.
+- [ ] Install TinyLID, return to a recognition workflow, select the installed
+  TinyLID model and enable automatic language. Run English and Persian inputs
+  whose languages are supported by the selected recognizer. Confirm the result
+  shows the selected language. Automatic selection chooses one language before
+  recognition; it does not promise code switching.
+- [ ] Enter optional context words and run the same audio with context enabled
+  and cleared. Confirm the app reports normal processing and does not include
+  context text in diagnostics or the copied diagnostic report.
+- [ ] Install TinyPar and choose it under **Paragraph formatting**. Run an
+  input, then turn formatting off and repeat. Confirm the selected TinyPar is
+  only used for that operation and remains an explicitly managed model.
+- [ ] Remove an auxiliary model from **Models**. Confirm automatic selection
+  is disabled when TinyLID is no longer installed and formatting remains off
+  when TinyPar is removed; no stale model ID is used by a later operation.
