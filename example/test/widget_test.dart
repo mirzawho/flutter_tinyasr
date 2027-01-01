@@ -76,9 +76,7 @@ void main() {
   testWidgets('Persian locale applies RTL to the example workflows', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const TinyAsrExampleApp(locale: Locale('fa')),
-    );
+    await tester.pumpWidget(const TinyAsrExampleApp(locale: Locale('fa')));
     await tester.pump();
 
     expect(
