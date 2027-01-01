@@ -399,3 +399,26 @@ Raw schema-v2 reports and before/after cgroup snapshots are preserved under
 is d70c0e1e8bc6713ef1fc4eec8a655522662576d1cde915cc2b1fa98d522262a3; the
 memory-bytes report SHA-256 is
 6480960af933756e54c4592925e7288adb0fbcf7b82584116daf38f7b743ee8b.
+
+
+## Hosted Linux and Windows candidate benchmark observations
+
+Workflow [53076725533](https://github.com/mirzawho/flutter_tinyasr/actions/runs/53076725533) ran the benchmark on both Linux x86_64 and Windows x86_64. The reports identify SDK merge commit `827e7e2b66fed852ffeb6ac473d4c1e238413e475db28abf671de8f76fbbd0b3`, the workflow merge result for PR #84 head `6a63e21a7df9c8357f59d1d2ffe4d0bcce11d6b5022611fa748a29a1c328ad98` against main `2ae31a0d5d01bbd445b3ad8fb68305bda0312d46d5eec26d6e285b68380ddd40`. Both reports used TinyASR API 10 at upstream revision `39021c5372df3d311c9968583c60331e03ab097b`, file-backed model loading, the same licensed 5.64 s English FLEURS WAV (SHA-256 `b15246f0a22a7de701f6a6abd331edc7817ddd8795f3911af5e1c1d51cc77784`), 20 repeated warm trials, and requested 640-byte 16 kHz mono s16le live chunks with a 20 ms delay after each yield.
+
+| Measurement | Linux x86_64 hosted runner | Windows x86_64 hosted runner |
+| --- | ---: | ---: |
+| One-shot wall median / p95 (20) | 56.455 / 57.564 ms | 192.489 / 195.033 ms |
+| One-shot reported RTF median | 0.0099 | 0.0340 |
+| Paced live first-update median / p95 (20) | 316.284 / 317.156 ms | 325.960 / 329.256 ms |
+| Paced live finalization wall median / p95 (20) | 5.994 / 5.996 s | 6.269 / 6.292 s |
+| Paced live reported RTF median | 0.0967 | 0.2904 |
+| Unpaced producer wall median / p95 (20) | 543.200 / 552.788 ms | 1.622 / 1.631 s |
+| Unpaced producer overflow | 0 / 20 | 0 / 20 |
+| Load and initialize (one observation) | 409.066 ms | 746.895 ms |
+| Unload and reload median / p95 (20) | 91.103 / 92.332 ms | 185.361 / 199.038 ms |
+
+These are separate runner observations, not a controlled Linux-versus-Windows speed comparison. The Linux runner reported Ubuntu 22.04 on an AMD EPYC 9V45 host with four logical CPUs. Windows reported Server 2022 on an AMD64 Family 25 Model 1 host with four logical CPUs. The report did not capture cgroup CPU/memory constraints or effective native thread counts. Different host hardware, OS/runtime overhead, scheduling, and measurement providers can affect the results; neither row predicts mobile performance. Process-memory values remain platform-specific and are not compared as per-model allocation.
+
+Monitoring-off, default monitoring, log-listener, and diagnostics-on/off series are present in each raw report. They ran in one fixed sequence with small sample groups; their small differences do not establish instrumentation overhead or a benefit.
+
+Raw CI reports and original artifact ZIPs are preserved under `/workspace/reports/performance-audit/issue32/ci-53076725533/`. The Linux JSON SHA-256 is `2d41b24181ef2e340294ed26e14ef86a98f2021240e2d3a9f2a9df59a942646b`; the Windows JSON SHA-256 is `0b3eaff704390e1c93134aa0c875e062910bea2a84ef6278ddcbfca4e1c886c2`. `README.md` in that directory records the ZIP hashes, source, fixture and runner provenance.
