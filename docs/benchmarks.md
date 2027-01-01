@@ -130,6 +130,59 @@ Dart-Wasm, emulator/simulator and physical-device observations are not
 interchangeable. A compile-only check or unit test is not runtime inference
 evidence. Do not compare different devices or settings as a speedup.
 
+## Long-transcript reducer benchmark (Issue #76)
+
+Run the deterministic synthetic history workload with:
+
+```sh
+flutter test --no-pub test/performance/transcript_reducer_benchmark_test.dart
+```
+
+The fixture models 120 word tokens per minute. At two events per second, each
+pair replaces the current two-word partial and commits those same words. It
+runs 1, 10 and 60 minute histories, returns every complete immutable snapshot,
+and retains one snapshot per 100 events to check earlier histories remain
+stable. The report includes per-event p50/p95/p99/max, aggregate elapsed time,
+word references and text lengths; those counts describe output volume, not
+heap allocation bytes. Results below are three sequential runs per source
+version in the same Linux AMD64 Pod (2 CPU quota, 5 GiB memory limit), using
+Flutter 3.47.9 and Dart 3.13.7. This isolates Dart reducer work and does not
+represent audio inference or physical mobile performance.
+
+| Synthetic history | Baseline median reducer time (range) | Candidate median reducer time (range) | Median event p99, baseline → candidate |
+| --- | ---: | ---: | ---: |
+| 1 minute / 120 words | 20.5 ms (19.2–31.2) | 21.5 ms (20.6–22.3) | 2.08 ms → 1.89 ms |
+| 10 minutes / 1,200 words | 184.3 ms (183.1–184.7) | 66.6 ms (63.2–72.2) | 0.689 ms → 0.156 ms |
+| 60 minutes / 7,200 words | 5.647 s (5.567–5.678) | 1.251 s (1.195–1.295) | 2.214 ms → 0.810 ms |
+
+The candidate preserves the same word count and complete text for every
+snapshot. The 60 minute reducer time fell 77.9% in this synthetic workload;
+the 1 minute difference is below a useful practical scale. The candidate
+caches committed text between commit/replace events and builds the immutable
+word snapshot with one materialization instead of a concatenation followed by
+a second defensive copy. Full text and full word history remain part of every
+public snapshot, so output-size work and consumer retention still grow with
+history. Raw run logs and exact source hashes are retained under
+`/workspace/reports/performance-audit/issue76/`.
+
+The same test measures three JSON/SRT/WebVTT exports and three rounds of
+`wordAt` over synthetic alternating Persian/English word tokens. Each lookup
+round queries one timestamp every ten seconds; timings are descriptive, with
+only three export samples per format, so the test reports median/min/max
+instead of p95/p99. Median export time and UTF-8 output size were:
+
+| History | JSON | SRT | WebVTT | `wordAt` queries / total time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 minute / 120 words | 2.56 ms / 10,142 B | 4.06 ms / 1,275 B | 3.17 ms / 1,262 B | 18 / 2.54 ms |
+| 10 minutes / 1,200 words | 4.39 ms / 102,555 B | 8.66 ms / 12,848 B | 7.71 ms / 12,564 B | 180 / 10.30 ms |
+| 60 minutes / 7,200 words | 22.77 ms / 627,242 B | 50.00 ms / 77,633 B | 40.03 ms / 75,349 B | 1,080 / 416 ms |
+
+Exports necessarily construct outputs proportional to their size. `wordAt`
+currently scans the word list for each query; the measured ten-second lookup
+cadence remained below half a second for 60 minutes of synthetic history in
+this Pod. No index/cache was added because that adds state and memory and the
+available measurements do not show a user-visible need at that cadence.
+
 ## Current results
 
 The reviewed baseline report and exact host details are recorded in

@@ -89,6 +89,49 @@ void main() {
       },
     );
 
+    test('cached committed text preserves join markers and old snapshots', () {
+      final reducer = TranscriptEventReducer(language: 'en');
+      final committed = reducer.apply(
+        CommitTranscriptionEvent([_word('Hello')]),
+      );
+      final partial = reducer.apply(
+        PartialTranscriptionEvent(
+          open: [_word('world')],
+          tail: [
+            const TranscriptWord(
+              text: '!',
+              start: Duration(milliseconds: 300),
+              end: Duration(milliseconds: 400),
+              join: true,
+            ),
+          ],
+        ),
+      );
+      expect(committed.text, 'Hello');
+      expect(committed.committedText, 'Hello');
+      expect(partial.text, 'Hello world!');
+      expect(partial.committedText, 'Hello');
+      expect(partial.partialText, 'world!');
+      expect(partial.words.map((word) => word.text), ['Hello', 'world', '!']);
+
+      final replaced = reducer.apply(
+        ReplaceTranscriptionEvent([
+          const TranscriptWord(
+            text: 'Formatted',
+            start: Duration.zero,
+            end: Duration(milliseconds: 300),
+            join: true,
+          ),
+        ]),
+      );
+      expect(replaced.text, 'Formatted');
+      expect(replaced.committedText, 'Formatted');
+      expect(replaced.partialText, isEmpty);
+      expect(committed.words.map((word) => word.text), ['Hello']);
+      expect(partial.words.map((word) => word.text), ['Hello', 'world', '!']);
+      expect(partial.text, 'Hello world!');
+    });
+
     test('parses join markers and rejects malformed events', () {
       final events = TranscriptionEvent.parseList([
         {

@@ -134,6 +134,7 @@ final class TranscriptEventReducer {
 
   final String language;
   final List<TranscriptWord> _committed = [];
+  String _committedText = '';
   List<TranscriptWord> _partial = const [];
   EndOfUtterance? _endOfUtterance;
 
@@ -145,11 +146,13 @@ final class TranscriptEventReducer {
     switch (event) {
       case CommitTranscriptionEvent(:final words):
         _committed.addAll(words);
+        _committedText = _appendTranscriptWords(_committedText, words);
         _partial = const [];
       case ReplaceTranscriptionEvent(:final words):
         _committed
           ..clear()
           ..addAll(words);
+        _committedText = joinTranscriptWords(words);
         _partial = const [];
       case PartialTranscriptionEvent(:final open, :final tail):
         _partial = List.unmodifiable([...open, ...tail]);
@@ -161,6 +164,7 @@ final class TranscriptEventReducer {
 
   TranscriptUpdate finish({TranscriptMetrics? metrics}) {
     _committed.addAll(_partial);
+    _committedText = _appendTranscriptWords(_committedText, _partial);
     _partial = const [];
     return _snapshot(isFinal: true, metrics: metrics);
   }
@@ -169,16 +173,34 @@ final class TranscriptEventReducer {
     required bool isFinal,
     TranscriptMetrics? metrics,
   }) {
-    final allWords = [..._committed, ..._partial];
+    final partialText = joinTranscriptWords(_partial);
     return TranscriptUpdate(
-      text: joinTranscriptWords(allWords),
-      committedText: joinTranscriptWords(_committed),
-      partialText: joinTranscriptWords(_partial),
-      words: allWords,
+      text: _appendTranscriptWords(_committedText, _partial),
+      committedText: _committedText,
+      partialText: partialText,
+      words: _snapshotWords(),
       language: language,
       isFinal: isFinal,
       endOfUtterance: _endOfUtterance,
       metrics: metrics,
     );
   }
+
+  Iterable<TranscriptWord> _snapshotWords() sync* {
+    yield* _committed;
+    yield* _partial;
+  }
+}
+
+String _appendTranscriptWords(String existing, Iterable<TranscriptWord> words) {
+  var hasText = existing.isNotEmpty;
+  StringBuffer? text;
+  for (final word in words) {
+    if (word.text.isEmpty) continue;
+    text ??= StringBuffer(existing);
+    if (hasText && !word.join) text.write(' ');
+    text.write(word.text);
+    hasText = true;
+  }
+  return text?.toString() ?? existing;
 }
