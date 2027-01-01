@@ -19,6 +19,7 @@ dependencies:
   flutter_file_dialog: ^3.3.8
   record: ^7.2.0
   web: ^1.1.2
+  file_saver: ^0.9.1
 
 dev_dependencies:
   cross_file_web: ^1.1.1
