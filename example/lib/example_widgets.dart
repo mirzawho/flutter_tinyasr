@@ -83,14 +83,26 @@ class _TranscriptCard extends StatelessWidget {
                 enabled: hasExport,
                 onSelected: onExport,
                 itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'json', child: Text('Copy JSON')),
+                  PopupMenuItem(value: 'copy:json', child: Text('Copy JSON')),
                   PopupMenuItem(
-                    value: 'srt',
+                    value: 'save:json',
+                    child: Text('Save JSON file'),
+                  ),
+                  PopupMenuItem(
+                    value: 'copy:srt',
                     child: Text('Copy SubRip (.srt)'),
                   ),
                   PopupMenuItem(
-                    value: 'vtt',
+                    value: 'save:srt',
+                    child: Text('Save SubRip file'),
+                  ),
+                  PopupMenuItem(
+                    value: 'copy:vtt',
                     child: Text('Copy WebVTT (.vtt)'),
+                  ),
+                  PopupMenuItem(
+                    value: 'save:vtt',
+                    child: Text('Save WebVTT file'),
                   ),
                 ],
               ),
