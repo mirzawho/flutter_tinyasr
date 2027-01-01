@@ -65,6 +65,8 @@ void main() {
 
   test('validates stable IDs and exact SHA-256 text', () {
     expect(isCustomModelId('tinyasr-fa-v1'), isTrue);
+    expect(isCustomModelId('a' * 128), isTrue);
+    expect(isCustomModelId('a' * 129), isFalse);
     expect(isCustomModelId('../model'), isFalse);
     expect(isCustomModelId(''), isFalse);
     expect(isCustomModelSha256('a' * 64), isTrue);
