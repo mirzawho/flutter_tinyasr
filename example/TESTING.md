@@ -33,6 +33,12 @@ CI output, or public diagnostics. The in-app report intentionally omits content.
 
 ## File transcription
 
+- [ ] After a successful recognition, open **Export transcript**, copy JSON,
+  SubRip, and WebVTT in turn, and paste each into a local text editor. Confirm
+  JSON retains the schema version and timed words, SRT has numbered cues, and
+  WebVTT begins with its required header. Confirm export is unavailable before
+  recognition, after clearing, and while a new operation is replacing the
+  previous result. Clipboard contents remain local to the device.
 - [ ] Choose a tester-provided English WAV and Persian WAV supported by the SDK
   (PCM16 or float32). Confirm name, size, duration when present, model/language,
   progress, editable transcript, and copy action.
