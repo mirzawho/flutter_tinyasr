@@ -1468,6 +1468,24 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
         onRemove: _remove,
       ),
     ];
+    void selectTab(int index) {
+      if (_working ||
+          _live ||
+          _recording ||
+          _recordingCleanupNeeded ||
+          _recordingStopping ||
+          _microphoneStarting ||
+          _liveFinishing) {
+        _showMessage('Finish the current operation before changing screens.');
+        return;
+      }
+      setState(() {
+        if (index == 3 && _tab < 3) _lastWorkflowTab = _tab;
+        _tab = index;
+      });
+      if (index == 3) unawaited(_refreshModels());
+    }
+
     return MaterialApp(
       navigatorKey: _navigatorKey,
       locale: widget.locale,
@@ -1481,26 +1499,6 @@ class _TinyAsrExampleAppState extends State<TinyAsrExampleApp>
       ),
       home: LayoutBuilder(
         builder: (context, constraints) {
-          void selectTab(int index) {
-            if (_working ||
-                _live ||
-                _recording ||
-                _recordingCleanupNeeded ||
-                _recordingStopping ||
-                _microphoneStarting ||
-                _liveFinishing) {
-              _showMessage(
-                'Finish the current operation before changing screens.',
-              );
-              return;
-            }
-            setState(() {
-              if (index == 3 && _tab < 3) _lastWorkflowTab = _tab;
-              _tab = index;
-            });
-            if (index == 3) unawaited(_refreshModels());
-          }
-
           final useRail = constraints.maxWidth >= 840;
           return Scaffold(
             body: SafeArea(
