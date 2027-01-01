@@ -145,6 +145,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  file_saver:
+    dependency: "direct main"
+    description:
+      name: file_saver
+      sha256: dc8d2fa2cf6ee163db8cdd47b09efef9822b476f157dc5a33de6d58b5ebb6a71
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.9.1"
   flutter:
     dependency: "direct main"
     description: flutter
